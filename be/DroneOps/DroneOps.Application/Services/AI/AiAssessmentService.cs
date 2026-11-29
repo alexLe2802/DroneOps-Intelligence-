@@ -160,9 +160,19 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
                 if (point.Navigation?.LandingSiteSurvey is not { GroundClear: true, ApproachClear: true } survey
                     || survey.SurveyedAtUtc > now || survey.ValidUntilUtc <= now)
                     missing.Add($"Waypoint {point.SequenceOrder} has no current declared ground/approach inspection. Coordinates alone do not establish landing clearance.");
-            if (weather?.Status != "Available" || weather.ExpiresAt <= now || weather.MaxWindMetersPerSecond == null || weather.MaxGustMetersPerSecond == null)
+            var hasFreshWindAndGust =
+                weather is not null
+                && weather.Status is "Available" or "Partial"
+                && weather.ExpiresAt > now
+                && weather.MaxWindMetersPerSecond.HasValue
+                && weather.MaxGustMetersPerSecond.HasValue
+                && (weather.Status == "Available"
+                    || (weather.Waypoints.Count > 0
+                        && weather.Waypoints.All(w =>
+                            w.WindSpeedMetersPerSecond.HasValue && w.WindGustMetersPerSecond.HasValue)));
+            if (!hasFreshWindAndGust)
                 missing.Add("Fresh route wind and gust evidence is required for the automatic operating envelope.");
-            else if (weather.MaxWindMetersPerSecond > limits.MaxWindMetersPerSecond || weather.MaxGustMetersPerSecond > limits.MaxGustMetersPerSecond)
+            else if (weather!.MaxWindMetersPerSecond > limits.MaxWindMetersPerSecond || weather.MaxGustMetersPerSecond > limits.MaxGustMetersPerSecond)
                 risks.Add(new AiRiskResponse { Severity = "High", Title = "Wind exceeds the approved automatic envelope",
                     Evidence = $"Forecast wind {weather.MaxWindMetersPerSecond} m/s; gust {weather.MaxGustMetersPerSecond} m/s. Limits: {limits.MaxWindMetersPerSecond}/{limits.MaxGustMetersPerSecond} m/s.",
                     Precaution = "Postpone or amend the mission and obtain fresh validation and approval." });
