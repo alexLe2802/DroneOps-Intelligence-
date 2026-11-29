@@ -48,6 +48,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--server', default='https://api.droneops.click')
     parser.add_argument('--new-pairing', action='store_true', help='Replace the saved trusted gateway registration using a new web code')
+    parser.add_argument('--telemetry-only', action='store_true', help='Disable FC flight-control commands and forward telemetry only')
     args = parser.parse_args()
     from serial.tools import list_ports
     from pymavlink import mavutil
@@ -60,6 +61,8 @@ def main():
     command = [sys.executable, str(Path(__file__).with_name('gateway.py')), '--server', args.server,
                '--device', port, '--baud', str(baud), '--system-id', str(system), '--component-id', str(component),
                '--session-file', str(session), '--remember-device']
+    if not args.telemetry_only:
+        command.append('--enable-flight-control')
     if args.new_pairing:
         command.append('--new-pairing')
     return subprocess.call(command)

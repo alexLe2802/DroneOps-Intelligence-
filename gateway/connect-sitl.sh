@@ -24,7 +24,7 @@ if [[ -z "${PYTHON_BIN}" ]]; then
   fi
 fi
 
-echo "DroneOps SITL Gateway (telemetry-only)"
+echo "DroneOps SITL Gateway (flight-control enabled)"
 echo "  Server : ${SERVER}"
 echo "  Device : ${DEVICE}"
 echo "  Session: ${SESSION_FILE}"
@@ -36,4 +36,5 @@ exec "${PYTHON_BIN}" "${SCRIPT_DIR}/gateway.py" \
   --system-id 1 \
   --session-file "${SESSION_FILE}" \
   --remember-device \
+  --enable-flight-control \
   "$@"

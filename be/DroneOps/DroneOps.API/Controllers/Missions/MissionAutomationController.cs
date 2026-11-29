@@ -16,6 +16,7 @@ public sealed class MissionAutomationController(MissionAutomationService service
     [HttpPost("plan")] public Task<IActionResult> Configure(Guid id, ConfigureFlight request, CancellationToken ct) => Run(() => controls.ConfigureAsync(id, Actor, request.PlanHash, request.Options, ct));
     [HttpGet("execution")] public Task<IActionResult> Execution(Guid id, CancellationToken ct) => Run(() => controls.ReadAsync(id, Actor, false, ct));
     [HttpPost("execution")] public Task<IActionResult> ExecutionPresence(Guid id, CancellationToken ct) => Run(() => controls.ReadAsync(id, Actor, true, ct));
+    [HttpPost("upload")] public Task<IActionResult> Upload(Guid id, AircraftAction request, CancellationToken ct) => Run(() => controls.ActAsync(id, Actor, "Upload", request.OperationId, request.CompiledHash, ct));
     [HttpPost("arm")] public Task<IActionResult> Arm(Guid id, AircraftAction request, CancellationToken ct) => Run(() => controls.ActAsync(id, Actor, "Arm", request.OperationId, request.CompiledHash, ct));
     [HttpPost("disarm")] public Task<IActionResult> Disarm(Guid id, AircraftAction request, CancellationToken ct) => Run(() => controls.ActAsync(id, Actor, "Disarm", request.OperationId, request.CompiledHash, ct));
     [HttpPost("cancel")] public async Task<IActionResult> Cancel(Guid id, CancellationToken ct) => await Run(async () => { await service.CancelAsync(id, Actor, ct); return new { cancelled = true }; });

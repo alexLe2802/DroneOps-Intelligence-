@@ -40,12 +40,21 @@ internal static class FlightControlDatabaseChecks
         try { await preparation.ConfirmAsync(id, actor, ready.PlanHash, default); } catch (InvalidOperationException) { rejected = true; }
         Check(rejected, "late agreement rejects failed FC pre-arm even with a verified upload");
         await controls.PollAsync(connection, evidence, null, default);
+        var unconfirmedArmRejected = false;
+        try { await controls.ActAsync(id, actor, "Arm", Guid.NewGuid(), hash, default); } catch (InvalidOperationException) { unconfirmedArmRejected = true; }
+        Check(unconfirmedArmRejected, "pilot ARM action rejects before pilot confirmation");
         await preparation.ConfirmAsync(id, actor, ready.PlanHash, default);
         clock.Now = DateTimeOffset.UtcNow;
-        await controls.ReadAsync(id, actor, true, default); await controls.PollAsync(connection, evidence, null, default);
+        await controls.ReadAsync(id, actor, true, default);
+        var pilotArmOp = Guid.NewGuid();
+        await controls.ActAsync(id, actor, "Arm", pilotArmOp, hash, default);
+        var duplicateArmRejected = false;
+        try { await controls.ActAsync(id, actor, "Arm", Guid.NewGuid(), hash, default); } catch (InvalidOperationException) { duplicateArmRejected = true; }
+        Check(duplicateArmRejected, "pilot ARM action blocks duplicate dispatch attempts");
         var arm = JsonSerializer.SerializeToElement(await controls.PollAsync(connection, evidence, null, default), Json);
         var stored = JsonSerializer.Deserialize<FlightControlState>((await db.MissionAutomationStates.AsNoTracking().SingleAsync(s => s.MissionId == id)).ExecutionJson!, Json)!;
         var armId = stored.Commands.Single(c => c.Action == "Arm").Id;
+        Check(armId == pilotArmOp, "pilot ARM action queues ARM with the pilot operation ID");
         evidence = evidence with { Armed = true };
         var startResponse = JsonSerializer.SerializeToElement(await controls.PollAsync(connection, evidence, new(armId, true, null), default), Json);
         var startId = startResponse.GetProperty("command").GetProperty("id").GetGuid();

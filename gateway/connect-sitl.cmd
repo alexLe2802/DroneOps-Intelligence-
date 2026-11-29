@@ -17,7 +17,7 @@ set "EXTRA=%~3 %~4 %~5"
 set "SCRIPT_DIR=%~dp0"
 set "SESSION_FILE=%SCRIPT_DIR%.sessions\sitl.private.json"
 
-echo DroneOps SITL Gateway (telemetry-only)
+echo DroneOps SITL Gateway (flight-control enabled)
 echo   Server : %SERVER%
 echo   Device : %DEVICE%
 echo   Session: %SESSION_FILE%
@@ -25,8 +25,8 @@ echo.
 
 where py >nul 2>nul
 if %errorlevel%==0 (
-  py -3 "%SCRIPT_DIR%gateway.py" --server "%SERVER%" --device "%DEVICE%" --system-id 1 --session-file "%SESSION_FILE%" --remember-device %EXTRA%
+  py -3 "%SCRIPT_DIR%gateway.py" --server "%SERVER%" --device "%DEVICE%" --system-id 1 --session-file "%SESSION_FILE%" --remember-device --enable-flight-control %EXTRA%
 ) else (
-  python "%SCRIPT_DIR%gateway.py" --server "%SERVER%" --device "%DEVICE%" --system-id 1 --session-file "%SESSION_FILE%" --remember-device %EXTRA%
+  python "%SCRIPT_DIR%gateway.py" --server "%SERVER%" --device "%DEVICE%" --system-id 1 --session-file "%SESSION_FILE%" --remember-device --enable-flight-control %EXTRA%
 )
 pause

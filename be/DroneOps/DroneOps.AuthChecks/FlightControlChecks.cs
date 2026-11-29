@@ -11,7 +11,7 @@ internal static class FlightControlChecks
             Evidence = new(Guid.NewGuid(), "PX4", armed, 1, true, true, "hash"), CompiledHash = "hash", UploadVerified = true };
         var scheduled = now.AddMinutes(-10);
         Check(MissionAutomationService.InConfirmationWindow(now, scheduled, now.AddMinutes(10)), "late connection can explicitly consent within the approved flight window");
-        Check(!MissionAutomationService.InConfirmationWindow(now, now.AddMinutes(6), now.AddMinutes(20)), "consent cannot open earlier than T-5");
+        Check(MissionAutomationService.InConfirmationWindow(now, now.AddMinutes(6), now.AddMinutes(20)), "pilot can confirm and start early before scheduled start while before end time");
         Check(!MissionAutomationService.InConfirmationWindow(now, scheduled, now), "flight-window expiry remains exclusive");
         var state = Ready(true);
         state.Tick(now, true);
