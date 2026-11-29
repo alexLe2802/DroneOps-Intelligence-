@@ -1856,6 +1856,36 @@
   resize: vertical;
 }
 
+.mission-builder .mission-field-grid input[type="file"] {
+  padding: 6px 10px;
+  font-size: 14px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.mission-builder .mission-field-grid input[type="file"]::file-selector-button {
+  min-height: 30px;
+  margin-inline-end: 12px;
+  padding: 5px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--primary);
+  font: 600 13px/1.3 var(--font-body);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}
+
+.mission-builder .mission-field-grid input[type="file"]::file-selector-button:hover {
+  background: var(--primary-container);
+  border-color: var(--primary-action);
+}
+
+.mission-builder .mission-field-grid input[type="file"]:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .full-field {
   grid-column: 1 / -1;
 }
