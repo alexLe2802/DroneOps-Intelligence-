@@ -144,8 +144,9 @@ using (var reconnected = sharedSnapshots.Subscribe(missionId))
     Check(!ReferenceEquals(previousSnapshot, await reconnected.ReadAsync(default)), "last SSE disconnect releases cached mission state");
 
 var scheduled = DateTimeOffset.UtcNow.AddMinutes(10);
-Check(!MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(-5).AddTicks(-1), scheduled, scheduled.AddMinutes(30)), "automatic confirmation rejects times before T-5");
-Check(MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(-5), scheduled, scheduled.AddMinutes(30)), "automatic confirmation opens exactly at T-5");
+Check(MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(-5).AddTicks(-1), scheduled, scheduled.AddMinutes(30)), "automatic confirmation allows pilot-initiated early start before T-5");
+Check(!MissionAutomationService.InReminderWindow(scheduled.AddMinutes(-5).AddTicks(-1), scheduled, scheduled.AddMinutes(30)), "automatic reminders reject times before T-5");
+Check(MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(-5), scheduled, scheduled.AddMinutes(30)), "automatic confirmation remains open at T-5");
 Check(MissionAutomationService.InConfirmationWindow(scheduled, scheduled, scheduled.AddMinutes(30)), "confirmation remains open at the scheduled start");
 Check(MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(30).AddTicks(-1), scheduled, scheduled.AddMinutes(30)), "late confirmation remains available until the planned end");
 Check(!MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(30), scheduled, scheduled.AddMinutes(30)), "confirmation closes exactly at mission end");

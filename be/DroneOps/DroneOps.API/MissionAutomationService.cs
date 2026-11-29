@@ -52,6 +52,9 @@ public sealed class MissionAutomationService(AppDbContext db, IMissionValidation
     public static bool InConfirmationWindow(DateTimeOffset now, DateTimeOffset start, DateTimeOffset end) =>
         end > start && now < end;
 
+    public static bool InReminderWindow(DateTimeOffset now, DateTimeOffset start, DateTimeOffset end) =>
+        end > start && now >= start.AddMinutes(-5) && now < end;
+
     private async Task<Mission> OwnedMission(Guid id, Guid actor, CancellationToken ct, bool requireApproved = true)
     {
         var mission = await db.Missions.AsNoTracking().Include(m => m.Waypoints)
