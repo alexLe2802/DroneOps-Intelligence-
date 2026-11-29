@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -23,8 +24,11 @@ public sealed class MissionWeatherService(
     private const string ProviderUrl =
         "https://api.open-meteo.com/v1/forecast";
 
+    private const string VisualCrossingFallbackUrl =
+        "https://weather.visualcrossing.com/VisualCrossingWebServices/rest/services/timeline";
+
     private const string FallbackProviderUrl =
-        "https://api.met.no/weatherapi/locationforecast/2.0/compact";
+        "https://api.met.no/weatherapi/locationforecast/2.0/complete";
 
     private const string FallbackUserAgent =
         "DroneOpsIntelligence/1.0 (+https://droneops.click)";
@@ -33,7 +37,10 @@ public sealed class MissionWeatherService(
         JsonElement Hours,
         DateTimeOffset FetchedAt,
         string Provider = "Open-Meteo",
-        int MaxSlotHours = 1);
+        int MaxSlotHours = 1,
+        DateOnly? WindowStart = null,
+        DateOnly? WindowEnd = null,
+        bool HasGust = true);
 
     private sealed record RoutePoint(
         int SequenceOrder,
@@ -116,11 +123,14 @@ public sealed class MissionWeatherService(
                 (CachedHours? Data, bool Stale)>();
 
         var providersUsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var usedPartialFallback = false;
 
         foreach (var routePoint in routePoints)
         {
             var raw = await GetForecastAsync(
                 routePoint,
+                mission.StartTime,
+                mission.EndTime,
                 fetched,
                 force,
                 policy,
@@ -130,6 +140,10 @@ public sealed class MissionWeatherService(
             if (raw.Data is not null)
             {
                 providersUsed.Add(raw.Data.Provider);
+                if (!raw.Data.HasGust)
+                {
+                    usedPartialFallback = true;
+                }
             }
 
             var estimatedArrival =
@@ -255,9 +269,12 @@ public sealed class MissionWeatherService(
                     DateTimeOffset.UtcNow)
                 .Min();
 
+        var cacheMinutes = usedPartialFallback
+            ? 1
+            : Math.Max(1, policy.CacheMinutes);
+
         result.ExpiresAt =
-            result.FetchedAt.AddMinutes(
-                Math.Max(1, policy.CacheMinutes));
+            result.FetchedAt.AddMinutes(cacheMinutes);
 
         result.MaxWindMetersPerSecond =
             Maximum(
@@ -550,6 +567,8 @@ public sealed class MissionWeatherService(
     private async Task<(CachedHours? Data, bool Stale)>
         GetForecastAsync(
             RoutePoint routePoint,
+            DateTime? flightStart,
+            DateTime? flightEnd,
             Dictionary<
                 string,
                 (CachedHours? Data, bool Stale)> fetched,
@@ -591,11 +610,29 @@ public sealed class MissionWeatherService(
         var result =
             (Data: stored, Stale: false);
 
+        var freshnessMinutes = stored is { HasGust: false }
+            ? 1
+            : Math.Max(1, policy.CacheMinutes);
+
+        var requiredStart = flightStart.HasValue
+            ? DateOnly.FromDateTime(DateTime.SpecifyKind(flightStart.Value, DateTimeKind.Utc))
+            : (DateOnly?)null;
+        var requiredEnd = flightEnd.HasValue
+            ? DateOnly.FromDateTime(DateTime.SpecifyKind(flightEnd.Value, DateTimeKind.Utc))
+            : requiredStart;
+
+        var outsideCachedWindow =
+            stored is { WindowStart: not null, WindowEnd: not null } &&
+            requiredStart.HasValue &&
+            requiredEnd.HasValue &&
+            (requiredStart.Value < stored.WindowStart.Value ||
+             requiredEnd.Value > stored.WindowEnd.Value);
+
         var cacheExpired =
             stored is null ||
+            outsideCachedWindow ||
             stored.FetchedAt <
-            DateTimeOffset.UtcNow.AddMinutes(
-                -Math.Max(1, policy.CacheMinutes));
+            DateTimeOffset.UtcNow.AddMinutes(-freshnessMinutes);
 
         if (force || cacheExpired)
         {
@@ -670,15 +707,23 @@ public sealed class MissionWeatherService(
             {
                 logger.LogWarning(
                     ex,
-                    "Open-Meteo forecast failed for ({Latitude}, {Longitude}); attempting MET Norway fallback.",
+                    "Open-Meteo forecast failed for ({Latitude}, {Longitude}); attempting fallback providers.",
                     latitudeText,
                     longitudeText);
 
-                var fallback = await TryFetchMetNorwayAsync(
+                var fallback = await TryFetchVisualCrossingAsync(
                     latitudeText,
                     longitudeText,
+                    flightStart,
+                    flightEnd,
+                    policy,
                     budgetToken,
-                    cancellationToken);
+                    cancellationToken)
+                    ?? await TryFetchMetNorwayAsync(
+                        latitudeText,
+                        longitudeText,
+                        budgetToken,
+                        cancellationToken);
 
                 if (fallback is not null)
                 {
@@ -686,7 +731,9 @@ public sealed class MissionWeatherService(
                     cache.Set(
                         cacheKey,
                         fallback,
-                        TimeSpan.FromHours(6));
+                        fallback.HasGust
+                            ? TimeSpan.FromHours(6)
+                            : TimeSpan.FromMinutes(15));
                 }
                 else
                 {
@@ -699,6 +746,225 @@ public sealed class MissionWeatherService(
         fetched[cacheKey] = result;
 
         return result;
+    }
+
+    private async Task<CachedHours?> TryFetchVisualCrossingAsync(
+        string latitudeText,
+        string longitudeText,
+        DateTime? flightStart,
+        DateTime? flightEnd,
+        MissionWeatherOptions policy,
+        CancellationToken budgetToken,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var startUtc = flightStart.HasValue
+                ? DateTime.SpecifyKind(flightStart.Value, DateTimeKind.Utc)
+                : DateTime.UtcNow;
+            var endUtc = flightEnd.HasValue
+                ? DateTime.SpecifyKind(flightEnd.Value, DateTimeKind.Utc)
+                : startUtc.AddHours(2);
+
+            if (endUtc < startUtc)
+            {
+                endUtc = startUtc;
+            }
+
+            var windowStart = DateOnly.FromDateTime(startUtc.AddDays(-1));
+            var windowEnd = DateOnly.FromDateTime(endUtc.AddDays(1));
+            var maxEnd = windowStart.AddDays(15);
+            if (windowEnd > maxEnd)
+            {
+                windowEnd = maxEnd;
+            }
+
+            var url =
+                $"{VisualCrossingFallbackUrl}/{latitudeText},{longitudeText}" +
+                $"/{windowStart:yyyy-MM-dd}/{windowEnd:yyyy-MM-dd}" +
+                "?unitGroup=metric&include=hours";
+
+            if (!string.IsNullOrWhiteSpace(policy.VisualCrossingApiKey))
+            {
+                url += $"&key={Uri.EscapeDataString(policy.VisualCrossingApiKey.Trim())}";
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("User-Agent", FallbackUserAgent);
+            request.Headers.TryAddWithoutValidation("Accept", "application/json");
+            request.Headers.TryAddWithoutValidation("Accept-Encoding", "gzip");
+
+            using var response = await http.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                budgetToken);
+
+            response.EnsureSuccessStatusCode();
+
+            await using var rawStream = await response.Content.ReadAsStreamAsync(budgetToken);
+            var isGzip = response.Content.Headers.ContentEncoding.Any(
+                enc => enc.Equals("gzip", StringComparison.OrdinalIgnoreCase));
+
+            JsonDocument? document;
+            if (isGzip)
+            {
+                await using var gzipStream = new GZipStream(rawStream, CompressionMode.Decompress);
+                document = await JsonDocument.ParseAsync(gzipStream, cancellationToken: budgetToken);
+            }
+            else
+            {
+                document = await JsonDocument.ParseAsync(rawStream, cancellationToken: budgetToken);
+            }
+
+            using (document)
+            {
+                if (document is null ||
+                    !document.RootElement.TryGetProperty("days", out var days) ||
+                    days.ValueKind != JsonValueKind.Array ||
+                    days.GetArrayLength() == 0)
+                {
+                    return null;
+                }
+
+                var tzOffsetHours =
+                    document.RootElement.TryGetProperty("tzoffset", out var tzEl) &&
+                    tzEl.ValueKind == JsonValueKind.Number &&
+                    tzEl.TryGetDouble(out var parsedTz)
+                        ? parsedTz
+                        : 0d;
+
+                static decimal? ReadNum(JsonElement parent, string name) =>
+                    parent.TryGetProperty(name, out var v) &&
+                    v.ValueKind == JsonValueKind.Number &&
+                    v.TryGetDecimal(out var d)
+                        ? d
+                        : null;
+
+                static string? ReadStr(JsonElement parent, string name) =>
+                    parent.TryGetProperty(name, out var v) &&
+                    v.ValueKind == JsonValueKind.String
+                        ? v.GetString()
+                        : null;
+
+                var times = new List<string>();
+                var temps = new List<decimal?>();
+                var humidities = new List<decimal?>();
+                var windSpeeds = new List<decimal?>();
+                var windDirs = new List<decimal?>();
+                var windGusts = new List<decimal?>();
+                var rainProbs = new List<decimal?>();
+                var rains = new List<decimal?>();
+                var visibilities = new List<decimal?>();
+                var clouds = new List<decimal?>();
+                var codes = new List<int?>();
+
+                foreach (var dayEl in days.EnumerateArray())
+                {
+                    var dayDateText = ReadStr(dayEl, "datetime");
+                    if (!dayEl.TryGetProperty("hours", out var dayHours) ||
+                        dayHours.ValueKind != JsonValueKind.Array)
+                    {
+                        continue;
+                    }
+
+                    foreach (var hourEl in dayHours.EnumerateArray())
+                    {
+                        DateTime utcTime;
+                        if (hourEl.TryGetProperty("datetimeEpoch", out var epochEl) &&
+                            epochEl.ValueKind == JsonValueKind.Number &&
+                            epochEl.TryGetInt64(out var epochSeconds))
+                        {
+                            utcTime = DateTimeOffset.FromUnixTimeSeconds(epochSeconds).UtcDateTime;
+                        }
+                        else if (!string.IsNullOrWhiteSpace(dayDateText) &&
+                            ReadStr(hourEl, "datetime") is { Length: > 0 } hourText &&
+                            DateTime.TryParse(
+                                $"{dayDateText}T{hourText}",
+                                CultureInfo.InvariantCulture,
+                                DateTimeStyles.None,
+                                out var localTime))
+                        {
+                            utcTime = DateTime.SpecifyKind(
+                                localTime.AddHours(-tzOffsetHours),
+                                DateTimeKind.Utc);
+                        }
+                        else
+                        {
+                            continue;
+                        }
+
+                        var windKmh = ReadNum(hourEl, "windspeed");
+                        var gustKmh = ReadNum(hourEl, "windgust");
+                        var visKm = ReadNum(hourEl, "visibility");
+
+                        times.Add(utcTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
+                        temps.Add(ReadNum(hourEl, "temp"));
+                        humidities.Add(ReadNum(hourEl, "humidity"));
+                        windSpeeds.Add(windKmh.HasValue ? Math.Round(windKmh.Value / 3.6m, 2) : null);
+                        windDirs.Add(ReadNum(hourEl, "winddir"));
+                        windGusts.Add(gustKmh.HasValue ? Math.Round(gustKmh.Value / 3.6m, 2) : null);
+                        rainProbs.Add(ReadNum(hourEl, "precipprob"));
+                        rains.Add(ReadNum(hourEl, "precip"));
+                        visibilities.Add(visKm.HasValue ? Math.Round(visKm.Value * 1000m, 0) : null);
+                        clouds.Add(ReadNum(hourEl, "cloudcover"));
+                        codes.Add(MapVisualCrossingToWmo(ReadStr(hourEl, "icon"), ReadStr(hourEl, "conditions")));
+                    }
+                }
+
+                if (times.Count == 0)
+                {
+                    return null;
+                }
+
+                var payload = new Dictionary<string, object?>
+                {
+                    ["time"] = times,
+                    ["temperature_2m"] = temps,
+                    ["relative_humidity_2m"] = humidities,
+                    ["wind_speed_10m"] = windSpeeds,
+                    ["wind_direction_10m"] = windDirs,
+                    ["wind_gusts_10m"] = windGusts,
+                    ["precipitation_probability"] = rainProbs,
+                    ["rain"] = rains,
+                    ["visibility"] = visibilities,
+                    ["cloud_cover"] = clouds,
+                    ["weather_code"] = codes
+                };
+
+                var hours = JsonSerializer.SerializeToElement(payload).Clone();
+                return new CachedHours(
+                    hours,
+                    DateTimeOffset.UtcNow,
+                    "Visual Crossing (fallback)",
+                    1,
+                    windowStart,
+                    windowEnd,
+                    windGusts.Any(g => g.HasValue));
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                ex,
+                "Visual Crossing fallback forecast failed for ({Latitude}, {Longitude}); attempting MET Norway fallback.",
+                latitudeText,
+                longitudeText);
+            return null;
+        }
+    }
+
+    private static int? MapVisualCrossingToWmo(string? icon, string? conditions)
+    {
+        var text = $"{icon} {conditions}".ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (text.Contains("thunder")) return 95;
+        if (text.Contains("snow")) return 73;
+        if (text.Contains("rain") || text.Contains("shower")) return 63;
+        if (text.Contains("fog")) return 45;
+        if (text.Contains("partly-cloudy") || text.Contains("partially cloudy")) return 2;
+        if (text.Contains("cloudy") || text.Contains("overcast")) return 3;
+        if (text.Contains("clear")) return 0;
+        return 1;
     }
 
     private async Task<CachedHours?> TryFetchMetNorwayAsync(
@@ -828,7 +1094,8 @@ public sealed class MissionWeatherService(
                 hours,
                 DateTimeOffset.UtcNow,
                 "MET Norway (fallback)",
-                6);
+                6,
+                HasGust: windGusts.Any(g => g.HasValue));
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

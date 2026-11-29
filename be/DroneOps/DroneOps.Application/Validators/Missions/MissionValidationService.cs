@@ -924,8 +924,17 @@ public sealed class MissionValidationService(
             result.Weather.Warnings);
         if (mission.AutomaticFlightRequested && mission.AutomaticFlightLimits is { } envelope)
         {
-            if (result.Weather.Status != "Available" || result.Weather.ExpiresAt <= DateTimeOffset.UtcNow
-                || result.Weather.MaxWindMetersPerSecond == null || result.Weather.MaxGustMetersPerSecond == null)
+            var hasFreshWindAndGust =
+                result.Weather.Status is "Available" or "Partial"
+                && result.Weather.ExpiresAt > DateTimeOffset.UtcNow
+                && result.Weather.MaxWindMetersPerSecond.HasValue
+                && result.Weather.MaxGustMetersPerSecond.HasValue
+                && (result.Weather.Status == "Available"
+                    || (result.Weather.Waypoints.Count > 0
+                        && result.Weather.Waypoints.All(w =>
+                            w.WindSpeedMetersPerSecond.HasValue && w.WindGustMetersPerSecond.HasValue)));
+
+            if (!hasFreshWindAndGust)
             {
                 result.Incomplete = true;
                 result.Issues.Add("Automatic flight requires a fresh wind and gust forecast within the approved envelope.");
