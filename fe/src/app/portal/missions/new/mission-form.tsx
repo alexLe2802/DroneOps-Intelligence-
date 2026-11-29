@@ -103,6 +103,7 @@ export default function MissionForm() {
   const [name, setName] = useState("");
   const [flightMode, setFlightMode] = useState<FlightMode | null>(null);
   const automaticFlightRequested = flightMode === "automatic";
+  const [flightPurpose, setFlightPurpose] = useState("");
   const [description, setDescription] = useState("");
   const [averageSpeed, setAverageSpeed] = useState("");
   const [maxSpeed, setMaxSpeed] = useState("");
@@ -129,7 +130,7 @@ export default function MissionForm() {
       if (!el.hasAttribute("aria-invalid")) el.setAttribute("aria-invalid", "false");
     });
   }, [aircraft, waypoints.length, missionFences.length, automaticFlightRequested]);
-  useUnsavedChanges(!saved && Boolean(missionFences.length || fenceDrawing.draft.length || flightMode || name || description || averageSpeed || maxSpeed || uavId || startTime || endTime || waypoints.length));
+  useUnsavedChanges(!saved && Boolean(missionFences.length || fenceDrawing.draft.length || flightPurpose || flightMode || name || description || averageSpeed || maxSpeed || uavId || startTime || endTime || waypoints.length));
   function load() {
     setAircraft(null); setLoadError(null);
     void Promise.allSettled([getAssignedUavs(), getGeofences()]).then(([uavs, zones]) => {
@@ -201,6 +202,7 @@ export default function MissionForm() {
     event.preventDefault(); setError("");
     if (pending.current) return;
     if (flightMode === null) { setError("Choose Manual operation or Automatic mission before submitting."); return; }
+    if (!flightPurpose) { setError("Select the purpose of this flight."); return; }
     if (!name.trim()) { setError("Enter a mission name."); return; }
     if (!aircraft?.some(item => item.id === uavId && item.status.toLowerCase() === "active")) { setError("Select an active UAV assigned to you."); return; }
     const fenceError = missionFencesError(missionFences);
@@ -220,7 +222,7 @@ export default function MissionForm() {
     pending.current = true;
     setSaving(true);
     try {
-      const payload = { flightPermit: permit ? await readRegistryFile(permit) : undefined, automaticFlightRequested, automaticFlightLimits: automaticFlightRequested ? automaticFlightLimits : null, altitudeReference: altitudeReference || null, uavId, name: name.trim(), description: description.trim() || null, averageSpeedMetersPerSecond, maxSpeedMetersPerSecond, startTime: vietnamInputToUtcIso(startTime), endTime: vietnamInputToUtcIso(endTime), waypoints: normalizedWaypoints };
+      const payload = { flightPurpose, flightPermit: permit ? await readRegistryFile(permit) : undefined, automaticFlightRequested, automaticFlightLimits: automaticFlightRequested ? automaticFlightLimits : null, altitudeReference: altitudeReference || null, uavId, name: name.trim(), description: description.trim() || null, averageSpeedMetersPerSecond, maxSpeedMetersPerSecond, startTime: vietnamInputToUtcIso(startTime), endTime: vietnamInputToUtcIso(endTime), waypoints: normalizedWaypoints };
       const signature = JSON.stringify(payload);
       if (operation.current?.signature !== signature) operation.current = { signature, id: crypto.randomUUID() };
       const created = await createMission({ ...payload, operationId: operation.current.id });
@@ -278,6 +280,13 @@ export default function MissionForm() {
           <div className="mission-field-grid">
             <label htmlFor="mission-uav"><span className="field-heading">ASSIGNED UAV <em>Required</em></span><select id="mission-uav" name="uavId" data-field-label="Assigned UAV" value={uavId} onChange={event => { setUavId(event.target.value); setError(""); }} required><option value="">Select an active UAV</option>{activeAircraft.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
             <label htmlFor="mission-name"><span className="field-heading">MISSION NAME <em>Required</em></span><input id="mission-name" name="name" data-field-label="Mission name" value={name} onChange={event => setName(event.target.value)} minLength={2} maxLength={200} required placeholder="Transmission Line Audit" /></label>
+            <label htmlFor="mission-purpose"><span className="field-heading">FLIGHT PURPOSE <em>Required</em></span>
+              <select id="mission-purpose" name="flightPurpose" data-field-label="Flight purpose" value={flightPurpose} onChange={event => setFlightPurpose(event.target.value)} required>
+                <option value="">Select flight purpose</option>
+                <option value="Recreational">Recreational</option>
+                <option value="Other">Other (non-recreational)</option>
+              </select>
+            </label>
             <label htmlFor="mission-description" className="full-field"><span className="field-heading">DESCRIPTION <em className="optional">Optional</em></span><textarea id="mission-description" name="description" data-field-label="Description" value={description} onChange={event => setDescription(event.target.value)} maxLength={2000} placeholder="Describe the objective and operating notes…" /></label>
             <label htmlFor="mission-average-speed"><span className="field-heading">CRUISE SPEED (M/S) <em className={automaticFlightRequested ? "optional" : undefined}>{automaticFlightRequested ? "Optional override" : "Required"}</em></span><input id="mission-average-speed" name="averageSpeed" data-field-label="Cruise speed (m/s)" type="number" min={automaticFlightRequested ? "0.5" : "0.1"} max={automaticFlightRequested ? 15 : undefined} step="0.01" value={averageSpeed} onChange={event => setAverageSpeed(event.target.value)} placeholder={automaticFlightRequested ? "Optional — flight default 11.2" : "10.0"} required={!automaticFlightRequested} />{averageSpeed && Number.isFinite(Number(averageSpeed)) ? <small>{(Number(averageSpeed) * 3.6).toFixed(2)} km/h</small> : <small>Target horizontal flight speed</small>}</label>
             <label htmlFor="mission-max-speed"><span className="field-heading">SPEED CEILING (M/S) <em className={automaticFlightRequested ? "optional" : undefined}>{automaticFlightRequested ? "Optional override" : "Required"}</em></span><input id="mission-max-speed" name="maxSpeed" data-field-label="Speed ceiling (m/s)" type="number" min="0.1" max={automaticFlightRequested ? 15 : undefined} step="0.01" value={maxSpeed} onChange={event => setMaxSpeed(event.target.value)} placeholder={automaticFlightRequested ? "Optional — speed ceiling 15" : "15.0"} required={!automaticFlightRequested} />{maxSpeed && Number.isFinite(Number(maxSpeed)) ? <small>{(Number(maxSpeed) * 3.6).toFixed(2)} km/h</small> : <small>Must be greater than or equal to cruise speed</small>}</label>

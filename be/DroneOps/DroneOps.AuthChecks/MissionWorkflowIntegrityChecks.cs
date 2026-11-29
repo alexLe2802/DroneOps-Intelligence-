@@ -71,7 +71,7 @@ internal static class MissionWorkflowIntegrityChecks
             new User { Id = otherManager, RoleId = managerRole, FullName = "Other Manager", Email = "other@mf1.test" });
         db.Users.Add(new User { Id = owner, RoleId = operatorRole, FullName = "Workflow pilot", Email = "mf1@example.test", IsActive = true });
         db.Pilots.Add(new Pilot { Id = pilot, UserId = owner, PilotLicenseNo = "MF1", LicenseIssuedDate = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(-1)), LicenseExpiredDate = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(1)) });
-        db.UAVs.Add(new UAV { Id = uav, PilotId = pilot, Name = "Fixture UAV", Code = "MF1", Status = "Active", MaxFlightTimeMinutes = 60 });
+        db.UAVs.Add(new UAV { Id = uav, PilotId = pilot, Name = "Fixture UAV", MaxTakeoffWeightKg = 0.249m, Code = "MF1", Status = "Active", MaxFlightTimeMinutes = 60 });
         db.Geofences.Add(new Geofence { Id = Guid.NewGuid(), Name = "Distant prohibited area", VerticalRule = "AllAltitudes", Revision = 1,
             Coordinates = "[{\"latitude\":20,\"longitude\":110},{\"latitude\":21,\"longitude\":110},{\"latitude\":21,\"longitude\":111},{\"latitude\":20,\"longitude\":111}]" });
         await db.SaveChangesAsync();
@@ -93,6 +93,7 @@ internal static class MissionWorkflowIntegrityChecks
         async Task<Mission> Read(Guid id) => await db.Missions.AsNoTracking().Include(m => m.Waypoints).SingleAsync(m => m.Id == id);
         async Task<MissionUpdateRequest> Pending(Guid id) => await db.MissionUpdateRequests.AsNoTracking().SingleAsync(r => r.MissionId == id && r.Status == "Pending");
         var plan = Plan("Initial");
+        plan.FlightPurpose = "Recreational";
         var draft = await workflow.SavePlanAsync(owner, plan, null);
         Check(draft.Status == "Draft" && !await db.MissionUpdateRequests.AnyAsync(), "creation saves Draft without submitting");
         Check((await workflow.SavePlanAsync(owner, plan, null)).Id == draft.Id && await db.Missions.CountAsync() == 1, "lost create response reuses the Draft identity");
@@ -104,6 +105,15 @@ internal static class MissionWorkflowIntegrityChecks
         Check(submitted && !replayed, "only the first submission reports a new review transition");
         Check(await db.MissionUpdateRequests.CountAsync() == 1, "submission retry creates one review request");
         var initial = await Pending(draft.Id);
+        var reviewItem = (await approval.GetPendingApprovalsAsync(new(), manager)).Items.Single();
+        Check(reviewItem.ProposedPlan?.FlightPurpose == "Recreational" && reviewItem.AssignedUav?.MaxTakeoffWeightKg == 0.249m,
+            "manager receives submitted purpose and the assigned UAV maximum takeoff weight");
+        var purposeEdit = MissionPlans.Dto(draft);
+        purposeEdit.FlightPurpose = null;
+        Check(MissionPlans.Propose(draft, purposeEdit).FlightPurpose == "Recreational", "older edit clients preserve the mission purpose");
+        purposeEdit.FlightPurpose = "Other";
+        Check(MissionValidationService.Hash(draft) != MissionValidationService.Hash(MissionPlans.Propose(draft, purposeEdit)),
+            "changing only flight purpose changes the plan hash");
         var evidence = await validator.ReadRunAsync(draft.Id, initial.ValidationRunId!.Value, owner, false);
         Check(evidence!.IsValid, "initial fixture passes mandatory validation: " + evidence.Message);
         var provider = new ReviewProvider();

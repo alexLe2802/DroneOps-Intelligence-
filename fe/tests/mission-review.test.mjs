@@ -6,7 +6,7 @@ import ts from "typescript";
 const code = ts.transpileModule(await readFile(new URL("../src/lib/portal/mission-review.ts", import.meta.url), "utf8"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText;
-const { validationState, approvalBlockReason, missionActions, reviewHistory } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+const { recreationalPermitContext, validationState, approvalBlockReason, missionActions, reviewHistory } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 const valid = { id: "run", missionId: "mission", updateRequestId: "request", isValid: true, status: "Pass", outcome: "Pass", message: "Passed" };
 
 test("approval fails closed for failed, incomplete, error and stale evidence even with isValid=true", () => {
@@ -54,4 +54,14 @@ test("history sorts newest requests first without rewriting the server evidence"
   const history = [{ id: "old", createdAt: "2026-11-01T08:00:00+07:00" }, { id: "new", createdAt: "2026-11-02T01:00:00Z" }];
   assert.deepEqual(reviewHistory(history).map(item => item.id), ["new", "old"]);
   assert.equal(history[0].id, "old");
+});
+
+test("recreational exemption uses a strict maximum takeoff weight threshold and declared purpose", () => {
+  const light = recreationalPermitContext("Recreational", 0.249);
+  assert.equal(light.weight, "249 g");
+  assert.match(light.hint, /Confirm visual line of sight/);
+  for (const kg of [0.25, 0.251]) assert.match(recreationalPermitContext("Recreational", kg).hint, /does not qualify/);
+  assert.match(recreationalPermitContext("Other", 0.249).hint, /does not qualify/);
+  assert.match(recreationalPermitContext(null, 0.249).hint, /Insufficient data/);
+  for (const kg of [null, 0, -1, NaN]) assert.match(recreationalPermitContext("Recreational", kg).hint, /Insufficient data/);
 });

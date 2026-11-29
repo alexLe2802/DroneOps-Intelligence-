@@ -249,7 +249,7 @@ public sealed class MissionApprovalService(
             {
                 uavsById.TryGetValue(effectiveUavId.Value, out effectiveUav);
             }
-            effectiveUav ??= mission.UAV;
+            if (effectiveUavId == mission.UAVId) effectiveUav ??= mission.UAV;
 
             pilotRecordsById.TryGetValue(mission.CreatedBy, out var pilotRecord);
 
@@ -623,6 +623,7 @@ CancellationToken ct, ApproveMissionRequest? permitReview = null)
                         mission.Name = proposedMission.Name;
                         mission.AutomaticFlightRequested = proposedMission.AutomaticFlightRequested;
                         mission.AutomaticFlightLimits = proposedMission.AutomaticFlightLimits;
+                        mission.FlightPurpose = proposedMission.FlightPurpose;
                         mission.Description = proposedMission.Description;
                         mission.UAVId = proposedMission.UAVId;
                         mission.AltitudeReference = proposedMission.AltitudeReference;

@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import type { Account } from "@/lib/auth/types";
 import { approveMission, getPendingMissionApprovals, rejectMission, validateMission } from "@/lib/portal/client";
 import type { PendingMissionApproval } from "@/lib/portal/types";
-import { approvalBlockReason, validationState } from "@/lib/portal/mission-review";
+import { approvalBlockReason, recreationalPermitContext, validationState } from "@/lib/portal/mission-review";
 import { ModuleEmpty, ModuleError, ModuleLoading } from "../module-state";
 
 import MissionPlanComparison from "../missions/mission-plan-comparison";
@@ -95,6 +95,7 @@ export default function MissionApprovalsClient({ account }: { account: Account }
   const selected = filtered.find(item => item.missionId === selectedId) ?? filtered[0] ?? null;
   const reviewIdentity = JSON.stringify([selected?.missionId, selected?.updateRequestId, selected?.validation?.id, selected?.permitDocumentId]);
   const permit = permitChoice.review === reviewIdentity ? permitChoice.value : "";
+  const permitContext = recreationalPermitContext(selected?.proposedPlan?.flightPurpose, selected?.assignedUav?.maxTakeoffWeightKg);
   const permitReady = !!permit && (permit === "Valid" ? !!selected?.permitDocumentId : !!comment.trim());
   const confirmed = confirmedFor === reviewIdentity;
   const groupedWarnings = Array.from((selected?.validation?.warnings ?? []).reduce((groups, warning) => {
@@ -232,6 +233,9 @@ export default function MissionApprovalsClient({ account }: { account: Account }
                 <option value="">Select an outcome</option><option value="Valid" disabled={!selected.permitDocumentId}>Permit checked and valid</option>
                 <option value="Supplement">Request a missing or corrected permit</option><option value="Exempt">Exempt — record basis below</option>
               </select></label>
+              <p>Maximum takeoff weight: <strong>{permitContext.weight}</strong></p>
+              <p>Flight purpose: <strong>{permitContext.purpose}</strong></p>
+              <p>{permitContext.hint}</p>
             </fieldset>
             <fieldset disabled={busy || refreshing}><legend>DECISION DIRECTIVE</legend><div className="approval-choice"><label><input type="radio" name="decision" checked={decision === "approve"} onChange={() => setDecision("approve")} /> Approve plan</label><label><input type="radio" name="decision" checked={decision === "reject"} onChange={() => setDecision("reject")} /> Reject with Findings</label></div><label className="approval-comment">{decision === "reject" ? "REJECTION FINDINGS" : "REVIEW COMMENT"}<textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={1000} rows={4} placeholder={decision === "reject" ? "Required: explain why the mission cannot be authorized" : permit === "Exempt" ? "Required: basis for exemption" : permit === "Supplement" ? "Required: tell the pilot what to provide" : "Optional manager comment"} /></label><label className="approval-confirm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmedFor(event.target.checked ? reviewIdentity : null)} /> I have reviewed this mission and confirm my selected decision.</label></fieldset>
             <div className="approval-decision-guidance" id="decision-guidance" role="status"><strong>{missingReview ? "Review data required" : decision === "approve" ? "Before approving" : "Before rejecting"}</strong><p>{decisionHint}</p>{missingReview && <button type="button" className="module-secondary" disabled={busy || refreshing} onClick={() => void load()}>REFRESH REVIEW DETAILS</button>}</div>

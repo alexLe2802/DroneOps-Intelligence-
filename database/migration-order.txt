@@ -33,3 +33,4 @@
 20261119000100_pilot_license_lifecycle.sql
 20261126000100_optional_connection_mission.sql
 20261128000100_registry_documents.sql
+20261129000100_mission_flight_purpose.sql

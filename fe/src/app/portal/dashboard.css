@@ -605,6 +605,8 @@
   color: var(--primary);
   border: 1px solid #bfd7f5;
   border-radius: 8px;
+  font-size: 18px;
+  line-height: 1;
 }
 
 .missions-panel h2 {
@@ -697,6 +699,11 @@
   border-bottom: 1px solid var(--line);
 }
 
+.missions-panel thead th:first-child {
+  inset-inline-start: 0;
+  z-index: 3;
+}
+
 .missions-panel thead th:first-child,
 .missions-panel tbody th {
   padding-inline-start: 20px;
@@ -771,13 +778,15 @@
 }
 
 .missions-panel tbody td span.connectivity-status {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 5px;
+  width: fit-content;
+  margin-top: 6px;
   font-size: 12px;
   font-weight: 500;
   color: var(--sub);
+  white-space: nowrap;
 }
 
 .missions-panel .connectivity-status::before {
@@ -964,18 +973,42 @@
     text-align: left;
   }
 
-  .missions-panel tbody td > * {
+  .missions-panel tbody td>* {
     grid-column: 2;
     justify-self: end;
   }
 
-  .missions-panel tbody td:nth-child(2)::before { content: var(--label-2); }
-  .missions-panel tbody td:nth-child(3)::before { content: var(--label-3); }
-  .missions-panel tbody td:nth-child(4)::before { content: var(--label-4); }
-  .missions-panel tbody td:nth-child(5)::before { content: var(--label-5); }
-  .missions-panel tbody td:nth-child(6)::before { content: var(--label-6); }
-  .missions-panel tbody td:nth-child(7)::before { content: var(--label-7); }
-  .missions-panel tbody td:nth-child(8)::before { content: var(--label-8); }
+  .missions-panel tbody td span.connectivity-status {
+    margin-top: 2px;
+  }
+
+  .missions-panel tbody td:nth-child(2)::before {
+    content: var(--label-2);
+  }
+
+  .missions-panel tbody td:nth-child(3)::before {
+    content: var(--label-3);
+  }
+
+  .missions-panel tbody td:nth-child(4)::before {
+    content: var(--label-4);
+  }
+
+  .missions-panel tbody td:nth-child(5)::before {
+    content: var(--label-5);
+  }
+
+  .missions-panel tbody td:nth-child(6)::before {
+    content: var(--label-6);
+  }
+
+  .missions-panel tbody td:nth-child(7)::before {
+    content: var(--label-7);
+  }
+
+  .missions-panel tbody td:nth-child(8)::before {
+    content: var(--label-8);
+  }
 
   .missions-panel tbody td.dashboard-table-empty {
     display: block;
@@ -2633,6 +2666,7 @@
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
 }
+
 .request-detail-panel>header>span {
   flex-shrink: 0;
   align-self: flex-start;
@@ -2723,7 +2757,7 @@
   font: 500 12.5px/1.4 var(--font-mono);
 }
 
-.request-license-evidence > button {
+.request-license-evidence>button {
   margin-top: 12px;
   display: inline-flex;
   align-items: center;
@@ -2738,7 +2772,7 @@
   cursor: pointer;
 }
 
-.request-license-evidence > button:hover:not(:disabled) {
+.request-license-evidence>button:hover:not(:disabled) {
   background: var(--primary-container);
   border-color: var(--primary-action);
 }
@@ -3932,7 +3966,7 @@
   flex-wrap: wrap;
 }
 
-.mission-title-line > .status {
+.mission-title-line>.status {
   display: inline-flex;
   align-items: center;
   padding: 5px 12px;
@@ -3945,52 +3979,52 @@
   white-space: nowrap;
 }
 
-.mission-title-line > .status-approved,
-.mission-title-line > .status-completed {
+.mission-title-line>.status-approved,
+.mission-title-line>.status-completed {
   border-color: #9ad7b7;
   background: #d9f5e5;
   color: #145632;
 }
 
-.mission-title-line > .status-pending,
-.mission-title-line > .status-pendingreview,
-.mission-title-line > .status-pendingapproval,
-.mission-title-line > .status-pendingconfirm,
-.mission-title-line > .status-permitreview,
-.mission-title-line > .status-submitted {
+.mission-title-line>.status-pending,
+.mission-title-line>.status-pendingreview,
+.mission-title-line>.status-pendingapproval,
+.mission-title-line>.status-pendingconfirm,
+.mission-title-line>.status-permitreview,
+.mission-title-line>.status-submitted {
   border-color: #e5be6b;
   background: #fff0cb;
   color: #754600;
 }
 
-.mission-title-line > .status-awaitingpermit {
+.mission-title-line>.status-awaitingpermit {
   border-color: #f4b17a;
   background: #ffedd5;
   color: #9a3412;
 }
 
-.mission-title-line > .status-active,
-.mission-title-line > .status-inprogress {
+.mission-title-line>.status-active,
+.mission-title-line>.status-inprogress {
   border-color: #9bc5f2;
   background: #daecff;
   color: #124b83;
 }
 
-.mission-title-line > .status-draft {
+.mission-title-line>.status-draft {
   border-color: #cbb8f5;
   background: #eee8ff;
   color: #523780;
 }
 
-.mission-title-line > .status-rejected,
-.mission-title-line > .status-failed,
-.mission-title-line > .status-aborted {
+.mission-title-line>.status-rejected,
+.mission-title-line>.status-failed,
+.mission-title-line>.status-aborted {
   border-color: #e8a8a1;
   background: #ffe2df;
   color: #922b21;
 }
 
-.mission-title-line > .status-cancelled {
+.mission-title-line>.status-cancelled {
   border-color: #cbd5e1;
   background: #eef2f6;
   color: #475569;
@@ -4071,7 +4105,7 @@
   max-width: 100%;
 }
 
-.mission-waypoint-version > span {
+.mission-waypoint-version>span {
   color: var(--sub);
   font: 700 11px var(--font-mono);
   letter-spacing: 0.05em;
@@ -5202,14 +5236,17 @@
   width: 100%;
   background: #e2e8f0;
 }
+
 .dashboard-live-map {
   position: absolute;
   inset: 0;
 }
+
 .dashboard-live-map.leaflet-container {
   background: #e2e8f0;
   font-family: var(--font-body);
 }
+
 .dashboard-map-error {
   position: absolute;
   inset: 14px 14px auto;
@@ -5221,6 +5258,7 @@
   color: var(--color-error);
   font: 600 13px/1.45 var(--font-body);
 }
+
 .airspace-map-legend {
   position: absolute;
   z-index: 800;
@@ -5237,19 +5275,27 @@
   font: 600 12px/1.2 var(--font-body);
   box-shadow: 0 2px 8px rgba(13, 28, 46, 0.1);
 }
+
 .airspace-map-legend span {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
+
 .airspace-map-legend span::before {
   content: "";
   width: 9px;
   height: 9px;
   border-radius: 50%;
 }
-.airspace-map-legend .prohibited::before { background: #dc2626; }
-.airspace-map-legend .restricted::before { background: #d97706; }
+
+.airspace-map-legend .prohibited::before {
+  background: #dc2626;
+}
+
+.airspace-map-legend .restricted::before {
+  background: #d97706;
+}
 
 .airspace-popup {
   display: grid;
@@ -5258,21 +5304,27 @@
   color: var(--ink);
   font: 400 13px/1.45 var(--font-body);
 }
+
 .airspace-popup strong {
   color: var(--ink);
   font-weight: 700;
 }
+
 .airspace-popup span {
   color: var(--sub);
   font-size: 12px;
 }
+
 .airspace-popup a {
   margin-top: 4px;
   color: var(--primary-action);
   font-weight: 600;
   text-decoration: none;
 }
-.airspace-popup a:hover { text-decoration: underline; }
+
+.airspace-popup a:hover {
+  text-decoration: underline;
+}
 
 .module-card,
 .uav-card,
@@ -5284,6 +5336,7 @@
   box-shadow: var(--shadow-card);
   padding: 20px;
 }
+
 .module-card header,
 .uav-card header {
   display: flex;
@@ -5291,34 +5344,51 @@
   align-items: center;
   gap: 12px;
 }
+
 .module-card h2,
 .uav-card h2 {
   font-size: 18px;
   margin: 14px 0 6px;
   color: var(--ink);
 }
-.module-card > p,
+
+.module-card>p,
 .uav-card p {
   color: var(--sub);
   line-height: 1.55;
   margin: 0;
 }
+
 .module-card dl {
   display: grid;
   gap: 8px;
   margin: 16px 0;
 }
+
 .module-card dl div {
   display: flex;
   justify-content: space-between;
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
-.module-card dt { color: var(--sub); font-size: 13px; }
-.module-card dd { margin: 0; color: var(--ink); font-weight: 600; font-size: 13.5px; }
 
-.profile-summary { text-align: center; }
-.profile-summary > span {
+.module-card dt {
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.module-card dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.profile-summary {
+  text-align: center;
+}
+
+.profile-summary>span {
   display: grid;
   place-items: center;
   width: 82px;
@@ -5330,15 +5400,28 @@
   font-size: 32px;
   font-weight: 700;
 }
-.profile-summary p { color: var(--sub); font-size: 14px; }
+
+.profile-summary p {
+  color: var(--sub);
+  font-size: 14px;
+}
+
 .profile-summary b,
 .profile-summary small {
   display: block;
   margin-top: 12px;
   text-transform: uppercase;
 }
-.profile-summary b { color: var(--primary); font-size: 13px; }
-.profile-summary small { font: 600 11.5px var(--font-mono); color: var(--sub); }
+
+.profile-summary b {
+  color: var(--primary);
+  font-size: 13px;
+}
+
+.profile-summary small {
+  font: 600 11.5px var(--font-mono);
+  color: var(--sub);
+}
 
 .uav-image-editor {
   display: grid;
@@ -5346,6 +5429,7 @@
   gap: 20px;
   align-items: center;
 }
+
 .uav-image-preview {
   display: grid;
   place-items: center;
@@ -5355,15 +5439,59 @@
   border-radius: 10px;
   background: var(--surface-low);
 }
-.uav-image-preview img { width: 100%; height: 100%; object-fit: cover; }
-.uav-image-preview > div { display: grid; gap: 6px; text-align: center; color: var(--primary); }
-.uav-image-preview span { font: 700 20px var(--font-mono); letter-spacing: 0.08em; }
-.uav-image-preview small { color: var(--sub); font: 600 12px var(--font-mono); }
-.uav-image-controls { display: grid; gap: 10px; align-content: center; }
-.uav-image-controls > p { margin: 0; color: var(--sub); font-size: 13.5px; line-height: 1.5; }
-.uav-image-controls .module-secondary { justify-self: start; width: auto; }
-.uav-image-field { display: grid; gap: 6px; }
-.uav-image-field > span { font: 700 12px var(--font-mono); color: var(--sub); letter-spacing: 0.05em; }
+
+.uav-image-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.uav-image-preview>div {
+  display: grid;
+  gap: 6px;
+  text-align: center;
+  color: var(--primary);
+}
+
+.uav-image-preview span {
+  font: 700 20px var(--font-mono);
+  letter-spacing: 0.08em;
+}
+
+.uav-image-preview small {
+  color: var(--sub);
+  font: 600 12px var(--font-mono);
+}
+
+.uav-image-controls {
+  display: grid;
+  gap: 10px;
+  align-content: center;
+}
+
+.uav-image-controls>p {
+  margin: 0;
+  color: var(--sub);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.uav-image-controls .module-secondary {
+  justify-self: start;
+  width: auto;
+}
+
+.uav-image-field {
+  display: grid;
+  gap: 6px;
+}
+
+.uav-image-field>span {
+  font: 700 12px var(--font-mono);
+  color: var(--sub);
+  letter-spacing: 0.05em;
+}
+
 .uav-image-select {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -5374,6 +5502,7 @@
   background: #ffffff;
   padding: 4px;
 }
+
 .uav-image-file-input {
   position: absolute !important;
   width: 1px !important;
@@ -5385,6 +5514,7 @@
   clip-path: inset(50%);
   border: 0 !important;
 }
+
 .uav-image-select button {
   min-height: 36px;
   border: 1px solid var(--primary);
@@ -5395,7 +5525,11 @@
   font: 700 12px var(--font-body);
   cursor: pointer;
 }
-.uav-image-select button:hover { background: #d6e7fa; }
+
+.uav-image-select button:hover {
+  background: #d6e7fa;
+}
+
 .uav-image-select small {
   min-width: 0;
   padding: 0 12px;
@@ -5405,6 +5539,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .uav-image-error {
   margin: 0;
   padding: 10px 12px;
@@ -5415,7 +5550,11 @@
   font-size: 13.5px;
   line-height: 1.45;
 }
-.uav-image-feedback { margin: 12px 0; }
+
+.uav-image-feedback {
+  margin: 12px 0;
+}
+
 .uav-detail-info {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -5423,13 +5562,50 @@
   box-shadow: var(--shadow-card);
   padding: 22px;
 }
-.uav-detail-info > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.uav-detail-info h2 { font-size: 24px; margin: 18px 0 6px; color: var(--ink); }
-.uav-detail-info > p { color: var(--sub); font-size: 14px; }
-.uav-detail-info dl { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; margin: 20px 0; }
-.uav-detail-info dl div { padding: 12px 0; border-top: 1px solid var(--line); }
-.uav-detail-info dt { color: var(--sub); font: 700 11.5px var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; }
-.uav-detail-info dd { margin: 6px 0 0; color: var(--ink); font-weight: 600; font-size: 14.5px; }
+
+.uav-detail-info>header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.uav-detail-info h2 {
+  font-size: 24px;
+  margin: 18px 0 6px;
+  color: var(--ink);
+}
+
+.uav-detail-info>p {
+  color: var(--sub);
+  font-size: 14px;
+}
+
+.uav-detail-info dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 18px;
+  margin: 20px 0;
+}
+
+.uav-detail-info dl div {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.uav-detail-info dt {
+  color: var(--sub);
+  font: 700 11.5px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.uav-detail-info dd {
+  margin: 6px 0 0;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14.5px;
+}
 
 .portal-card-heading {
   display: flex;
@@ -5438,6 +5614,7 @@
   gap: 12px;
   margin-bottom: 14px;
 }
+
 .text-button {
   background: transparent;
   border: 0;
@@ -5446,7 +5623,11 @@
   font: 600 13.5px var(--font-body);
   cursor: pointer;
 }
-.text-button:hover { text-decoration: underline; }
+
+.text-button:hover {
+  text-decoration: underline;
+}
+
 .mission-command-feedback {
   margin: 12px 0 0;
   padding: 12px 14px;
@@ -5456,6 +5637,7 @@
   color: var(--primary);
   font-size: 14px;
 }
+
 .mission-waypoint-empty {
   padding: 20px;
   text-align: center;
@@ -5465,7 +5647,11 @@
   border-radius: 8px;
   font-size: 14px;
 }
-.registry-danger-row { background: #fff8f7; }
+
+.registry-danger-row {
+  background: #fff8f7;
+}
+
 .mission-search,
 .pilot-mission-search {
   min-width: 0;
@@ -5483,6 +5669,7 @@
   padding: 16px 20px;
   margin-bottom: 16px;
 }
+
 .module-toolbar label {
   display: grid;
   gap: 6px;
@@ -5491,6 +5678,7 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+
 .module-toolbar input,
 .profile-form input {
   min-width: 340px;
@@ -5504,26 +5692,31 @@
   outline: none;
   color-scheme: light;
 }
+
 .module-toolbar input:focus,
 .profile-form input:focus {
   background: #ffffff;
   border-color: var(--primary-action);
   box-shadow: 0 0 0 3px rgba(23, 84, 161, 0.14);
 }
-.module-toolbar > span {
+
+.module-toolbar>span {
   color: var(--sub);
   font: 700 12.5px/1.3 var(--font-mono);
   letter-spacing: 0.05em;
   white-space: nowrap;
 }
+
 .uav-detail {
   display: grid;
   grid-template-columns: minmax(260px, 360px) minmax(0, 650px);
   gap: 16px;
 }
-.uav-detail > .uav-visual {
+
+.uav-detail>.uav-visual {
   min-height: 360px;
 }
+
 .geofence-editor {
   padding: 20px;
   margin-bottom: 20px;
@@ -5740,20 +5933,20 @@
   align-items: stretch;
 }
 
-.mission-create-actions > .module-secondary {
+.mission-create-actions>.module-secondary {
   box-sizing: border-box;
   height: 44px;
   margin: 0;
   white-space: nowrap;
 }
 
-.pilot-mission-manifest td > .status {
+.pilot-mission-manifest td>.status {
   display: inline-flex;
   align-items: center;
   white-space: nowrap;
 }
 
-.pilot-mission-manifest td > .status {
+.pilot-mission-manifest td>.status {
   border-radius: 999px;
   padding: 4px 10px;
   background: #e9eef4;
@@ -5761,22 +5954,49 @@
   font: 700 13px/1.4 var(--font-body);
 }
 
-.pilot-mission-manifest td > .status-pending,
-.pilot-mission-manifest td > .status-pendingreview,
-.pilot-mission-manifest td > .status-pendingapproval,
-.pilot-mission-manifest td > .status-pendingconfirm,
-.pilot-mission-manifest td > .status-permitreview,
-.pilot-mission-manifest td > .status-submitted { background: #fff0cb; color: #754600; }
-.pilot-mission-manifest td > .status-awaitingpermit { background: #ffedd5; color: #9a3412; }
-.pilot-mission-manifest td > .status-approved,
-.pilot-mission-manifest td > .status-completed { background: #d9f5e5; color: #145632; }
-.pilot-mission-manifest td > .status-active,
-.pilot-mission-manifest td > .status-inprogress { background: #daecff; color: #124b83; }
-.pilot-mission-manifest td > .status-rejected,
-.pilot-mission-manifest td > .status-failed,
-.pilot-mission-manifest td > .status-aborted { background: #ffe2df; color: #922b21; }
-.pilot-mission-manifest td > .status-draft { background: #eee8ff; color: #523780; }
-.pilot-mission-manifest td > .status-cancelled { background: #eef2f6; color: #475569; }
+.pilot-mission-manifest td>.status-pending,
+.pilot-mission-manifest td>.status-pendingreview,
+.pilot-mission-manifest td>.status-pendingapproval,
+.pilot-mission-manifest td>.status-pendingconfirm,
+.pilot-mission-manifest td>.status-permitreview,
+.pilot-mission-manifest td>.status-submitted {
+  background: #fff0cb;
+  color: #754600;
+}
+
+.pilot-mission-manifest td>.status-awaitingpermit {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.pilot-mission-manifest td>.status-approved,
+.pilot-mission-manifest td>.status-completed {
+  background: #d9f5e5;
+  color: #145632;
+}
+
+.pilot-mission-manifest td>.status-active,
+.pilot-mission-manifest td>.status-inprogress {
+  background: #daecff;
+  color: #124b83;
+}
+
+.pilot-mission-manifest td>.status-rejected,
+.pilot-mission-manifest td>.status-failed,
+.pilot-mission-manifest td>.status-aborted {
+  background: #ffe2df;
+  color: #922b21;
+}
+
+.pilot-mission-manifest td>.status-draft {
+  background: #eee8ff;
+  color: #523780;
+}
+
+.pilot-mission-manifest td>.status-cancelled {
+  background: #eef2f6;
+  color: #475569;
+}
 
 .pilot-mission-actions .mission-delete-button {
   grid-column: 3;
@@ -5791,6 +6011,15 @@
   cursor: pointer;
 }
 
-.mission-delete-button:disabled { opacity: .55; cursor: wait; }
-.mission-delete-feedback { margin: 12px 16px; }
-.mission-delete-feedback[role="alert"] { color: #922b21; }
+.mission-delete-button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+.mission-delete-feedback {
+  margin: 12px 16px;
+}
+
+.mission-delete-feedback[role="alert"] {
+  color: #922b21;
+}

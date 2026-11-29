@@ -14,7 +14,22 @@ Workflow `CI` trong `.github/workflows/ci.yml` chạy job `Deploy Cloudflare pro
 2. Giới hạn tài khoản chứa Worker và zone `droneops.click`. Token cần quyền sửa/deploy Workers và sửa Workers Routes cho zone có custom domain. Không dùng Global API Key.
 3. Trong GitHub repository, mở **Settings → Secrets and variables → Actions → New repository secret**.
 4. Tên secret: `CLOUDFLARE_API_TOKEN`. Dán token trực tiếp vào trường secret; không đưa token vào commit, log hoặc chat.
-5. Merge thay đổi workflow vào `main`. Nếu run đầu tiên thất bại vì secret chưa có, thêm secret rồi chạy **Re-run failed jobs** trên run của commit mới nhất.
+5. Trong Cloudflare **Workers & Pages → droneops-web → Settings → Variables and Secrets**, đặt các biến kiểu **Text** theo bảng dưới. Lấy giá trị từ **Firebase Console → Project settings → General → Your apps → Web app → SDK setup and configuration → Config** của project production. Workflow đọc các binding công khai từ Worker trước bước build, đưa chúng vào bundle và khai báo lại khi deploy. Khi thay đổi giá trị, cần build lại frontend.
+6. Trong **Firebase Authentication → Sign-in method**, bật Google. Trong **Settings → Authorized domains**, thêm `droneops.click` và `www.droneops.click` cho production. Với project dùng local, kiểm tra `localhost` có trong danh sách.
+7. Merge thay đổi workflow vào `main`. Nếu run đầu tiên thất bại vì secret chưa có, thêm secret rồi chạy **Re-run failed jobs** trên run của commit mới nhất.
+
+| Firebase Web config | Biến trên Cloudflare Worker và `fe/.env.local` |
+| --- | --- |
+| `apiKey` | `NEXT_PUBLIC_FIREBASE_API_KEY` |
+| `authDomain` | `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` |
+| `projectId` | `NEXT_PUBLIC_FIREBASE_PROJECT_ID` |
+| `storageBucket` | `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` |
+| `messagingSenderId` | `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` |
+| `appId` | `NEXT_PUBLIC_FIREBASE_APP_ID` |
+
+Đăng nhập Google cần `apiKey`, `authDomain`, `projectId` và `appId`. Backend xác minh Google ID token bằng `GoogleAuth__ClientId`. Đặt biến này trên backend của từng môi trường bằng Web client ID của Google provider tương ứng (đuôi `.apps.googleusercontent.com`).
+
+Để chạy local, dùng `fe/.env.local` (máy mới có thể sao chép `fe/.env.example`), điền Web config của project local rồi chạy lại `npm run dev` trong `fe/`. Biến `API_BASE_URL` trong file mẫu trỏ tới backend local.
 
 Hướng dẫn chính thức: [Cloudflare Workers — GitHub Actions](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/).
 
