@@ -94,6 +94,7 @@ export default function MissionApprovalsClient({ account }: { account: Account }
 
   const selected = filtered.find(item => item.missionId === selectedId) ?? filtered[0] ?? null;
   const reviewIdentity = JSON.stringify([selected?.missionId, selected?.updateRequestId, selected?.validation?.id, selected?.permitDocumentId]);
+  const aiReviewCacheKey = JSON.stringify([selected?.missionId, selected?.updateRequestId, selected?.validation?.id, selected?.validation?.weather?.fetchedAt, selected?.validation?.weather?.expiresAt]);
   const permit = permitChoice.review === reviewIdentity ? permitChoice.value : "";
   const permitContext = recreationalPermitContext(selected?.proposedPlan?.flightPurpose, selected?.assignedUav?.maxTakeoffWeightKg);
   const permitReady = !!permit && (permit === "Valid" ? !!selected?.permitDocumentId : !!comment.trim());
@@ -206,7 +207,7 @@ export default function MissionApprovalsClient({ account }: { account: Account }
       <div className="approval-review-layout">
         <div className="approval-spatial-column">
           <div className="approval-request-context"><span>SELECTED REVIEW</span><strong>{selected.updateRequestId ? `${selected.isInitial ? "Initial submission" : "Proposed update"} · Request ${selected.updateRequestId.slice(0, 8).toUpperCase()}` : "Review details unavailable"}</strong><p>{selected.updateRequestId ? "Review the pilot's track record, aircraft specifications, proposed route, and validation evidence before recording your decision." : "Refresh to retrieve the review details. Decisions remain disabled until the plans are available."}</p></div>
-          <MissionReviewAdvice key={reviewIdentity} missionId={selected.missionId} />
+          <MissionReviewAdvice key={aiReviewCacheKey} missionId={selected.missionId} cacheKey={aiReviewCacheKey} weatherExpiresAt={selected.validation?.weather?.expiresAt ?? null} />
           <ApprovalContextPanel key={`context-${selected.missionId}-${selected.updateRequestId}`} selected={selected} />
           <MissionPlanComparison key={selected.updateRequestId} missionId={selected.missionId} isInitial={selected.isInitial} current={selected.currentPlan} proposed={selected.proposedPlan} validation={selected.validation} />
           <MissionEvidencePanel key={`evidence-${selected.updateRequestId}`} id={selected.missionId} requestId={selected.updateRequestId} />

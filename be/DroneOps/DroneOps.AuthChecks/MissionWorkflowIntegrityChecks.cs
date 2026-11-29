@@ -157,7 +157,14 @@ internal static class MissionWorkflowIntegrityChecks
         var pending = await Pending(draft.Id);
         Check((await approval.GetPendingApprovalsAsync(new(), manager)).Items.Any(x => x.UpdateRequestId == pending.Id && x.Status == "Approved"), "queue includes proposals for Approved missions");
         var updateAiReview = await ai.ReviewMissionAsync(draft.Id, manager);
-        Check(updateAiReview.MissionId == draft.Id && provider.Calls == 2, "AI review supports pending update requests on Approved missions");
+        var repeatedUpdateReview = await ai.ReviewMissionAsync(draft.Id, manager);
+        Check(updateAiReview.MissionId == draft.Id && updateAiReview.MissionName == "Changed" && repeatedUpdateReview.MissionName == "Changed" && provider.Calls == 2,
+            "AI review supports pending update requests on Approved missions, reads proposed plan and reuses cache");
+        await validator.RevalidateAsync(draft.Id, manager, true, "Review", default, pending.Id);
+        var refreshedWeatherReview = await ai.ReviewMissionAsync(draft.Id, manager);
+        var repeatedRefreshedReview = await ai.ReviewMissionAsync(draft.Id, manager);
+        Check(refreshedWeatherReview.MissionId == draft.Id && repeatedRefreshedReview.MissionId == draft.Id && provider.Calls == 3,
+            "revalidating weather/evidence invalidates AI review cache and caches the refreshed review");
         await approval.RejectMissionAsync(draft.Id, new() { UpdateRequestId = pending.Id, Reason = "Keep original" }, manager);
         Check((await Read(draft.Id)).Status == "Approved" && MissionValidationService.Hash(await Read(draft.Id)) == originalHash, "reject update preserves current Approved plan");
         await Conflict(() => ai.ReviewMissionAsync(draft.Id, manager), "AI review rejects Approved missions once no pending update remains");

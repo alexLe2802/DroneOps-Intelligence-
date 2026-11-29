@@ -1,11 +1,14 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using DroneOps.Application.DTOs.Request.Missions;
 using DroneOps.Application.DTOs.Response;
 using DroneOps.Application.Interfaces;
 using DroneOps.Application.Interfaces.Validators;
 using DroneOps.Application.Services.Missions;
+using DroneOps.Application.Validators.Missions;
 using DroneOps.Domain.Entities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Caching.Memory;
@@ -26,6 +29,11 @@ public class AIMissionReviewService : IAIMissionReviewService
 
     private readonly string _apiKey;
     private readonly string _model;
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> InFlightLocks = new();
+
+    private static readonly TimeSpan CacheSlidingExpiration =
+        TimeSpan.FromHours(24);
+
     private static readonly JsonSerializerOptions JsonOptions =
         new()
         {
@@ -213,27 +221,59 @@ public class AIMissionReviewService : IAIMissionReviewService
             };
         }
 
-        // 6. Mission + saved validation/weather evidence
+        // 6. Mission (preferring the pending proposed plan) + saved validation/weather evidence
+        CreateMissionRequest? proposedPlan = null;
+        if (!string.IsNullOrWhiteSpace(pendingRequest.ProposedPlanJson))
+        {
+            try
+            {
+                proposedPlan = JsonSerializer.Deserialize<CreateMissionRequest>(
+                    pendingRequest.ProposedPlanJson,
+                    MissionValidationService.JsonOptions);
+            }
+            catch (JsonException)
+            {
+                proposedPlan = null;
+            }
+        }
+
         var reviewData = new
         {
             Mission = new
             {
                 mission.Id,
-                mission.Name,
-                mission.Description,
+                Name = proposedPlan?.Name ?? mission.Name,
+                Description = proposedPlan is not null ? proposedPlan.Description : mission.Description,
+                FlightPurpose = proposedPlan?.FlightPurpose ?? mission.FlightPurpose,
                 mission.Status,
-                mission.UAVId,
+                UAVId = proposedPlan?.UavId ?? mission.UAVId,
 
-                mission.StartTime,
-                mission.EndTime,
+                StartTime = proposedPlan?.StartTime ?? mission.StartTime,
+                EndTime = proposedPlan?.EndTime ?? mission.EndTime,
 
-                mission.AltitudeReference,
+                AltitudeReference = proposedPlan is not null
+                    ? proposedPlan.AltitudeReference
+                    : mission.AltitudeReference,
 
-                mission.AverageSpeedMetersPerSecond,
-                mission.MaxSpeedMetersPerSecond,
+                AverageSpeedMetersPerSecond = proposedPlan?.AverageSpeedMetersPerSecond ?? mission.AverageSpeedMetersPerSecond,
+                MaxSpeedMetersPerSecond = proposedPlan?.MaxSpeedMetersPerSecond ?? mission.MaxSpeedMetersPerSecond,
 
-                mission.AutomaticFlightRequested,
-                mission.AutomaticFlightLimitsJson,
+                AutomaticFlightRequested = proposedPlan?.AutomaticFlightRequested ?? mission.AutomaticFlightRequested,
+                AutomaticFlightLimitsJson = proposedPlan?.AutomaticFlightLimits is not null
+                    ? JsonSerializer.Serialize(proposedPlan.AutomaticFlightLimits, MissionValidationService.JsonOptions)
+                    : mission.AutomaticFlightLimitsJson,
+                WaypointCount = proposedPlan?.Waypoints?.Count,
+                Waypoints = proposedPlan?.Waypoints?
+                    .OrderBy(w => w.SequenceOrder)
+                    .Select(w => new
+                    {
+                        w.SequenceOrder,
+                        w.Latitude,
+                        w.Longitude,
+                        w.Altitude,
+                        w.ActionType
+                    })
+                    .ToList(),
 
                 mission.CreatedAt
             },
@@ -255,11 +295,20 @@ public class AIMissionReviewService : IAIMissionReviewService
 
         var reviewJson = JsonSerializer.Serialize(reviewData);
         var evidenceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(reviewJson)));
-        var cacheKey = (nameof(AIMissionReviewService), _model, evidenceHash);
+        var cacheKey = $"{nameof(AIMissionReviewService)}:{_model}:{evidenceHash}";
         if (_cache.TryGetValue(cacheKey, out AIMissionReviewResponse? cached) && cached is not null)
         {
             return cached;
         }
+
+        var gate = InFlightLocks.GetOrAdd(missionId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_cache.TryGetValue(cacheKey, out cached) && cached is not null)
+            {
+                return cached;
+            }
 
         // 7. AI instructions
         var systemPrompt = """
@@ -334,122 +383,126 @@ public class AIMissionReviewService : IAIMissionReviewService
         Return only JSON matching the required schema.
         """;
 
-        // 8. Build Gemini request
-        var requestBody = new
-        {
-            system_instruction = new
+            // 8. Build Gemini request
+            var generationConfig = new Dictionary<string, object>
             {
-                parts = new object[]
-                {
-                new
-                {
-                    text = systemPrompt
-                }
-                }
-            },
-
-            contents = new object[]
-            {
-            new
-            {
-                role = "user",
-
-                parts = new object[]
-                {
-                    new
-                    {
-                        text =
-                            "Review the following mission and its " +
-                            "stored weather validation evidence:\n" +
-                            reviewJson
-                    }
-                }
-            }
-            },
-
-            generationConfig = new
-            {
-                temperature = 0.2,
-
-                responseMimeType = "application/json",
-
-                responseJsonSchema = new
+                ["temperature"] = 0.2,
+                ["maxOutputTokens"] = 768,
+                ["responseMimeType"] = "application/json",
+                ["responseJsonSchema"] = new
                 {
                     type = "object",
-
                     properties = new
                     {
-                        advice = new
-                        {
-                            type = "string"
-                        },
-
-                        riskLevel = new
-                        {
-                            type = "string"
-                        },
-
+                        advice = new { type = "string" },
+                        riskLevel = new { type = "string" },
                         risks = new
                         {
                             type = "array",
-
-                            items = new
-                            {
-                                type = "string"
-                            }
+                            items = new { type = "string" }
                         },
-
-                        recommendation = new
-                        {
-                            type = "string"
-                        }
+                        recommendation = new { type = "string" }
                     },
-
                     required = new[]
                     {
-                    "advice",
-                    "riskLevel",
-                    "risks",
-                    "recommendation"
+                        "advice",
+                        "riskLevel",
+                        "risks",
+                        "recommendation"
+                    }
                 }
-                }
+            };
+
+            if (_model.StartsWith("gemini-2.5-", StringComparison.OrdinalIgnoreCase))
+            {
+                generationConfig["thinkingConfig"] = new
+                {
+                    thinkingBudget = _model.Contains("pro", StringComparison.OrdinalIgnoreCase) ? 128 : 0
+                };
             }
-        };
+            else if (_model.StartsWith("gemini-3", StringComparison.OrdinalIgnoreCase) ||
+                     _model.StartsWith("gemini-4", StringComparison.OrdinalIgnoreCase))
+            {
+                generationConfig["thinkingConfig"] = new
+                {
+                    thinkingLevel = _model.Contains("flash", StringComparison.OrdinalIgnoreCase) ? "minimal" : "low"
+                };
+            }
 
-        // 9. Call Gemini
-        var aiContent = await CallGeminiAsync(
-            requestBody,
-            cancellationToken);
+            var requestBody = new
+            {
+                system_instruction = new
+                {
+                    parts = new object[]
+                    {
+                        new { text = systemPrompt }
+                    }
+                },
+                contents = new object[]
+                {
+                    new
+                    {
+                        role = "user",
+                        parts = new object[]
+                        {
+                            new
+                            {
+                                text =
+                                    "Review the following mission and its " +
+                                    "stored weather validation evidence:\n" +
+                                    reviewJson
+                            }
+                        }
+                    }
+                },
+                generationConfig
+            };
 
-        AIMissionReviewResponse? result;
+            // 9. Call Gemini
+            var aiContent = await CallGeminiAsync(
+                requestBody,
+                cancellationToken);
 
-        try
-        {
-            result = JsonSerializer.Deserialize<AIMissionReviewResponse>(
-                aiContent,
-                JsonOptions);
+            AIMissionReviewResponse? result;
+
+            try
+            {
+                result = JsonSerializer.Deserialize<AIMissionReviewResponse>(
+                    aiContent,
+                    JsonOptions);
+            }
+            catch (JsonException exception)
+            {
+                throw new InvalidOperationException(
+                    "Gemini returned malformed mission review JSON.",
+                    exception);
+            }
+
+            if (result is null)
+            {
+                throw new InvalidOperationException(
+                    "Gemini returned an invalid mission review response.");
+            }
+
+            ValidateResult(result);
+
+            // Mission identity always comes from database
+            result.MissionId = mission.Id;
+            result.MissionName = proposedPlan?.Name ?? mission.Name;
+
+            _cache.Set(
+                cacheKey,
+                result,
+                new MemoryCacheEntryOptions
+                {
+                    SlidingExpiration = CacheSlidingExpiration
+                });
+            return result;
         }
-        catch (JsonException exception)
+        finally
         {
-            throw new InvalidOperationException(
-                "Gemini returned malformed mission review JSON.",
-                exception);
+            gate.Release();
         }
-
-        if (result is null)
-        {
-            throw new InvalidOperationException(
-                "Gemini returned an invalid mission review response.");
-        }
-
-        ValidateResult(result);
-
-        // Mission identity always comes from database
-        result.MissionId = mission.Id;
-        result.MissionName = mission.Name;
-
-        _cache.Set(cacheKey, result, TimeSpan.FromMinutes(5));
-        return result;
     }
 
     private async Task<string> CallGeminiAsync(
