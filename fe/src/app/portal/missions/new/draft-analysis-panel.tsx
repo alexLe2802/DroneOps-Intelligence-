@@ -6,6 +6,7 @@ import { analyzeMissionDraft } from "@/lib/portal/client";
 import type { AutomaticFlightLimits, DraftAnalysis, DraftAnalysisRequest } from "@/lib/portal/types";
 import { formatVietnamDateTime, toVietnamDateTimeInput } from "@/lib/portal/vietnam-time";
 import styles from "./draft-analysis-panel.module.css";
+import { parseExplanationBlocks, parseInlineFormatting } from "./draft-analysis-format";
 import { automaticLimitGroups, differingLimitKeys, matchesNumericValue, type AutomaticLimitFieldKey } from "./draft-analysis-limits";
 
 type Props = {
@@ -32,6 +33,15 @@ export default function DraftAnalysisPanel({ draft, missing, disabled, applyCrui
   }
   const recommended = result?.recommendedLimits ?? null;
   const differing = recommended ? differingLimitKeys(draft?.limits, recommended) : [];
+  const explanationBlocks = parseExplanationBlocks(result?.explanation);
+
+  function renderInline(text: string) {
+    return parseInlineFormatting(text).map((segment, index) => {
+      if (segment.type === "bold") return <strong key={index}>{segment.text}</strong>;
+      if (segment.type === "code") return <code key={index}>{segment.text}</code>;
+      return <span key={index}>{segment.text}</span>;
+    });
+  }
 
   return <section className={styles.panel} aria-labelledby="draft-analysis-title">
     <header className={styles.header}>
@@ -61,7 +71,19 @@ export default function DraftAnalysisPanel({ draft, missing, disabled, applyCrui
         </span>
       </header>
       <div className={styles.resultBody}>
-        <p className={styles.explanation}>{result.explanation || "AI explanation unavailable. Calculated findings are shown below."}</p>
+        <div className={styles.explanation}>
+          {explanationBlocks.length > 0 ? explanationBlocks.map((block, index) => {
+            if (block.type === "heading") {
+              return <h4 className={styles.explanationHeading} key={index}>{renderInline(block.text)}</h4>;
+            }
+            if (block.type === "list") {
+              return <ul className={styles.explanationList} key={index}>
+                {block.items.map((item, itemIndex) => <li key={itemIndex}>{renderInline(item)}</li>)}
+              </ul>;
+            }
+            return <p className={styles.explanationParagraph} key={index}>{renderInline(block.text)}</p>;
+          }) : <p className={styles.explanationParagraph}>AI explanation unavailable. Calculated findings are shown below.</p>}
+        </div>
         {result.findings.length > 0 && <ul className={styles.findings}>{result.findings.map(item => <li key={item}>{item}</li>)}</ul>}
         {result.windAlerts.length > 0 && <div className={styles.windAlerts}>
           {result.windAlerts.map((item, i) => <p className={styles.windAlert} key={i}>

@@ -144,7 +144,7 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
       await refreshDetail();
       setCancelReason("");
       setDialog(null);
-      setNotice("Mission cancelled. The displayed status was refreshed from the backend.");
+      setNotice("Mission cancelled.");
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : "Unable to cancel this mission.");
       setDialog(null);
