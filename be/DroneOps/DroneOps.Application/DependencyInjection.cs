@@ -115,7 +115,7 @@ public static class DependencyInjection
         services.AddHttpClient<IAIMissionReviewService, AIMissionReviewService>(client =>
         {
             client.BaseAddress = new Uri("https://generativelanguage.googleapis.com/");
-            client.Timeout = TimeSpan.FromSeconds(20);
+            client.Timeout = TimeSpan.FromSeconds(50);
         });
         return services;
     }
