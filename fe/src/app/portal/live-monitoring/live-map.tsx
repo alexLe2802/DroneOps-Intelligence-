@@ -53,7 +53,7 @@ export default function LiveMap({ missionId, telemetry, waypoints, sequence, rec
       });
       mapRef.current = map;
       L.control.zoom({ position: "bottomright" }).addTo(map);
-      addBasemap(L, map, () => setMapError("Basemap tiles are temporarily unavailable. Telemetry values remain visible below."), () => setMapError(""), "bottomright");
+      addBasemap(L, map, () => setMapError("Basemap tiles are temporarily unavailable. Telemetry values remain visible below."), () => setMapError(""), "topright");
       resizeObserver = new ResizeObserver(() => map.invalidateSize({ animate: false, pan: false }));
       resizeObserver.observe(containerRef.current);
       setReady(true);

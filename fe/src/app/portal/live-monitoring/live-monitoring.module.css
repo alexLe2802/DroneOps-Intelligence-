@@ -154,6 +154,13 @@
   border-bottom: 1px solid var(--outline-variant);
 }
 .mapCanvas { width: 100%; height: 100%; filter: none; }
+.mapStage :global(.leaflet-top.leaflet-right) {
+  top: 56px;
+  right: 14px;
+}
+.mapStage :global(.leaflet-top.leaflet-right .leaflet-control) {
+  margin: 0;
+}
 .mapStage :global(.leaflet-control-zoom a) {
   background: rgba(255, 255, 255, 0.96);
   border-color: var(--outline);
@@ -223,7 +230,7 @@
   position: absolute;
   top: 58px;
   left: 14px;
-  right: 14px;
+  right: 120px;
   z-index: 450;
   padding: 10px 14px;
   border: 1px solid var(--warning-border);
