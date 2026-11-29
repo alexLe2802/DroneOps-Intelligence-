@@ -58,6 +58,7 @@ export type MissionWaypoint = {
   actionType: WaypointAction;
 };
 export type CreateMissionRequest = {
+  flightPurpose?: string | null;
   flightPermit?: import("./registry-file").RegistryFile;
   automaticFlightRequested?: boolean;
   automaticFlightLimits?: AutomaticFlightLimits | null;

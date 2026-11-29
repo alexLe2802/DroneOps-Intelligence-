@@ -5,7 +5,7 @@ public static class MissionWorkflowSchema
 {
     public static async Task ApplyAsync(NpgsqlDataSource source)
     {
-        foreach (var resource in new[] {"DroneOps.Persistence.MissionWorkflow.sql","DroneOps.Persistence.MissionRequests.sql","DroneOps.Persistence.MissionRestrictions.sql","DroneOps.Persistence.MissionReviewIntegrity.sql","DroneOps.Persistence.RegistryDocuments.sql"})
+        foreach (var resource in new[] {"DroneOps.Persistence.MissionWorkflow.sql","DroneOps.Persistence.MissionRequests.sql","DroneOps.Persistence.MissionRestrictions.sql","DroneOps.Persistence.MissionReviewIntegrity.sql","DroneOps.Persistence.RegistryDocuments.sql","DroneOps.Persistence.MissionFlightPurpose.sql"})
         {
             using var stream=typeof(MissionWorkflowSchema).Assembly.GetManifestResourceStream(resource)??throw new InvalidOperationException("Workflow migration resource missing.");
             using var reader=new StreamReader(stream);
@@ -29,7 +29,7 @@ public static class MissionWorkflowSchema
                 SELECT "Id", "ProposedPlanJson", "PilotConfirmedBy", "PilotConfirmedAt",
                        "PilotConfirmedValidationRunId", "BasePlanJson", "ValidationRunId"
                 FROM public."MissionUpdateRequest" LIMIT 0;
-                SELECT "AltitudeReference" FROM public."Mission" LIMIT 0;
+                SELECT "AltitudeReference", "FlightPurpose" FROM public."Mission" LIMIT 0;
                 SELECT "RestrictionType", "VerticalRule", "Revision", "AltitudeReference",
                        "MinAltitudeMeters", "MaxAltitudeMeters"
                 FROM public."Geofence" LIMIT 0;

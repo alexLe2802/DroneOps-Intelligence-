@@ -388,6 +388,8 @@ public sealed class MissionValidationService(
         if (!mission.AutomaticFlightRequested && mission.Waypoints.Any(w => w.Navigation?.MissionFences?.Count > 0))
             json += "|mission-fences-v1|" + JsonSerializer.Serialize(mission.Waypoints.OrderBy(w => w.SequenceOrder).Select(w => w.Navigation?.MissionFences), JsonOptions);
 
+        if (mission.FlightPurpose is not null) json += "|flight-purpose|" + mission.FlightPurpose;
+
         return Convert.ToHexString(
             SHA256.HashData(
                 Encoding.UTF8.GetBytes(json)));

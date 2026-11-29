@@ -15,6 +15,8 @@ public sealed class CreateMissionRequest
 
     public string Name { get; set; } = string.Empty;
 
+    public string? FlightPurpose { get; set; }
+
     public string? Description { get; set; }
     public decimal AverageSpeedMetersPerSecond { get; set; } = 11.2m;
 

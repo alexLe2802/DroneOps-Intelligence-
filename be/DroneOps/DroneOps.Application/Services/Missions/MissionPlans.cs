@@ -31,6 +31,7 @@ public static class MissionPlans
             AutomaticFlightLimits = request.AutomaticFlightRequested ? request.AutomaticFlightLimits ?? AutomaticFlightPolicy.DefaultLimits() : null,
 
             Name = request.Name.Trim(),
+            FlightPurpose = request.FlightPurpose ?? current.FlightPurpose,
             Description = request.Description,
 
             AltitudeReference =
@@ -100,6 +101,7 @@ public static class MissionPlans
             Name =
                 mission.Name,
 
+            FlightPurpose = mission.FlightPurpose,
             Description =
                 mission.Description,
 
