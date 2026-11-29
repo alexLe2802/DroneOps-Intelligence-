@@ -76,6 +76,8 @@ public sealed class MissionWorkflowService(
                 return current;
             }
             EnsureEditable(current);
+            if (current.Status == "Rejected" && MissionValidationService.Hash(proposal) == MissionValidationService.Hash(current))
+                throw new ArgumentException("Revise the rejected mission plan before submitting it for review again.");
             var pending = await db.MissionUpdateRequests.SingleOrDefaultAsync(x => x.MissionId == current.Id && x.Status == "Pending", ct);
             if (request.ExpectedPlanHash is not null &&
                 (request.ExpectedPlanHash != MissionValidationService.Hash(current) || request.ExpectedPendingRequestId != pending?.Id))
@@ -102,8 +104,10 @@ public sealed class MissionWorkflowService(
                     throw new InvalidOperationException("Operation identity belongs to another request.");
                 return false;
             }
-            if (mission.Status is not ("Draft" or "Rejected"))
-                throw new InvalidOperationException("Only Draft or Rejected missions can be submitted.");
+            if (mission.Status == "Rejected")
+                throw new InvalidOperationException("Edit the rejected mission plan before submitting it for review again.");
+            if (mission.Status != "Draft")
+                throw new InvalidOperationException("Only Draft missions can be submitted.");
             if (await db.MissionUpdateRequests.AnyAsync(x => x.MissionId == id && x.Status == "Pending", ct))
                 throw new InvalidOperationException("A pending proposal already exists. Review it before submitting.");
             await AddReviewAsync(mission, MissionPlans.Propose(mission, MissionPlans.Dto(mission)), actor, operationId, true, ct);

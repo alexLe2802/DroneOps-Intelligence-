@@ -42,7 +42,7 @@ public sealed class FlightPreparationReminders(AppDbContext db, MissionAutomatio
             var mission = await db.Missions.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id, ct);
             if (mission is null || !mission.AutomaticFlightRequested || mission.Status != "Approved"
                 || mission.StartTime is null || mission.EndTime is null
-                || !MissionAutomationService.InConfirmationWindow(now, new(mission.StartTime.Value, TimeSpan.Zero), new(mission.EndTime.Value, TimeSpan.Zero))
+                || !MissionAutomationService.InReminderWindow(now, new(mission.StartTime.Value, TimeSpan.Zero), new(mission.EndTime.Value, TimeSpan.Zero))
                 || !await db.Users.AnyAsync(u => u.Id == mission.CreatedBy && u.IsActive, ct)) return;
 
             var state = await automation.ReadAsync(id, mission.CreatedBy, ct);

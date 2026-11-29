@@ -34,6 +34,8 @@ const mapSource = await readFile(new URL('../src/app/portal/missions/mission-map
 const locationSource = await readFile(new URL('../src/app/portal/missions/mission-location.tsx', import.meta.url), 'utf8');
 const fenceCssSource = await readFile(new URL('../src/app/portal/missions/planned-home-fields.module.css', import.meta.url), 'utf8');
 const suggestionSource = await readFile(new URL('../src/app/portal/missions/new/mission-suggestion-panel.tsx', import.meta.url), 'utf8');
+const liveMapSource = await readFile(new URL('../src/app/portal/live-monitoring/live-map.tsx', import.meta.url), 'utf8');
+const flightPathMapSource = await readFile(new URL('../src/app/portal/flight-history/[missionId]/flight-path-map.tsx', import.meta.url), 'utf8');
 
 const circle={id:'circle',shape:'Circle',center:{latitude:10,longitude:106},radiusMeters:100};
 test('fences persist once on first waypoint and preserve Home/navigation',()=>{
@@ -131,4 +133,25 @@ test('mission form aligns fence delete controls, avoids option-text leaks in err
  assert.match(formSource, /Flight mode: Choose Manual operation or Automatic mission before saving\./);
  assert.doesNotMatch(formSource, /disabled=\{saving \|\| activeAircraft\.length === 0 \|\| flightMode === null\}/);
  assert.match(suggestionSource, /promptTouched/);
+});
+test('basemap supports custom control position and live/history maps keep Return routes closed without overlapping top-left badges', () => {
+ const controlPositions = [];
+ const fakeL = {
+  tileLayer: (url, options) => ({ url, options, on() { return this; }, addTo() { return this; } }),
+  Control: class { constructor(options) { controlPositions.push(options?.position); } addTo() { return this; } },
+  DomUtil: { create: () => ({ setAttribute() {}, style: {} }) },
+  DomEvent: { disableClickPropagation() {} },
+ };
+ const fakeMap = {
+  setMaxZoom() {},
+  getContainer: () => ({ dataset: {}, classList: { toggle() {} } }),
+  hasLayer: () => false,
+  removeLayer() {},
+ };
+ addBasemap(fakeL, fakeMap, () => {}, () => {});
+ addBasemap(fakeL, fakeMap, () => {}, () => {}, 'bottomright');
+ assert.deepEqual(controlPositions, ['topleft', 'bottomright']);
+ assert.match(liveMapSource, /if \(validWaypoints\.at\(-1\)\?\.actionType === "Return"\) positions\.push\(\[validWaypoints\[0\]\.latitude, validWaypoints\[0\]\.longitude\]\);/);
+ assert.match(liveMapSource, /addBasemap\([^\n]*,\s*"topright"\)/);
+ assert.match(flightPathMapSource, /addBasemap\([^\n]*,\s*"bottomright"\)/);
 });

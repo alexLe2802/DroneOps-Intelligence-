@@ -50,6 +50,9 @@ public sealed class MissionAutomationService(AppDbContext db, IMissionValidation
     }
 
     public static bool InConfirmationWindow(DateTimeOffset now, DateTimeOffset start, DateTimeOffset end) =>
+        end > start && now < end;
+
+    public static bool InReminderWindow(DateTimeOffset now, DateTimeOffset start, DateTimeOffset end) =>
         end > start && now >= start.AddMinutes(-5) && now < end;
 
     private async Task<Mission> OwnedMission(Guid id, Guid actor, CancellationToken ct, bool requireApproved = true)
@@ -95,16 +98,16 @@ public sealed class MissionAutomationService(AppDbContext db, IMissionValidation
             && execution.Evidence.UploadedHash == execution.CompiledHash && execution.Evidence.VerifiedEnvelopeHash == execution.CompiledHash
             && execution.DispatchAttemptedAt == null && execution.Pending == null && execution.Stage is ("Ready" or "Cancelled")
             && execution.Evidence.Firmware == "ArduPilot" && execution.Options?.FirmwareTarget == "ArduPilot";
-        var recorded = windowOpen && online && state?.ConfirmedPlanHash == hash && state.ConfirmedAt >= start.AddMinutes(-5)
+        var recorded = windowOpen && online && state?.ConfirmedPlanHash == hash && state.ConfirmedAt != null
             && state.ConfirmedAt <= now && state.ConfirmedAt < end
-            && (now < start.AddSeconds(5) || state.ConfirmedAt >= start || execution?.DispatchAttemptedAt != null && now < execution.DispatchDeadline) && connection != null && state.ConnectionId == connection.Id;
+            && connection != null && state.ConnectionId == connection.Id;
         var pendingProposal = await db.MissionUpdateRequests.AsNoTracking().AnyAsync(r => r.MissionId == id && r.Status == "Pending", ct);
         var eligibilityBlock = await FlightEligibility.BlockingReasonAsync(db, mission, ct);
         var confirmed = recorded && freshPreflight && !pendingProposal && eligibilityBlock is null;
         var reasons = new List<string>();
         if (eligibilityBlock is not null) reasons.Add(eligibilityBlock);
         if (pendingProposal) reasons.Add("A pending mission change must be reviewed before dispatch.");
-        if (!windowOpen && !recorded) reasons.Add(now >= end ? "The planned flight window has ended." : "Confirmation opens five minutes before the scheduled start.");
+        if (!windowOpen && !recorded) reasons.Add(now >= end ? "The planned flight window has ended." : "Mission must be approved before confirmation.");
         if (connection == null) reasons.Add("Fresh telemetry from this mission's bound flight controller is required.");
         if (!online) reasons.Add("Keep an authenticated, visible browser tab online.");
         if (!freshPreflight) reasons.Add("A fresh, passing preflight check for this exact plan is required.");

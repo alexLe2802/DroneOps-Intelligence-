@@ -44,7 +44,7 @@ export function missionActions(mission: MissionDetail, role: AccountRole, actorI
   const preflight = ["awaitingpermit", "permitreview", "draft", "rejected", "pending", "pendingreview", "submitted", "approved", "pendingconfirm"].includes(status);
   return {
     edit: authorized && preflight,
-    submit: authorized && role === "uav_operator" && ["draft", "rejected"].includes(status) && !mission.pendingUpdate,
+    submit: authorized && role === "uav_operator" && status === "draft" && !mission.pendingUpdate,
     validate: authorized && preflight && status !== "pendingconfirm",
     cancel: authorized && preflight,
     start: false,

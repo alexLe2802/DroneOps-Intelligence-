@@ -15,6 +15,8 @@ with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
         (root/'connect.py','connect.py'),
         (root/'connect-drone.sh','connect-drone.sh'),
         (root/'connect-drone.cmd','connect-drone.cmd'),
+        (root/'connect-sitl.sh','connect-sitl.sh'),
+        (root/'connect-sitl.cmd','connect-sitl.cmd'),
         (root/'requirements.txt','requirements.txt'),
         (root/'README.md','README.md'),
         (root/'droneops-gateway.service.example','droneops-gateway.service.example'),
@@ -22,6 +24,7 @@ with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
         (root/'install-jetson.sh','install-jetson.sh'),
         (root/'pair-jetson.sh','pair-jetson.sh'),
         (root.parent/'docs/drone-connection-guide.md','CONNECTION_SETUP.md'),
+        (root.parent/'docs/mission-planner-sitl-guide.vi.md','SITL_SETUP.md'),
     )
     for source, name in files:
         # Fixed metadata makes the package reproducible.

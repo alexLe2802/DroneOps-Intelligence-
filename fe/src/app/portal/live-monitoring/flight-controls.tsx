@@ -8,7 +8,7 @@ type Options = { configureRecovery?: boolean; firmwareTarget: string; vehicleCla
   yawPolicy: string | null; yawDegrees: number | null; hoverDurationSeconds: number | null; landingGroundAltitudeMeters: number | null };
 type Execution = { enabled: boolean; serverNow: string; scheduledAt: string; endsAt: string; stage: string;
   message: string; options: Options | null; compiledHash: string | null; uploadVerified: boolean; launchAt: string | null;
-  armed: boolean | null; onGround: boolean; canArm: boolean; canDisarm: boolean; reason: string | null;
+  armed: boolean | null; onGround: boolean; canUpload?: boolean; canArm: boolean; canDisarm: boolean; reason: string | null;
   readinessChecks?: {key: string; label: string; satisfied: boolean; detail: string}[];
   recoveryAssessment?: {status: string; availableEnergyWh: number | null; reserveEnergyWh: number | null;
     canAuthorizeRecovery: boolean; missingData: string[]; sites: {siteId: string; distanceMeters: number | null;
@@ -58,7 +58,7 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
       document.removeEventListener("visibilitychange", visibility); window.removeEventListener("offline", visibility); window.removeEventListener("online", visibility); };
   }, [base]);
 
-  async function act(action: "arm" | "disarm" | "cancel") {
+  async function act(action: "upload" | "arm" | "disarm" | "cancel") {
     if (!state || acting.current) return;
     acting.current = true; ++version.current; setBusy(true); setError("");
     try {
@@ -119,11 +119,17 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
         {state.recoveryAssessment.sites.length > 0 && <div className={styles.siteTable}><table><thead><tr><th>Site</th><th>Direct distance</th><th>Energy + reserve</th><th>Declared survey</th></tr></thead><tbody>{state.recoveryAssessment.sites.map(site => <tr key={site.siteId}><td>{site.siteId}</td><td>{fresh && site.distanceMeters != null ? `${site.distanceMeters.toFixed(0)} m` : "Unavailable"}</td><td>{fresh && site.requiredEnergyWh != null ? `${site.requiredEnergyWh.toFixed(2)} + ${state.recoveryAssessment?.reserveEnergyWh?.toFixed(2) ?? "?"} Wh · ${site.fitsDeclaredEnergyBudget ? "within declared budget" : "insufficient budget"}` : "Missing data"}</td><td>{fresh && site.surveyDeclaredCurrent ? "Current declaration" : "Required / refresh"}</td></tr>)}</tbody></table></div>}
         <ul>{state.recoveryAssessment.missingData.map(reason => <li key={reason}>{reason}</li>)}</ul>
       </details>}
-      {(confirmed || state.armed === true) && <div className={styles.actions}>
-        <p>{confirmed ? "Pilot consent recorded. Automatic dispatch runs once when the start time has passed and all readiness gates pass." : "Review and agree to the verified mission before automatic flight."}</p>
+      <div className={styles.actions}>
+        <p>{confirmed ? "Pilot consent recorded. When all 7 readiness checks pass before the planned end time, click ARM & START MISSION to launch immediately, or wait for scheduled dispatch at the start time." : "Review FC readiness, upload the verified mission, and agree to automatic flight before arming."}</p>
+        <button className="module-secondary" disabled={busy || !fresh || !state.enabled || !state.canUpload || !state.compiledHash} onClick={() => void act("upload")}>
+          {state.uploadVerified ? "MISSION VERIFIED ON FC" : "UPLOAD MISSION TO FC"}
+        </button>
+        <button className="module-primary" disabled={busy || !fresh || !state.enabled || !state.canArm || !state.compiledHash} onClick={() => void act("arm")}>
+          ARM & START MISSION
+        </button>
         <button className="module-secondary" disabled={busy || !fresh || !state.canDisarm} onClick={() => void act("disarm")}>DISARM ON GROUND</button>
         {["Arming", "Countdown"].includes(state.stage) && <button className="module-secondary" disabled={busy} onClick={() => void act("cancel")}>CANCEL TAKEOFF</button>}
-      </div>}
+      </div>
       {state.stage === "Cancelled" && state.armed === true && <p>Takeoff cancelled. The aircraft remains armed; use DISARM while on the ground.</p>}
       <button className="module-secondary" disabled={busy || ended || state.armed === true || ["Arming", "Countdown", "Starting", "Running"].includes(state.stage)} aria-expanded={editing} onClick={() => setEditing(value => !value)}>FC MISSION SETTINGS</button>
       {editing && <form className={styles.settings} onSubmit={save}>

@@ -56,8 +56,22 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         if (!Enabled) throw new InvalidOperationException("Aircraft commands are disabled. Enable FlightExecution:Enabled on the backend and --enable-flight-control on the gateway.");
         if (hash != state.CompiledHash) throw new InvalidOperationException("The FC plan changed. Refresh and review again.");
         if (!state.OnGround(now)) throw new InvalidOperationException("Fresh FC ON_GROUND state is required. In-air disarm is blocked.");
+        if (action == "Upload")
+        {
+            if (!CanUpload(mission, state, ready, now))
+                throw new InvalidOperationException("Upload requires an approved mission, fresh disarmed FC on the ground, verified FC limits, and no pending command.");
+            state.Queue("Upload", now, operationId);
+            return View(mission, state, ready, now);
+        }
         if (action == "Arm")
-            throw new InvalidOperationException("Confirm before the scheduled start; automatic ARM is dispatched by the scheduler.");
+        {
+            if (state.DispatchAttemptedAt != null)
+                throw new InvalidOperationException("Dispatch has already been attempted for this mission.");
+            if (!CanArm(state, ready, now))
+                throw new InvalidOperationException("ARM requires all 7 readiness checks to pass before the planned end time.");
+            Dispatch(mission, state, ready, now, operationId);
+            return View(mission, state, ready, now);
+        }
         else if (action == "Disarm")
         {
             if (state.Stage is "Starting" or "Running" || state.Evidence?.Armed != true)
@@ -186,11 +200,11 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             }, ct);
     }
 
-    private void Dispatch(Mission mission, FlightControlState state, FlightPreparation ready, DateTimeOffset now)
+    private void Dispatch(Mission mission, FlightControlState state, FlightPreparation ready, DateTimeOffset now, Guid? operationId = null)
     {
         if (state.DispatchAttemptedAt != null || !CanArm(state, ready, now)) return;
         state.DispatchAttemptedAt = now; state.DispatchDeadline = now.AddSeconds(20) < ready.EndsAt ? now.AddSeconds(20) : ready.EndsAt;
-        state.DispatchId = Guid.NewGuid();
+        state.DispatchId = operationId ?? Guid.NewGuid();
         state.ApprovedPlanJson = JsonSerializer.Serialize(MissionPlans.Dto(mission), Json);
         var armCommand = state.Queue("Arm", now, state.DispatchId);
         if (armCommand.ExpiresAt > state.DispatchDeadline.Value) armCommand.ExpiresAt = state.DispatchDeadline.Value;
@@ -267,15 +281,23 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         execution.ReachedCommandsJson = JsonSerializer.Serialize(reached.Order().ToArray());
     }
 
+    private bool CanUpload(Mission mission, FlightControlState state, FlightPreparation ready, DateTimeOffset now) => Enabled
+        && mission.Status == "Approved" && now < ready.EndsAt
+        && state.Fresh(now) && state.OnGround(now) && state.Evidence?.Armed == false
+        && state.Pending == null && !state.UploadVerified
+        && state.Options != null && state.CompiledHash != null && state.PlanHash == ready.PlanHash
+        && EnvelopeVerified(state) && state.Evidence.Firmware == state.Options.FirmwareTarget
+        && state.Stage is "AwaitingGateway" or "AwaitingFcProfile" or "NeedsPlan" or "Cancelled" or "Failed";
+
     private bool CanArm(FlightControlState state, FlightPreparation ready, DateTimeOffset now) => Enabled && Authorized(ready, now)
-        && EnvelopeVerified(state)
-        && now >= ready.ScheduledAt && now < ready.EndsAt && state.PilotPresent(now) && state.UploadVerified && state.OnGround(now)
+        && EnvelopeVerified(state) && state.DispatchAttemptedAt == null
+        && now < ready.EndsAt && state.PilotPresent(now) && state.UploadVerified && state.OnGround(now)
         && state.Evidence is { Armed: false, NavigationReady: true, PreArmReady: true }
         && state.Evidence.Firmware == "ArduPilot" && state.Options?.FirmwareTarget == "ArduPilot" && state.Evidence.UploadedHash == state.CompiledHash
         && state.Stage is ("Ready" or "Cancelled") && state.Pending == null && state.PlanHash == ready.PlanHash;
 
     private static bool Authorized(FlightPreparation ready, DateTimeOffset now) => ready.ReadinessConfirmed
-        && ready.DroneConnected && ready.OperatorOnline && now >= ready.ScheduledAt && now < ready.EndsAt;
+        && ready.DroneConnected && ready.OperatorOnline && now < ready.EndsAt;
 
     private static bool EnvelopeVerified(FlightControlState state) => state.CompiledHash != null && state.Evidence?.VerifiedEnvelopeHash == state.CompiledHash;
 
@@ -298,7 +320,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         homeLatitudeDegrees = state.Fresh(now) ? state.Evidence?.HomeLatitudeDegrees : null,
         homeLongitudeDegrees = state.Fresh(now) ? state.Evidence?.HomeLongitudeDegrees : null,
         homeAltitudeMslMeters = state.Fresh(now) ? state.Evidence?.HomeAltitudeMslMeters : null,
-        onGround = state.OnGround(now), canArm = CanArm(state, ready, now),
+        onGround = state.OnGround(now), canUpload = CanUpload(mission, state, ready, now), canArm = CanArm(state, ready, now),
         canDisarm = Enabled && state.OnGround(now) && state.Evidence?.Armed == true && state.Stage is not ("Starting" or "Running" or "Disarming"),
         reason = Enabled ? null : "Aircraft commands are disabled. Enable FlightExecution:Enabled on the backend and --enable-flight-control on the gateway."
     };

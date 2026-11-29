@@ -3,7 +3,13 @@ import type * as Leaflet from "leaflet";
 export const MAX_NATIVE_TILE_ZOOM = 19;
 export const MAX_MAP_ZOOM = 24;
 
-export function addBasemap(L: typeof Leaflet, map: Leaflet.Map, onTileError: () => void, onSwitch: () => void) {
+export function addBasemap(
+  L: typeof Leaflet,
+  map: Leaflet.Map,
+  onTileError: () => void,
+  onSwitch: () => void,
+  position: Leaflet.ControlPosition = "topleft",
+) {
   map.setMaxZoom(MAX_MAP_ZOOM);
   const service = "https://server.arcgisonline.com/ArcGIS/rest/services";
   const layer = (name: string, attribution: string) =>
@@ -17,7 +23,7 @@ export function addBasemap(L: typeof Leaflet, map: Leaflet.Map, onTileError: () 
   const showSatellite = container.dataset.basemap === "satellite";
   (showSatellite ? satellite : street).addTo(map);
   container.classList.toggle("satellite-basemap", showSatellite);
-  const control = new L.Control({ position: "topleft" });
+  const control = new L.Control({ position });
   control.onAdd = () => {
     const button = L.DomUtil.create("button", "map-layer-toggle");
     button.type = "button";

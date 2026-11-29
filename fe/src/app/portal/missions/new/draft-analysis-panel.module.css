@@ -155,13 +155,55 @@
 
 .explanation {
   margin: 0;
-  padding: 12px 14px;
+  padding: 16px 18px;
   border-radius: 8px;
   border: 1px solid var(--ai-border, #d8cdfa);
   background: var(--ai-bg, #f3f0ff);
   color: var(--color-ink, #0d1c2e);
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.65;
+  display: grid;
+  gap: 10px;
+}
+
+.explanationHeading {
+  margin: 6px 0 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--color-ink, #0d1c2e);
+}
+
+.explanationHeading:first-child {
+  margin-top: 0;
+}
+
+.explanationParagraph {
+  margin: 0;
+}
+
+.explanationList {
+  margin: 0;
+  padding: 0 0 0 20px;
+  display: grid;
+  gap: 8px;
+}
+
+.explanationList li {
+  padding-left: 2px;
+}
+
+.explanation strong {
+  font-weight: 700;
+  color: var(--color-ink, #0d1c2e);
+}
+
+.explanation code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(91, 60, 196, 0.1);
+  color: var(--color-ink, #0d1c2e);
+  font: 600 12.5px/1.4 var(--font-mono);
 }
 
 .findings {

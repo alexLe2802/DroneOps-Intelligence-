@@ -4,6 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 
 const limitsSource = await readFile(new URL("../src/app/portal/missions/new/draft-analysis-limits.ts", import.meta.url), "utf8");
+const formatSource = await readFile(new URL("../src/app/portal/missions/new/draft-analysis-format.ts", import.meta.url), "utf8");
 const formSource = await readFile(new URL("../src/app/portal/missions/new/mission-form.tsx", import.meta.url), "utf8");
 const suggestionSource = await readFile(new URL("../src/app/portal/missions/new/mission-suggestion-panel.tsx", import.meta.url), "utf8");
 const editSource = await readFile(new URL("../src/app/portal/missions/[id]/edit/mission-edit-client.tsx", import.meta.url), "utf8");
@@ -78,4 +79,62 @@ test("editing still supports prior suggestions without treating generated waypoi
   assert.match(editSource, /<MissionSuggestionPanel/);
   assert.match(suggestionSource, /You choose the UAV, schedule and route/);
   assert.doesNotMatch(suggestionSource, /selected\.waypoints/);
+});
+
+test("draft analysis explanation strips introductory summary line and parses headings, bullets, and bold text", async () => {
+  assert.match(analysisSource, /parseExplanationBlocks/);
+  assert.match(analysisSource, /parseInlineFormatting/);
+  assert.match(analysisSource, /<strong key=\{index\}>/);
+
+  const { parseExplanationBlocks, parseInlineFormatting } = await import(
+    "data:text/javascript;base64," +
+      Buffer.from(
+        ts.transpileModule(formatSource, {
+          compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+        }).outputText
+      ).toString("base64")
+  );
+
+  const singleLineSample =
+    'Dưới đây là tóm tắt các phát hiện dự thảo và dữ liệu ghi nhận cho chuyến bay **"Khảo sát hành lang Quốc lộ 13"**: **1. Các phát hiện và lưu ý kỹ thuật:** * **Thiếu dữ liệu tốc độ UAV:** Hồ sơ thiết bị **Mini 5 pro** đang thiếu thông số tốc độ tối đa. * **Quy định tốc độ bay tự động:** Tốc độ hành trình là **6** (`null`). **2. Dữ liệu thời tiết:** * **Thông số gió:** Gió tối đa **1,53 m/s**.';
+
+  const blocks = parseExplanationBlocks(singleLineSample);
+  assert.deepEqual(blocks, [
+    { type: "heading", text: "1. Các phát hiện và lưu ý kỹ thuật:" },
+    {
+      type: "list",
+      items: [
+        "**Thiếu dữ liệu tốc độ UAV:** Hồ sơ thiết bị **Mini 5 pro** đang thiếu thông số tốc độ tối đa.",
+        "**Quy định tốc độ bay tự động:** Tốc độ hành trình là **6** (`null`).",
+      ],
+    },
+    { type: "heading", text: "2. Dữ liệu thời tiết:" },
+    {
+      type: "list",
+      items: ["**Thông số gió:** Gió tối đa **1,53 m/s**."],
+    },
+  ]);
+
+  const multiLineSample = [
+    "Dưới đây là tóm tắt đánh giá cho chuyến bay:",
+    "",
+    "**1. Lưu ý chính:**",
+    "- **Tải trọng:** Trong giới hạn **0,1 kg**.",
+  ].join("\n");
+
+  assert.deepEqual(parseExplanationBlocks(multiLineSample), [
+    { type: "heading", text: "1. Lưu ý chính:" },
+    { type: "list", items: ["**Tải trọng:** Trong giới hạn **0,1 kg**."] },
+  ]);
+
+  assert.deepEqual(parseInlineFormatting("**Thiếu dữ liệu:** giá trị `null` cho **Mini 5 pro**"), [
+    { type: "bold", text: "Thiếu dữ liệu:" },
+    { type: "text", text: " giá trị " },
+    { type: "code", text: "null" },
+    { type: "text", text: " cho " },
+    { type: "bold", text: "Mini 5 pro" },
+  ]);
+
+  assert.deepEqual(parseExplanationBlocks(""), []);
+  assert.deepEqual(parseExplanationBlocks(null), []);
 });

@@ -15,7 +15,12 @@
   border-radius: 12px;
   box-shadow: var(--shadow-card);
 }
-.missionIdentity { min-width: 0; flex: 1; }
+
+.missionIdentity {
+  min-width: 0;
+  flex: 1;
+}
+
 .eyebrow {
   display: block;
   margin-bottom: 8px;
@@ -23,6 +28,7 @@
   font: 700 12px var(--font-mono);
   letter-spacing: 0.06em;
 }
+
 .missionIdentity select {
   width: min(720px, 100%);
   height: 46px;
@@ -34,13 +40,23 @@
   font: 650 18px/1.2 var(--font-body);
   outline: none;
 }
+
 .missionIdentity select:focus {
   background: #ffffff;
   border-color: var(--primary-action, #1754a1);
   box-shadow: 0 0 0 3px rgba(23, 84, 161, 0.14);
 }
-.missionIdentity h1 { margin: 0; font-size: 26px; }
-.missionIdentity p { margin: 8px 0 0; color: var(--color-muted, #475569); font: 500 14px var(--font-body); }
+
+.missionIdentity h1 {
+  margin: 0;
+  font-size: 26px;
+}
+
+.missionIdentity p {
+  margin: 8px 0 0;
+  color: var(--color-muted, #475569);
+  font: 500 14px var(--font-body);
+}
 
 .commandTools {
   display: grid;
@@ -49,7 +65,10 @@
   justify-content: end;
   flex: 0 0 auto;
 }
-.streamState, .freshness, .commandTools button {
+
+.streamState,
+.freshness,
+.commandTools button {
   min-height: 40px;
   display: inline-flex;
   align-items: center;
@@ -63,10 +82,29 @@
   font: 700 12px var(--font-mono);
   white-space: nowrap;
 }
-.streamState i { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
-.streamState.live i { background: #16a34a; box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.16); }
-.streamState.connecting i, .streamState.reconnecting i { background: #d97706; animation: pulse 1s ease-in-out infinite; }
-.freshness b { color: var(--primary, #003d7e); }
+
+.streamState i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+.streamState.live i {
+  background: #16a34a;
+  box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.16);
+}
+
+.streamState.connecting i,
+.streamState.reconnecting i {
+  background: #d97706;
+  animation: pulse 1s ease-in-out infinite;
+}
+
+.freshness b {
+  color: var(--primary, #003d7e);
+}
+
 .commandTools button {
   cursor: pointer;
   background: #ffffff;
@@ -76,8 +114,16 @@
   font-size: 13.5px;
   font-weight: 600;
 }
-.commandTools button:hover:not(:disabled) { background: var(--primary-container, #e8f1fc); border-color: var(--primary-action, #1754a1); }
-.commandTools button:disabled { cursor: not-allowed; opacity: 0.4; }
+
+.commandTools button:hover:not(:disabled) {
+  background: var(--primary-container, #e8f1fc);
+  border-color: var(--primary-action, #1754a1);
+}
+
+.commandTools button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
 
 .errorBanner {
   display: flex;
@@ -91,10 +137,21 @@
   color: var(--color-error);
   font-size: 14px;
 }
-.errorBanner button { border: 0; background: transparent; color: inherit; font: 700 12px var(--font-body); }
 
-.signalStrip { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.signalStrip > div {
+.errorBanner button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 700 12px var(--font-body);
+}
+
+.signalStrip {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.signalStrip>div {
   min-width: 0;
   display: grid;
   grid-template-columns: 165px minmax(0, 1fr);
@@ -108,42 +165,126 @@
   background: #ffffff;
   box-shadow: var(--shadow-card);
 }
-.signalStrip b { font: 700 12px var(--font-mono); }
-.signalStrip span { overflow: hidden; color: var(--color-ink); font: 500 13.5px var(--font-body); text-overflow: ellipsis; white-space: nowrap; }
-.signalStrip .good { border-left-color: var(--color-success); }
-.signalStrip .good b, .good { color: var(--color-success) !important; }
-.signalStrip .warning { border-left-color: #d97706; }
-.signalStrip .warning b, .warning { color: var(--color-warning) !important; }
-.signalStrip .danger { border-left-color: var(--color-error); }
-.signalStrip .danger b, .danger { color: var(--color-error) !important; }
 
-.operationsGrid { display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(320px, 0.85fr); gap: 16px; min-width: 0; }
-.operationsGrid[aria-busy="true"] { opacity: 0.72; }
+.signalStrip b {
+  font: 700 12px var(--font-mono);
+}
 
-.mapPanel, .linkPanel, .progressPanel, .incidentPanel, .telemetryCard, .rawPanel {
+.signalStrip span {
+  overflow: hidden;
+  color: var(--color-ink);
+  font: 500 13.5px var(--font-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.signalStrip .good {
+  border-left-color: var(--color-success);
+}
+
+.signalStrip .good b,
+.good {
+  color: var(--color-success) !important;
+}
+
+.signalStrip .warning {
+  border-left-color: #d97706;
+}
+
+.signalStrip .warning b,
+.warning {
+  color: var(--color-warning) !important;
+}
+
+.signalStrip .danger {
+  border-left-color: var(--color-error);
+}
+
+.signalStrip .danger b,
+.danger {
+  color: var(--color-error) !important;
+}
+
+.operationsGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.15fr) minmax(320px, 0.85fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.operationsGrid[aria-busy="true"] {
+  opacity: 0.72;
+}
+
+.mapPanel,
+.linkPanel,
+.progressPanel,
+.incidentPanel,
+.telemetryCard,
+.rawPanel {
   background: #ffffff;
   border: 1px solid var(--outline-variant, #e2e8f0);
   border-radius: 12px;
   box-shadow: var(--shadow-card);
 }
-.mapPanel { align-self: start; min-width: 0; overflow: hidden; }
-.mapPanel > header, .mapPanel > footer, .liveRail header, .telemetrySection > header, .rawPanel > header {
+
+.mapPanel {
+  align-self: start;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mapPanel>header,
+.mapPanel>footer,
+.liveRail header,
+.telemetrySection>header,
+.rawPanel>header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
 }
-.mapPanel > header { padding: 14px 18px; background: var(--surface-low); }
-.mapPanel header span, .liveRail header span, .telemetrySection header span, .rawPanel header span {
+
+.mapPanel>header {
+  padding: 14px 18px;
+  background: var(--surface-low);
+}
+
+.mapPanel header span,
+.liveRail header span,
+.telemetrySection header span,
+.rawPanel header span {
   color: var(--primary-action);
   font: 700 11.5px var(--font-mono);
   letter-spacing: 0.05em;
 }
-.mapPanel h2 { margin: 4px 0 0; overflow: hidden; font-size: 18px; text-overflow: ellipsis; white-space: nowrap; }
-.mapPanel header > div:last-child { text-align: right; }
-.mapPanel header b, .mapPanel header small { display: block; font: 700 12px var(--font-mono); }
-.mapPanel header b { color: var(--primary); }
-.mapPanel header small { margin-top: 4px; color: var(--color-muted); }
+
+.mapPanel h2 {
+  margin: 4px 0 0;
+  overflow: hidden;
+  font-size: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mapPanel header>div:last-child {
+  text-align: right;
+}
+
+.mapPanel header b,
+.mapPanel header small {
+  display: block;
+  font: 700 12px var(--font-mono);
+}
+
+.mapPanel header b {
+  color: var(--primary);
+}
+
+.mapPanel header small {
+  margin-top: 4px;
+  color: var(--color-muted);
+}
 
 .mapStage {
   position: relative;
@@ -153,19 +294,36 @@
   border-top: 1px solid var(--outline-variant);
   border-bottom: 1px solid var(--outline-variant);
 }
-.mapCanvas { width: 100%; height: 100%; filter: none; }
+
+.mapCanvas {
+  width: 100%;
+  height: 100%;
+  filter: none;
+}
+
+.mapStage :global(.leaflet-top.leaflet-right) {
+  top: 56px;
+  right: 14px;
+}
+
+.mapStage :global(.leaflet-top.leaflet-right .leaflet-control) {
+  margin: 0;
+}
+
 .mapStage :global(.leaflet-control-zoom a) {
   background: rgba(255, 255, 255, 0.96);
   border-color: var(--outline);
   color: var(--color-ink);
 }
+
 .mapStage :global(.leaflet-control-attribution) {
   background: rgba(255, 255, 255, 0.9);
   color: var(--color-muted);
   font-size: 11px;
 }
 
-.mapTopLeft, .mapTopRight {
+.mapTopLeft,
+.mapTopRight {
   position: absolute;
   z-index: 500;
   top: 14px;
@@ -177,14 +335,47 @@
   color: var(--primary);
   font: 700 11.5px var(--font-mono);
 }
-.mapTopLeft { left: 14px; }
-.mapTopRight { right: 14px; color: var(--color-ink); }
-.mapTopRight i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #16a34a; }
-.mapTopRight[data-state="offline"] i { background: #dc2626; }
-.mapTopRight[data-state="stale"] i { background: #d97706; }
 
-.aircraftIconShell { background: transparent; border: 0; }
-.aircraftIcon, .aircraftPulse { position: absolute; inset: 8px; display: grid; place-items: center; border-radius: 50%; }
+.mapTopLeft {
+  left: 14px;
+}
+
+.mapTopRight {
+  right: 14px;
+  color: var(--color-ink);
+}
+
+.mapTopRight i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+
+.mapTopRight[data-state="offline"] i {
+  background: #dc2626;
+}
+
+.mapTopRight[data-state="stale"] i {
+  background: #d97706;
+}
+
+.aircraftIconShell {
+  background: transparent;
+  border: 0;
+}
+
+.aircraftIcon,
+.aircraftPulse {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
 .aircraftIcon {
   background: var(--primary, #003d7e);
   border: 2.5px solid #ffffff;
@@ -192,11 +383,26 @@
   font: 700 10px var(--font-mono);
   box-shadow: 0 4px 14px rgba(13, 28, 46, 0.28);
 }
-.aircraftPulse { background: rgba(23, 84, 161, 0.35); animation: aircraftPulse 1.8s ease-out infinite; }
-.aircraftIcon.aircraftOffline { border-color: #ffffff; color: #ffffff; background: #ba1a1a; }
-.aircraftIcon.aircraftStale { border-color: #ffffff; color: #ffffff; background: #b45309; }
 
-.mapEmpty, .mapError {
+.aircraftPulse {
+  background: rgba(23, 84, 161, 0.35);
+  animation: aircraftPulse 1.8s ease-out infinite;
+}
+
+.aircraftIcon.aircraftOffline {
+  border-color: #ffffff;
+  color: #ffffff;
+  background: #ba1a1a;
+}
+
+.aircraftIcon.aircraftStale {
+  border-color: #ffffff;
+  color: #ffffff;
+  background: #b45309;
+}
+
+.mapEmpty,
+.mapError {
   position: absolute;
   z-index: 500;
   left: 50%;
@@ -206,6 +412,7 @@
   border-radius: 10px;
   box-shadow: 0 8px 24px rgba(13, 28, 46, 0.12);
 }
+
 .mapEmpty {
   top: 50%;
   display: grid;
@@ -216,14 +423,34 @@
   transform: translate(-50%, -50%);
   text-align: center;
 }
-.mapEmpty b { color: var(--primary); font: 700 13px var(--font-mono); }
-.mapEmpty span { color: var(--color-muted); font-size: 14px; }
-.mapError { bottom: 12px; width: min(560px, calc(100% - 28px)); padding: 10px 14px; border-color: var(--warning-border); background: var(--warning-bg); color: var(--color-warning); font-size: 13.5px; font-weight: 600; text-align: center; }
+
+.mapEmpty b {
+  color: var(--primary);
+  font: 700 13px var(--font-mono);
+}
+
+.mapEmpty span {
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+.mapError {
+  bottom: 12px;
+  width: min(560px, calc(100% - 28px));
+  padding: 10px 14px;
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--color-warning);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
 .mapLastKnown {
   position: absolute;
   top: 58px;
   left: 14px;
-  right: 14px;
+  right: 120px;
   z-index: 450;
   padding: 10px 14px;
   border: 1px solid var(--warning-border);
@@ -235,6 +462,7 @@
   line-height: 1.5;
   pointer-events: none;
 }
+
 .airspaceLegend {
   position: absolute;
   bottom: 18px;
@@ -253,20 +481,71 @@
   pointer-events: none;
   font: 600 12px var(--font-body);
 }
-.airspaceLegend > span { display: flex; align-items: center; gap: 7px; }
-.airspaceLegend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
-.airspaceLegend small { flex-basis: 100%; color: var(--color-warning); font-size: 12px; }
 
-.mapPanel > footer { padding: 12px 18px; background: var(--surface-low); color: var(--color-muted); font: 600 12.5px var(--font-mono); }
-.mapPanel footer b { margin-left: 6px; color: var(--color-ink); }
+.airspaceLegend>span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
 
-.liveRail { display: grid; align-content: start; gap: 14px; min-width: 0; }
-.liveRail > section { overflow: hidden; }
-.liveRail header { padding: 12px 16px; border-bottom: 1px solid var(--outline-variant); background: var(--surface-low); font: 700 11.5px var(--font-mono); }
-.liveRail header b { color: var(--primary); }
-.online { color: var(--color-success) !important; }
-.stale { color: var(--color-warning) !important; }
-.offline { color: var(--color-error) !important; }
+.airspaceLegend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.airspaceLegend small {
+  flex-basis: 100%;
+  color: var(--color-warning);
+  font-size: 12px;
+}
+
+.mapPanel>footer {
+  padding: 12px 18px;
+  background: var(--surface-low);
+  color: var(--color-muted);
+  font: 600 12.5px var(--font-mono);
+}
+
+.mapPanel footer b {
+  margin-left: 6px;
+  color: var(--color-ink);
+}
+
+.liveRail {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.liveRail>section {
+  overflow: hidden;
+}
+
+.liveRail header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface-low);
+  font: 700 11.5px var(--font-mono);
+}
+
+.liveRail header b {
+  color: var(--primary);
+}
+
+.online {
+  color: var(--color-success) !important;
+}
+
+.stale {
+  color: var(--color-warning) !important;
+}
+
+.offline {
+  color: var(--color-error) !important;
+}
 
 .linkReadout {
   min-height: 108px;
@@ -276,48 +555,234 @@
   padding: 18px;
   background: linear-gradient(180deg, #eff4ff 0%, #ffffff 100%);
 }
-.linkReadout strong { color: var(--primary); font: 700 22px var(--font-mono); }
-.linkReadout span { margin-top: 6px; color: var(--color-muted); font: 500 13px var(--font-body); }
-.linkPanel dl { display: grid; grid-template-columns: 1fr 1fr; margin: 0; }
-.linkPanel dl div { min-width: 0; padding: 12px 14px; border-top: 1px solid var(--outline-variant); }
-.linkPanel dl div:nth-child(odd) { border-right: 1px solid var(--outline-variant); }
-.linkPanel dt, .linkPanel dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.linkPanel dt { color: var(--color-muted); font: 700 11px var(--font-mono); }
-.linkPanel dd { margin: 5px 0 0; color: var(--color-ink); font: 700 13px var(--font-mono); text-transform: uppercase; }
 
-.progressPanel { padding-bottom: 14px; }
-.progressValue { display: flex; align-items: baseline; justify-content: space-between; padding: 16px 16px 8px; }
-.progressValue strong { color: var(--primary); font: 700 24px var(--font-mono); }
-.progressValue span { color: var(--color-muted); font: 500 13px var(--font-body); }
-.progressTrack { height: 8px; margin: 0 16px 14px; border-radius: 999px; overflow: hidden; background: #e2e8f0; }
-.progressTrack i { display: block; height: 100%; background: var(--primary-action); transition: width 0.4s ease; }
-.progressMeta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 16px; }
-.progressMeta span { padding: 10px 12px; border-radius: 8px; background: var(--surface-low); border: 1px solid var(--outline-variant); color: var(--color-muted); font: 700 11px var(--font-mono); }
-.progressMeta b { display: block; margin-top: 6px; overflow: hidden; color: var(--color-ink); font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+.linkReadout strong {
+  color: var(--primary);
+  font: 700 22px var(--font-mono);
+}
 
-.incidentPanel { max-height: 340px; }
-.incidentList { max-height: 290px; overflow-y: auto; }
-.incidentList article { padding: 12px 16px; border-bottom: 1px solid var(--outline-variant); }
-.incidentList article > div { display: flex; justify-content: space-between; gap: 10px; }
-.incidentList article b, .incidentList article time, .incidentList article small { font: 700 11.5px var(--font-mono); }
-.incidentList article b { color: var(--color-error); }
-.incidentList article time, .incidentList article small { color: var(--color-muted); }
-.incidentList h3 { margin: 6px 0 4px; font-size: 14px; }
-.incidentList p { margin: 0 0 6px; overflow: hidden; color: var(--color-muted); font-size: 13px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
-.severitycritical, .severityhigh { color: var(--color-error) !important; }
-.severitymedium { color: var(--color-warning) !important; }
-.severitylow { color: var(--primary-action) !important; }
-.incidentEmpty { display: grid; justify-items: center; gap: 6px; padding: 30px 16px; color: var(--color-muted); font-size: 13px; text-align: center; }
-.incidentEmpty b { color: var(--color-success); font: 700 12px var(--font-mono); }
+.linkReadout span {
+  margin-top: 6px;
+  color: var(--color-muted);
+  font: 500 13px var(--font-body);
+}
 
-.telemetrySection { display: grid; gap: 12px; }
-.telemetrySection > header { padding: 4px 2px 0; }
-.telemetrySection h2 { display: inline; margin: 0 0 0 10px; font-size: 21px; }
-.telemetrySection > header > b { color: var(--color-success); font: 700 12px var(--font-mono); }
-.telemetryGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.telemetryCard { min-width: 0; min-height: 220px; display: flex; flex-direction: column; padding: 20px; }
-.telemetryCard > span { min-height: 22px; color: var(--color-muted); font: 700 12px var(--font-mono); }
-.telemetryCard > strong {
+.linkPanel dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+}
+
+.linkPanel dl div {
+  min-width: 0;
+  padding: 12px 14px;
+  border-top: 1px solid var(--outline-variant);
+}
+
+.linkPanel dl div:nth-child(odd) {
+  border-right: 1px solid var(--outline-variant);
+}
+
+.linkPanel dt,
+.linkPanel dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linkPanel dt {
+  color: var(--color-muted);
+  font: 700 11px var(--font-mono);
+}
+
+.linkPanel dd {
+  margin: 5px 0 0;
+  color: var(--color-ink);
+  font: 700 13px var(--font-mono);
+  text-transform: uppercase;
+}
+
+.progressPanel {
+  padding-bottom: 14px;
+}
+
+.progressValue {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 16px 16px 8px;
+}
+
+.progressValue strong {
+  color: var(--primary);
+  font: 700 24px var(--font-mono);
+}
+
+.progressValue span {
+  color: var(--color-muted);
+  font: 500 13px var(--font-body);
+}
+
+.progressTrack {
+  height: 8px;
+  margin: 0 16px 14px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #e2e8f0;
+}
+
+.progressTrack i {
+  display: block;
+  height: 100%;
+  background: var(--primary-action);
+  transition: width 0.4s ease;
+}
+
+.progressMeta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 0 16px;
+}
+
+.progressMeta span {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-low);
+  border: 1px solid var(--outline-variant);
+  color: var(--color-muted);
+  font: 700 11px var(--font-mono);
+}
+
+.progressMeta b {
+  display: block;
+  margin-top: 6px;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.incidentPanel {
+  max-height: 340px;
+}
+
+.incidentList {
+  max-height: 290px;
+  overflow-y: auto;
+}
+
+.incidentList article {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--outline-variant);
+}
+
+.incidentList article>div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.incidentList article b,
+.incidentList article time,
+.incidentList article small {
+  font: 700 11.5px var(--font-mono);
+}
+
+.incidentList article b {
+  color: var(--color-error);
+}
+
+.incidentList article time,
+.incidentList article small {
+  color: var(--color-muted);
+}
+
+.incidentList h3 {
+  margin: 6px 0 4px;
+  font-size: 14px;
+}
+
+.incidentList p {
+  margin: 0 0 6px;
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.severitycritical,
+.severityhigh {
+  color: var(--color-error) !important;
+}
+
+.severitymedium {
+  color: var(--color-warning) !important;
+}
+
+.severitylow {
+  color: var(--primary-action) !important;
+}
+
+.incidentEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 30px 16px;
+  color: var(--color-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.incidentEmpty b {
+  color: var(--color-success);
+  font: 700 12px var(--font-mono);
+}
+
+.telemetrySection {
+  display: grid;
+  gap: 12px;
+}
+
+.telemetrySection>header {
+  padding: 4px 2px 0;
+}
+
+.telemetrySection h2 {
+  display: inline;
+  margin: 0 0 0 10px;
+  font-size: 21px;
+}
+
+.telemetrySection>header>b {
+  color: var(--color-success);
+  font: 700 12px var(--font-mono);
+}
+
+.telemetryGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.telemetryCard {
+  min-width: 0;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+}
+
+.telemetryCard>span {
+  min-height: 22px;
+  color: var(--color-muted);
+  font: 700 12px var(--font-mono);
+}
+
+.telemetryCard>strong {
   display: block;
   margin: 20px 0;
   overflow-wrap: anywhere;
@@ -325,7 +790,8 @@
   font: 700 clamp(24px, 2vw, 30px)/1.25 var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
-.telemetryCard > div {
+
+.telemetryCard>div {
   display: grid;
   gap: 5px;
   margin-top: auto;
@@ -334,21 +800,85 @@
   border: 1px solid var(--outline-variant);
   background: var(--surface-low);
 }
-.telemetryCard small { color: var(--color-muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; white-space: normal; }
-.telemetryCard > strong.good { color: var(--color-success); }
-.telemetryCard > strong.warning { color: var(--color-warning); }
-.telemetryCard > strong.danger { color: var(--color-error); }
 
-.coordinates { display: grid; gap: 12px; margin: 16px 0; }
-.coordinates > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 16px; }
-.coordinates dt { color: var(--color-ink); font-size: 14px; font-weight: 600; }
-.coordinates dt span { display: block; margin-top: 2px; color: var(--color-muted); font-size: 12px; font-weight: 400; }
-.coordinates dd { margin: 0; color: var(--primary); font: 700 clamp(20px, 1.7vw, 26px) var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.telemetryCard small {
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 
-.rawPanel { overflow: hidden; }
-.rawPanel > header { padding: 12px 16px; border-bottom: 1px solid var(--outline-variant); background: var(--surface-low); }
-.rawPanel header b { color: var(--color-success); font: 700 12px var(--font-mono); }
-.rawPanel > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 14px 16px; }
+.telemetryCard>strong.good {
+  color: var(--color-success);
+}
+
+.telemetryCard>strong.warning {
+  color: var(--color-warning);
+}
+
+.telemetryCard>strong.danger {
+  color: var(--color-error);
+}
+
+.coordinates {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.coordinates>div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 16px;
+}
+
+.coordinates dt {
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.coordinates dt span {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.coordinates dd {
+  margin: 0;
+  color: var(--primary);
+  font: 700 clamp(20px, 1.7vw, 26px) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rawPanel {
+  overflow: hidden;
+}
+
+.rawPanel>header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface-low);
+}
+
+.rawPanel header b {
+  color: var(--color-success);
+  font: 700 12px var(--font-mono);
+}
+
+.rawPanel>div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px 16px;
+}
+
 .rawPanel code {
   min-width: 0;
   padding: 12px;
@@ -361,7 +891,8 @@
   white-space: normal;
 }
 
-.state, .emptyState {
+.state,
+.emptyState {
   min-height: 460px;
   display: grid;
   place-content: center;
@@ -373,9 +904,25 @@
   border-radius: 12px;
   text-align: center;
 }
-.state p, .emptyState span { color: var(--primary-action); font: 700 12px var(--font-mono); letter-spacing: 0.06em; }
-.emptyState h2 { margin: 0; font-size: 24px; }
-.emptyState p { margin: 0; color: var(--color-muted); font-size: 15px; }
+
+.state p,
+.emptyState span {
+  color: var(--primary-action);
+  font: 700 12px var(--font-mono);
+  letter-spacing: 0.06em;
+}
+
+.emptyState h2 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.emptyState p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 15px;
+}
+
 .emptyState button {
   margin-top: 8px;
   min-height: 42px;
@@ -386,7 +933,15 @@
   color: #ffffff;
   font: 600 14px var(--font-body);
 }
-.spinner { width: 38px; height: 38px; border: 3px solid #dbeafe; border-top-color: var(--primary-action); border-radius: 50%; animation: spin 0.8s linear infinite; }
+
+.spinner {
+  width: 38px;
+  height: 38px;
+  border: 3px solid #dbeafe;
+  border-top-color: var(--primary-action);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
 
 .armReminder {
   padding: 16px 20px;
@@ -397,13 +952,34 @@
   background: var(--warning-bg);
   color: var(--color-warning);
 }
-.armReminder strong { font-size: 15px; display: block; }
-.armReminder p { margin: 6px 0 0; font-size: 14px; line-height: 1.55; }
-.armarmed { color: var(--color-success); }
-.armdisarmed { color: var(--color-warning); }
-.armunknown { color: var(--color-muted); }
 
-.noticeRegion:empty { position: absolute; }
+.armReminder strong {
+  font-size: 15px;
+  display: block;
+}
+
+.armReminder p {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.armarmed {
+  color: var(--color-success);
+}
+
+.armdisarmed {
+  color: var(--color-warning);
+}
+
+.armunknown {
+  color: var(--color-muted);
+}
+
+.noticeRegion:empty {
+  position: absolute;
+}
+
 .detectionNotice {
   display: flex;
   align-items: flex-start;
@@ -417,28 +993,106 @@
   font: 400 16px/1.5 var(--font-body);
   overflow-wrap: anywhere;
 }
-.detectionNotice svg { flex: none; margin-top: 2px; color: #b45309; }
-.detectionNotice h2 { margin: 0; color: var(--color-warning); font: 700 18px/1.4 var(--font-body); }
-.detectionNotice ul { margin: 4px 0 0; padding-inline-start: 1.2em; }
-.detectionNotice li:only-child { list-style: none; margin-inline-start: -1.2em; }
 
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes pulse { 50% { opacity: 0.35; } }
-@keyframes aircraftPulse { from { transform: scale(0.75); opacity: 0.9; } to { transform: scale(1.8); opacity: 0; } }
+.detectionNotice svg {
+  flex: none;
+  margin-top: 2px;
+  color: #b45309;
+}
+
+.detectionNotice h2 {
+  margin: 0;
+  color: var(--color-warning);
+  font: 700 18px/1.4 var(--font-body);
+}
+
+.detectionNotice ul {
+  margin: 4px 0 0;
+  padding-inline-start: 1.2em;
+}
+
+.detectionNotice li:only-child {
+  list-style: none;
+  margin-inline-start: -1.2em;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes aircraftPulse {
+  from {
+    transform: scale(0.75);
+    opacity: 0.9;
+  }
+
+  to {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
 
 @media (max-width: 1320px) {
-  .telemetryGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .telemetryGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
+
 @media (max-width: 1080px) {
-  .commandHeader { align-items: stretch; flex-direction: column; }
-  .operationsGrid { grid-template-columns: 1fr; }
-  .liveRail { grid-template-columns: 1fr 1fr; }
-  .incidentPanel { grid-column: 1 / -1; }
+  .commandHeader {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .operationsGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .liveRail {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .incidentPanel {
+    grid-column: 1 / -1;
+  }
 }
+
 @media (max-width: 720px) {
-  .commandTools, .signalStrip, .liveRail, .telemetryGrid, .rawPanel > div { grid-template-columns: 1fr; }
-  .signalStrip > div { grid-template-columns: 1fr; gap: 4px; }
-  .mapStage { height: 400px; }
-  .mapTopRight { top: 54px; left: 14px; right: auto; }
-  .mapPanel > footer, .telemetrySection > header { align-items: flex-start; flex-direction: column; }
+
+  .commandTools,
+  .signalStrip,
+  .liveRail,
+  .telemetryGrid,
+  .rawPanel>div {
+    grid-template-columns: 1fr;
+  }
+
+  .signalStrip>div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .mapStage {
+    height: 400px;
+  }
+
+  .mapTopRight {
+    top: 54px;
+    left: 14px;
+    right: auto;
+  }
+
+  .mapPanel>footer,
+  .telemetrySection>header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
