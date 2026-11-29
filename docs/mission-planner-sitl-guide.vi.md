@@ -59,14 +59,15 @@ ArduCopter SITL của Mission Planner mở sẵn cổng phụ `tcp:127.0.0.1:576
   bash gateway/connect-sitl.sh https://api.droneops.click tcp:127.0.0.1:5762
   ```
 
-#### Cách 2 (Qua MAVLink Mirror UDP của Mission Planner)
-Nếu cổng `5762` không mở hoặc bạn muốn forward qua UDP:
+#### Cách 2 (Qua MAVLink Mirror UDP — dùng cổng `14551` để tránh đụng cổng `14550` của drone thật)
+Nếu cổng `5762` không mở hoặc bạn muốn forward qua UDP (tránh cổng `14550` mà QGroundControl đang dùng cho drone thực tế):
 1. Trong **Mission Planner**, nhấn tổ hợp phím **`Ctrl + F`** → chọn nút **`MAVLink`**.
-2. Chọn **`UDP Client`** (hoặc `UDPCI`) → chọn tốc độ bất kỳ → nhấn **`Connect`** → nhập host `127.0.0.1`, port `14550`.
+2. Chọn **`UDP Client`** (hoặc `UDPCI`) → chọn tốc độ bất kỳ → nhấn **`Connect`** → nhập host `127.0.0.1`, port **`14551`**.
 3. Chạy:
    ```cmd
-   gateway\connect-sitl.cmd https://api.droneops.click udpin:127.0.0.1:14550
+   gateway\connect-sitl.cmd https://api.droneops.click udpin:127.0.0.1:14551
    ```
+   *(Trên macOS/Linux: `bash gateway/connect-sitl.sh https://api.droneops.click udpin:127.0.0.1:14551`.)*
 
 Khi cửa sổ terminal hỏi **`One-time pairing code from the web:`**, dán **Pairing Code** ở bước 3.1 rồi nhấn Enter.
 Gateway sẽ in `Detected drone hardware: UID...` và bắt đầu gửi telemetry lên hệ thống. Phiên SITL được lưu riêng tại `gateway/.sessions/sitl.private.json`, không ghi đè phiên drone thật.

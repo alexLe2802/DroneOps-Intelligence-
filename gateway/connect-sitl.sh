@@ -6,7 +6,7 @@ set -euo pipefail
 #   bash gateway/connect-sitl.sh [server_url] [device] [--new-pairing]
 # Defaults:
 #   server_url = https://api.droneops.click (or pass http://localhost:5159)
-#   device     = tcp:127.0.0.1:5762         (or pass udpin:127.0.0.1:14550)
+#   device     = tcp:127.0.0.1:5762         (or pass udpin:127.0.0.1:14551 — tránh cổng 14550 của drone thật)
 
 SERVER="${1:-https://api.droneops.click}"
 DEVICE="${2:-tcp:127.0.0.1:5762}"

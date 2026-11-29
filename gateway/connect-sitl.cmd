@@ -5,7 +5,7 @@ REM Usage:
 REM   connect-sitl.cmd [server_url] [device] [--new-pairing]
 REM Defaults:
 REM   server_url = https://api.droneops.click  (or pass http://localhost:5159 for local backend)
-REM   device     = tcp:127.0.0.1:5762          (or pass udpin:127.0.0.1:14550 for Mission Planner Ctrl+F MAVLink UDP)
+REM   device     = tcp:127.0.0.1:5762          (or pass udpin:127.0.0.1:14551 — tránh cổng 14550 của drone thật)
 
 set "SERVER=%~1"
 if "%SERVER%"=="" set "SERVER=https://api.droneops.click"
