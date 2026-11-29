@@ -12,6 +12,7 @@ import DetectionNotice from "./detection-notice";
 import LiveMap from "./live-map";
 import DroneConnectionClient from "../drone-connection/drone-connection-client";
 import FlightPreparationPanel from "./flight-preparation-panel";
+import MissionPlannerTools from "../missions/mission-planner-tools";
 import styles from "./live-monitoring.module.css";
 
 type StreamState = "connecting" | "live" | "reconnecting" | "closed";
@@ -221,10 +222,21 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
       </section>}
     {canPrepare && mission?.id === selectedId && mission.uavId && mission.automaticFlightRequested && mission.status === "Approved" && <FlightPreparationPanel uavId={mission.uavId} key={selectedId} missionId={selectedId} />}
     <header className={styles.commandHeader}>
-      <div className={styles.missionIdentity}>
+        <div className={styles.missionIdentity}>
         <span className={styles.eyebrow}>LIVE OPERATIONS / MISSION CHANNEL</span>
         {missions.length ? <select aria-label="Active mission" value={selectedId} onChange={event => setSelectedId(event.target.value)}>{missions.map(item => <option key={item.missionId} value={item.missionId}>{item.missionName} / {item.uavCode ?? "Unassigned UAV"}</option>)}</select> : <h1>No active mission</h1>}
         <p>{selected ? `${selected.uavCode ?? "UNASSIGNED"} / PIC: ${selected.pilotName ?? "Unavailable"}` : "Live tracking begins when an active mission publishes telemetry."}</p>
+        {mission?.id === selectedId && mission.waypoints.length > 0 && (
+          <div style={{ marginTop: 10 }}>
+            <MissionPlannerTools
+              missionId={mission.id}
+              missionName={mission.name}
+              altitudeReference={mission.altitudeReference}
+              averageSpeedMetersPerSecond={mission.averageSpeedMetersPerSecond}
+              waypoints={mission.waypoints}
+            />
+          </div>
+        )}
       </div>
       <div className={styles.commandTools}>
         <div className={`${styles.streamState} ${styles[streamState]}`}><i /> STREAM {streamState.toUpperCase()}</div>
