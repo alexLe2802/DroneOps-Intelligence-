@@ -338,10 +338,21 @@ def forward(endpoint, session, pending, stop, failures, controls=None):
                 connection.close()
 
 
+def validate_device(device):
+    if device.startswith('udpin:'):
+        return device
+    if device.startswith('/dev/') or re.fullmatch(r'(?:\\\\\.\\)?COM[0-9]+', device, re.IGNORECASE):
+        return device
+    match = re.fullmatch(r'tcp:(127\.0\.0\.1|localhost):([0-9]{1,5})', device, re.IGNORECASE)
+    if match and 1 <= int(match.group(2)) <= 65535:
+        return device
+    raise GatewayError('Use udpin:HOST:PORT, tcp:127.0.0.1:PORT (local SITL), /dev/ttyUSB0 or COM3; telemetry log files are not live devices.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--server', '--api', dest='server', required=True, help='Backend HTTPS/WSS origin')
-    parser.add_argument('--device', required=True, help='udpin:127.0.0.1:14550, COM3 or /dev/ttyUSB0')
+    parser.add_argument('--device', required=True, help='udpin:127.0.0.1:14550, tcp:127.0.0.1:5762, COM3 or /dev/ttyUSB0')
     parser.add_argument('--baud', type=int, default=57600)
     parser.add_argument('--system-id', type=int, required=True)
     parser.add_argument('--component-id', type=int, default=1)
@@ -363,8 +374,7 @@ def main():
     endpoint = websocket_endpoint(args.server, args.allow_insecure_websocket)
     if not 1 <= args.system_id <= 255 or not 1 <= args.component_id <= 255 or args.baud <= 0:
         raise GatewayError('Use valid MAVLink system/component IDs and baud rate.')
-    if not args.device.startswith('udpin:') and not (args.device.startswith('/dev/') or re.fullmatch(r'(?:\\\\\.\\)?COM[0-9]+', args.device, re.IGNORECASE)):
-        raise GatewayError('Use udpin:HOST:PORT, /dev/ttyUSB0 or COM3; telemetry log files are not live devices.')
+    validate_device(args.device)
     os.environ.setdefault('MAVLINK20', '1')
     from pymavlink import mavutil
     link = mavutil.mavlink_connection(args.device, baud=args.baud, autoreconnect=True, source_system=250, source_component=190)

@@ -9,7 +9,7 @@ import queue
 import threading
 from unittest.mock import patch, Mock
 from gateway import main, forward
-from gateway import TelemetryState, websocket_endpoint, GatewayError, save_session, hardware_identity, read_identity, gps_signal_status, request_required_streams
+from gateway import TelemetryState, websocket_endpoint, validate_device, GatewayError, save_session, hardware_identity, read_identity, gps_signal_status, request_required_streams
 
 SESSION={'sourceId':'gateway-test','uavId':'uav','missionId':'mission'}
 def message(kind, system=1, component=1, **values):
@@ -198,5 +198,12 @@ class GatewayTests(unittest.TestCase):
                     main()
                 prompt.assert_not_called()
                 identity.assert_not_called()
+
+    def test_validate_device_allows_serial_udpin_and_loopback_tcp_only(self):
+        for valid in ('udpin:127.0.0.1:14550', 'tcp:127.0.0.1:5762', 'tcp:localhost:5763', '/dev/ttyUSB0', 'COM3', r'\\.\COM12'):
+            self.assertEqual(validate_device(valid), valid)
+        for invalid in ('tcp:192.168.1.50:5762', 'tcp:example.com:5760', 'tcp:127.0.0.1:0', 'tcp:127.0.0.1:99999', 'flight.tlog', '/tmp/flight.tlog'):
+            with self.assertRaises(GatewayError):
+                validate_device(invalid)
 
 if __name__=='__main__':unittest.main()

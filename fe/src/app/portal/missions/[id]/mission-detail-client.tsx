@@ -19,6 +19,7 @@ import MissionPermits from "../mission-permits";
 import MissionEvidencePanel from "../mission-evidence-panel";
 import MissionValidationEvidence from "../mission-validation-evidence";
 import HighRiskConfirmation from "../new/high-risk-confirmation";
+import MissionPlannerTools from "../mission-planner-tools";
 
 const formatDate = (value: string | null) => value ? formatVietnamDateTime(value) : "Not scheduled";
 const formatStatus = (value: string) => value === "TakeOff" ? "Takeoff" : value === "Return" ? "Return/RTL" : value.replace(/([A-Z])/g, " $1").trim();
@@ -335,6 +336,13 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
               {waypointVersionOptions.map(option => <option key={option.id || "current"} value={option.id}>{option.label}</option>)}
             </select>
           </label>}
+          <MissionPlannerTools
+            missionId={mission.id}
+            missionName={selectedVersionOption.request?.proposedPlan?.name ?? mission.name}
+            altitudeReference={selectedVersionOption.request?.proposedPlan?.altitudeReference ?? mission.altitudeReference}
+            averageSpeedMetersPerSecond={selectedVersionOption.request?.proposedPlan?.averageSpeedMetersPerSecond ?? mission.averageSpeedMetersPerSecond}
+            waypoints={displayedWaypoints}
+          />
           <span className="mission-waypoint-count">{displayedWaypoints.length} TOTAL</span>
         </div>
       </header>
