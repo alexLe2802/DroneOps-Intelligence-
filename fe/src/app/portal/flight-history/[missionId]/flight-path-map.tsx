@@ -40,7 +40,7 @@ export default function FlightPathMap({ telemetry, uavCode, planned }: { telemet
       mapRef.current = map;
       L.control.zoom({ position: "bottomright" }).addTo(map);
       L.control.scale({ position: "bottomleft", metric: true, imperial: false }).addTo(map);
-      addBasemap(L, map, () => setError("Basemap tiles are unavailable. Recorded telemetry is still listed below."), () => setError(""));
+      addBasemap(L, map, () => setError("Basemap tiles are unavailable. Recorded telemetry is still listed below."), () => setError(""), "bottomright");
       observer = new ResizeObserver(() => map.invalidateSize({ animate: false, pan: false }));
       observer.observe(containerRef.current);
       setReady(true);
