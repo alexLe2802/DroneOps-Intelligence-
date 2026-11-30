@@ -98,13 +98,13 @@ class FlightControl:
             return (raw_version >> 16) in (0x0407, 0x0408)
         return False
 
-    def fresh(self, kind, seconds=3):
+    def fresh(self, kind, seconds=8):
         item = self.seen.get(kind)
         return item[0] if item and self.clock() - item[1] <= seconds else None
 
     def evidence(self):
         hb, landed, health, gps = (self.fresh(k) for k in ('HEARTBEAT', 'EXTENDED_SYS_STATE', 'SYS_STATUS', 'GPS_RAW_INT'))
-        version, home = self.fresh('AUTOPILOT_VERSION', 15), self.fresh('HOME_POSITION', 15)
+        version, home = self.fresh('AUTOPILOT_VERSION', 30), self.fresh('HOME_POSITION', 30)
         firmware = {3: 'ArduPilot', 12: 'PX4'}.get(hb.autopilot) if hb else None
         valid_home = bool(home and -900000000 <= home.latitude <= 900000000 and -1800000000 <= home.longitude <= 1800000000
                           and (home.latitude != 0 or home.longitude != 0))

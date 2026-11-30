@@ -89,7 +89,7 @@ public sealed class MissionAutomationService(AppDbContext db, IMissionValidation
         var windowOpen = mission.Status == "Approved" && InConfirmationWindow(now, start, end);
         var hash = MissionValidationService.Hash(mission);
         var gatewayConn = await Connected(mission, now, ct, requireSample: false);
-        var connection = gatewayConn != null && gatewayConn.LastSampleAt >= now.AddSeconds(-15) ? gatewayConn : null;
+        var connection = gatewayConn != null && gatewayConn.LastSampleAt >= now.AddSeconds(-30) ? gatewayConn : null;
         var gatewayConnected = gatewayConn != null;
         var preflight = await db.MissionValidationRuns.AsNoTracking().Where(r => r.MissionId == id && r.Stage == "Preflight")
             .OrderByDescending(r => r.CheckedAt).FirstOrDefaultAsync(ct);
