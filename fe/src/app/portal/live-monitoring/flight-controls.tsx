@@ -121,15 +121,12 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
         <ul>{state.recoveryAssessment.missingData.map(reason => <li key={reason}>{reason}</li>)}</ul>
       </details>}
       <div className={styles.actions}>
-        <p>{state.startRequested && state.stage === "Uploading" ? "Uploading the verified mission to the flight controller. ARM & takeoff will begin automatically once FC read-back succeeds." : confirmed ? "Pilot consent recorded. Click START MISSION to upload (if needed) and launch immediately before the planned end time." : "Before scheduled start, click START MISSION to upload the route to the FC and launch early. At scheduled start time, the verified route uploads automatically once connected."}</p>
+        <p>{state.startRequested && state.stage === "Uploading" ? "Uploading the verified mission to the flight controller. ARM & takeoff will begin automatically once FC read-back succeeds." : confirmed ? "Click ARM & START MISSION to upload (if needed), arm and launch immediately before the planned end time." : "Before scheduled start, click ARM & START MISSION to upload the route to the FC, arm and launch early. At scheduled start time, the verified route uploads automatically once connected."}</p>
         <button className="module-primary" disabled={busy || !fresh || !state.enabled || !state.canStart || !state.compiledHash} onClick={() => void act("start")}>
-          {state.stage === "Uploading" && state.startRequested ? "STARTING — UPLOADING MISSION TO FC…" : state.stage === "Arming" ? "STARTING — ARMING FC…" : ["Countdown", "Starting", "AwaitingFlight"].includes(state.stage) ? "STARTING — LAUNCHING MISSION…" : state.stage === "Running" ? "MISSION IN PROGRESS" : "START MISSION"}
+          {state.stage === "Uploading" && state.startRequested ? "STARTING — UPLOADING MISSION TO FC…" : state.stage === "Arming" ? "STARTING — ARMING FC…" : ["Countdown", "Starting", "AwaitingFlight"].includes(state.stage) ? "STARTING — LAUNCHING MISSION…" : state.stage === "Running" ? "MISSION IN PROGRESS" : "ARM & START MISSION"}
         </button>
         <button className="module-secondary" disabled={busy || !fresh || !state.enabled || !state.canUpload || !state.compiledHash} onClick={() => void act("upload")}>
           {state.uploadVerified ? "MISSION VERIFIED ON FC" : "UPLOAD MISSION TO FC"}
-        </button>
-        <button className="module-secondary" disabled={busy || !fresh || !state.enabled || !state.canArm || !state.compiledHash} onClick={() => void act("arm")}>
-          ARM & START MISSION
         </button>
         <button className="module-secondary" disabled={busy || !fresh || !state.canDisarm} onClick={() => void act("disarm")}>DISARM ON GROUND</button>
         {["Uploading", "Arming", "Countdown"].includes(state.stage) && <button className="module-secondary" disabled={busy} onClick={() => void act("cancel")}>CANCEL TAKEOFF</button>}
