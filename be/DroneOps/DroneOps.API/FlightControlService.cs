@@ -19,9 +19,13 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
     public Task<object> ReadAsync(Guid id, Guid actor, bool presence, CancellationToken ct) => Locked(id, actor, async (mission, row, state) =>
     {
         var now = Now;
+        if (presence)
+        {
+            row.LastPresenceAt = now;
+            state.PilotAt = now;
+        }
         var ready = await preparation.ReadAsync(mission, row, ct);
         state.Tick(now, Authorized(ready, now) && Enabled && EnvelopeVerified(state));
-        if (presence) state.PilotAt = now;
         var sample = ready.DroneConnected && state.Fresh(now)
             ? await db.TelemetryRecords.AsNoTracking().Where(t => t.MissionId == id && t.UAVId == mission.UAVId && t.IsValid
                 && t.SourceTimestamp >= now.AddSeconds(-15) && t.SourceTimestamp <= now && t.ReceivedAt >= now.AddSeconds(-15) && t.ReceivedAt <= now)

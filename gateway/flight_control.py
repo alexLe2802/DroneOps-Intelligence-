@@ -342,10 +342,14 @@ class FlightControl:
         if (not self.grounded() or evidence['armed'] is not False or not evidence['navigationReady']
                 or evidence['firmware'] != 'ArduPilot' or not snapshot or not self._supported_firmware_version(snapshot['firmwareVersion'])):
             return
-        if snapshot['values'].get('ARMING_SKIPCHK') != 0 or (response['operatingEnvelope'].get('configureRecovery') is True and snapshot['values'].get('FS_EKF_ACTION') != 1):
+        values = snapshot['values']
+        if 'ARMING_SKIPCHK' not in values or (response['operatingEnvelope'].get('configureRecovery') is True and 'FS_EKF_ACTION' not in values):
+            return
+        if values.get('ARMING_SKIPCHK') != 0 or (response['operatingEnvelope'].get('configureRecovery') is True and values.get('FS_EKF_ACTION') != 1):
             self.envelope.error = 'All FC arming checks and the reviewed EKF-loss LAND action are required.'
             return
-        self.envelope.begin(wanted, response['operatingEnvelope'], snapshot['values'], link)
+        self.envelope.error = None
+        self.envelope.begin(wanted, response['operatingEnvelope'], values, link)
 
     def return_landing_ready(self):
         # Return/RTL in this product means land at FC Home, not hover or divert

@@ -229,3 +229,85 @@ jobs:
         run: |
           echo "Deployed main commit: $RELEASE_SHA" >> "$GITHUB_STEP_SUMMARY"
           echo 'Worker: droneops-web; domains: https://droneops.click and https://www.droneops.click. Public landing/login checks passed; authenticated user flows were not exercised.' >> "$GITHUB_STEP_SUMMARY"
+
+  backend-gcp-production:
+    name: Deploy Backend GCP VM
+    needs: quality-gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: backend-gcp-production
+      cancel-in-progress: false
+    steps:
+      - name: Check SSH deploy secrets
+        id: secrets
+        env:
+          HAS_KEY: ${{ secrets.GCP_VM_SSH_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped GCP VM backend deploy: set repository secret GCP_VM_SSH_KEY (and optional GCP_VM_HOST / GCP_VM_USER) to enable automatic backend deployment." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Skip superseded commits
+        id: latest
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_sha=$(curl --fail --silent --show-error --retry 3 --max-time 30 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" \
+            | python3 -c 'import json, sys; print(json.load(sys.stdin)["object"]["sha"])')
+          if [ "$main_sha" = "$RELEASE_SHA" ]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'deploy=false' >> "$GITHUB_OUTPUT"
+            echo "Skipped superseded commit $RELEASE_SHA; main is now $main_sha." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Deploy backend container to GCP VM
+        if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
+        env:
+          SSH_KEY: ${{ secrets.GCP_VM_SSH_KEY }}
+          VM_HOST: ${{ secrets.GCP_VM_HOST || '34.172.158.118' }}
+          VM_USER: ${{ secrets.GCP_VM_USER || 'impro2003' }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/gcp_vm_key
+          chmod 600 ~/.ssh/gcp_vm_key
+          ssh-keyscan -H "$VM_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/gcp_vm_key -o BatchMode=yes -o ConnectTimeout=15 "${VM_USER}@${VM_HOST}" bash -s "$RELEASE_SHA" <<'REMOTE'
+          set -euo pipefail
+          SHA="$1"
+          IMAGE="us-central1-docker.pkg.dev/droneops-intelligence/droneops/api:latest"
+          if [ ! -f ~/.droneops-api.env ]; then
+            umask 077
+            docker inspect droneops-api-weight --format '{{range .Config.Env}}{{println .}}{{end}}' \
+              | grep -Ev '^(PATH|APP_UID|DOTNET_.*|ASPNET_VERSION|ASPNETCORE_ENVIRONMENT|RENDER_GIT_COMMIT)=' \
+              > ~/.droneops-api.env
+            chmod 600 ~/.droneops-api.env
+          fi
+          if [ -d ~/DroneOps-Intelligence-/.git ]; then
+            git -C ~/DroneOps-Intelligence- fetch origin main
+            git -C ~/DroneOps-Intelligence- checkout -B main "$SHA"
+          else
+            git clone --depth 1 --branch main https://github.com/alexLe2802/DroneOps-Intelligence-.git ~/DroneOps-Intelligence-
+          fi
+          docker build -t "$IMAGE" ~/DroneOps-Intelligence-
+          docker rm -f droneops-api-prev 2>/dev/null || true
+          docker stop droneops-api-weight && docker rename droneops-api-weight droneops-api-prev
+          if ! docker run -d --name droneops-api-weight --restart unless-stopped -p 127.0.0.1:8081:8080 --env-file ~/.droneops-api.env "$IMAGE"; then
+            docker rename droneops-api-prev droneops-api-weight
+            docker start droneops-api-weight
+            exit 1
+          fi
+          sleep 3
+          docker ps --filter name=droneops-api-weight --filter status=running --format '{{.Names}} {{.Status}}' | grep -q '^droneops-api-weight '
+          REMOTE
+          echo "Deployed backend commit $RELEASE_SHA to GCP VM ($VM_HOST)." >> "$GITHUB_STEP_SUMMARY"
