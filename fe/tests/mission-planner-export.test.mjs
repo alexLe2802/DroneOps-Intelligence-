@@ -18,8 +18,8 @@ function parseRows(text) {
   return lines.slice(1).map(line => line.split('\t'));
 }
 
-test('resolveMissionHome prefers plannedHome and falls back to first waypoint', () => {
-  const withPlanned = [
+test('resolveMissionHome always uses waypoint 1 coordinates as Home and preserves matching MSL altitude', () => {
+  const withDifferentPlanned = [
     {
       sequenceOrder: 2,
       latitude: 10.85,
@@ -36,17 +36,27 @@ test('resolveMissionHome prefers plannedHome and falls back to first waypoint', 
       navigation: { plannedHome: { latitude: 10.839, longitude: 106.739, altitudeMslMeters: 15 } },
     },
   ];
-  const resolved = resolveMissionHome(withPlanned);
-  assert.equal(resolved.source, 'plannedHome');
-  assert.equal(resolved.latitude, 10.839);
-  assert.equal(resolved.altitudeMslMeters, 15);
-  assert.equal(formatMissionPlannerHome(resolved), '10.8390000, 106.7390000');
+  const resolved = resolveMissionHome(withDifferentPlanned);
+  assert.equal(resolved.source, 'firstWaypoint');
+  assert.equal(resolved.latitude, 10.84);
+  assert.equal(resolved.longitude, 106.74);
+  assert.equal(resolved.altitudeMslMeters, null);
+  assert.equal(formatMissionPlannerHome(resolved), '10.8400000, 106.7400000');
 
-  const fallback = resolveMissionHome([
-    { sequenceOrder: 1, latitude: 10.84, longitude: 106.74, altitude: 20, actionType: 'TakeOff' },
-  ]);
-  assert.equal(fallback.source, 'firstWaypoint');
-  assert.equal(formatMissionPlannerHome(fallback), '10.8400000, 106.7400000');
+  const withMatchingPlanned = [
+    {
+      sequenceOrder: 1,
+      latitude: 10.84,
+      longitude: 106.74,
+      altitude: 20,
+      actionType: 'TakeOff',
+      navigation: { plannedHome: { latitude: 10.84, longitude: 106.74, altitudeMslMeters: 15 } },
+    },
+  ];
+  const matching = resolveMissionHome(withMatchingPlanned);
+  assert.equal(matching.source, 'firstWaypoint');
+  assert.equal(matching.altitudeMslMeters, 15);
+  assert.equal(formatMissionPlannerHome(matching), '10.8400000, 106.7400000');
 });
 
 test('buildQgcWaypoints exports TakeOff, speed, Hover, FlyThrough, and Return (RTL) in sequence', () => {
@@ -64,11 +74,13 @@ test('buildQgcWaypoints exports TakeOff, speed, Hover, FlyThrough, and Return (R
 
   const rows = parseRows(output);
   assert.equal(rows.length, 7);
-  // 0: Home (MAV_FRAME_GLOBAL = 0, current = 1)
+  // 0: Home (MAV_FRAME_GLOBAL = 0, current = 1, coordinates = WP1)
   assert.equal(rows[0][0], '0');
   assert.equal(rows[0][1], '1');
   assert.equal(rows[0][2], '0');
   assert.equal(rows[0][3], '16');
+  assert.equal(rows[0][8], '10.8400000');
+  assert.equal(rows[0][9], '106.7400000');
   // 1: TakeOff (22)
   assert.equal(rows[1][3], '22');
   assert.equal(rows[1][2], '3');

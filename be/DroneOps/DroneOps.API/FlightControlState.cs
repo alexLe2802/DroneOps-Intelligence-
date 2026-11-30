@@ -23,6 +23,7 @@ public sealed class FlightControlState
     public DateTimeOffset? StartRequestedAt { get; set; }
     public Guid? StartOperationId { get; set; }
     public DateTimeOffset? FlightObservedAt { get; set; }
+    public int MaxMissionCurrent { get; set; }
     public int LandedSamples { get; set; }
     public DateTimeOffset? LastTerminalObservationAt { get; set; }
     public List<int> WaypointCommands { get; set; } = [];

@@ -61,24 +61,20 @@ function extractPlannedHome(waypoints: MissionWaypoint[]): PlannedHome | null {
 
 export function resolveMissionHome(waypoints: MissionWaypoint[]): ResolvedMissionHome | null {
   const ordered = sortedWaypoints(waypoints);
-  const planned = extractPlannedHome(ordered);
-  if (planned) {
-    return {
-      latitude: planned.latitude,
-      longitude: planned.longitude,
-      altitudeMslMeters:
-        typeof planned.altitudeMslMeters === "number" && Number.isFinite(planned.altitudeMslMeters)
-          ? planned.altitudeMslMeters
-          : null,
-      source: "plannedHome",
-    };
-  }
   const first = ordered[0];
   if (!first) return null;
+  const planned = extractPlannedHome(ordered);
+  const altitudeMslMeters =
+    planned &&
+    samePoint(planned, first) &&
+    typeof planned.altitudeMslMeters === "number" &&
+    Number.isFinite(planned.altitudeMslMeters)
+      ? planned.altitudeMslMeters
+      : null;
   return {
     latitude: first.latitude,
     longitude: first.longitude,
-    altitudeMslMeters: null,
+    altitudeMslMeters,
     source: "firstWaypoint",
   };
 }
