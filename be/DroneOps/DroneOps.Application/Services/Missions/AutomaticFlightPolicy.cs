@@ -32,8 +32,8 @@ public static class AutomaticFlightPolicy
         }
         return errors.Distinct().ToArray();
     }
-    public const decimal DefaultCruise = 11.2m, MaximumHorizontal = 15m, MaximumAltitude = 30m;
-    public static AutomaticFlightLimits DefaultLimits() => new(6.5m, 6.5m, 5.8m, 1m, PolicyVersion: "multicopter-envelope-v2");
+    public const decimal DefaultCruise = 5m, MaximumHorizontal = 15m, MaximumAltitude = 30m;
+    public static AutomaticFlightLimits DefaultLimits() => new(2m, 2m, 1.5m, 0.7m, PolicyVersion: "multicopter-envelope-v2");
     public static IReadOnlyList<string> Errors(bool automatic, string? frame, decimal cruise, decimal maximum,
         AutomaticFlightLimits? limits, IEnumerable<(decimal? Altitude, string? Action)> points)
     {

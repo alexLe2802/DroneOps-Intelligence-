@@ -26,3 +26,16 @@ test('Vietnam input rejects impossible dates and timestamps that already carry a
   assert.throws(() => time.vietnamInputToUtcIso('2026-11-05T01:30Z'));
   assert.equal(time.toVietnamDateTimeInput('invalid'), '');
 });
+
+test('Vietnam date/time display input formats and parses dd/mm/yyyy HH:mm', () => {
+  assert.equal(time.formatVietnamInputDisplay('2026-12-01T12:00'), '01/12/2026 12:00');
+  assert.equal(time.formatVietnamInputDisplay('2026-11-30T23:05'), '30/11/2026 23:05');
+  assert.equal(time.formatVietnamInputDisplay(''), '');
+  assert.equal(time.parseVietnamDisplayInput('01/12/2026 12:00'), '2026-12-01T12:00');
+  assert.equal(time.parseVietnamDisplayInput('1/12/2026 9:05'), '2026-12-01T09:05');
+  assert.equal(time.parseVietnamDisplayInput('30-11-2026 23:59'), '2026-11-30T23:59');
+  assert.equal(time.parseVietnamDisplayInput('30/02/2026 10:00'), null);
+  assert.equal(time.parseVietnamDisplayInput('01/13/2026 10:00'), null);
+  assert.equal(time.parseVietnamDisplayInput('01/12/2026 24:00'), null);
+  assert.equal(time.parseVietnamDisplayInput('12/01/2026 12:00 PM'), null);
+});
