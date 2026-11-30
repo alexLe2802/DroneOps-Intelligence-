@@ -200,9 +200,10 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
 
         <section className="uav-form-section">
           <header><span>01</span><div><h2>Aircraft identity</h2><p>Registration and manufacturer information.</p></div></header>
-          <label>{aircraft ? "Replace manufacturer documentation" : "Manufacturer documentation"} · Scan all pages into one PDF, up to 2 MB.
-            <input type="file" required={!aircraft} accept=".pdf,application/pdf" onChange={e => setManufacturerFile(e.target.files?.[0] ?? null)} />
+          <label>{aircraft ? "Replace manufacturer documentation" : "Manufacturer documentation"}
+            <input className="droneops-file-picker" type="file" required={!aircraft} accept=".pdf,application/pdf" aria-describedby="manufacturer-pdf-hint" onChange={e => setManufacturerFile(e.target.files?.[0] ?? null)} />
           </label>
+          <small id="manufacturer-pdf-hint" className="uav-document-hint">Scan all pages into one PDF, up to 2 MB.</small>
           <div className="uav-form-grid">
             <label>UAV CODE<input name="code" value={form.code} onChange={event => set("code", event.target.value)} placeholder="UAV-08" minLength={2} maxLength={50} required /></label>
             <label>UAV NAME<input name="name" value={form.name} onChange={event => set("name", event.target.value)} placeholder="South Survey Two" minLength={2} maxLength={100} required /></label>
@@ -249,11 +250,7 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
             <div className="uav-image-controls">
               <div className="uav-image-field">
                 <span>UAV IMAGE</span>
-                <div className="uav-image-select">
-                  <input ref={imageInput} className="uav-image-file-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose UAV image" aria-describedby="uav-image-help uav-image-error" aria-invalid={Boolean(imageError)} onChange={event => chooseImage(event.target.files?.[0])} />
-                  <button type="button" onClick={() => imageInput.current?.click()}>CHOOSE UAV IMAGE</button>
-                  <small>{imageFile?.name ?? (aircraft?.imageUrl ? "Current image will be kept" : "No image selected")}</small>
-                </div>
+                <input ref={imageInput} className="droneops-file-picker" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose UAV image" aria-describedby="uav-image-help uav-image-error" aria-invalid={Boolean(imageError)} onChange={event => chooseImage(event.target.files?.[0])} />
               </div>
               <p id="uav-image-help">JPEG, PNG or WebP · maximum 5 MB. A new image replaces the current image after save.</p>
               {imageFile && <button type="button" className="module-secondary" onClick={clearPendingImage}>REMOVE SELECTED IMAGE</button>}
