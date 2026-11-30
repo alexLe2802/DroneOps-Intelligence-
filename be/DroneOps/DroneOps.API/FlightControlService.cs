@@ -22,7 +22,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         if (presence) state.PilotAt = now;
         var sample = ready.DroneConnected && state.Fresh(now)
             ? await db.TelemetryRecords.AsNoTracking().Where(t => t.MissionId == id && t.UAVId == mission.UAVId && t.IsValid
-                && t.SourceTimestamp >= now.AddSeconds(-3) && t.SourceTimestamp <= now && t.ReceivedAt >= now.AddSeconds(-3) && t.ReceivedAt <= now)
+                && t.SourceTimestamp >= now.AddSeconds(-10) && t.SourceTimestamp <= now && t.ReceivedAt >= now.AddSeconds(-10) && t.ReceivedAt <= now)
                 .OrderByDescending(t => t.SourceTimestamp).FirstOrDefaultAsync(ct) : null;
         return View(mission, state, ready, now, sample);
     }, ct);
@@ -237,7 +237,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                 && (state.Stage is "Running" or "AwaitingFlight" || state.Stage is not ("Arming" or "Countdown" or "Starting") || state.PilotPresent(now) && ready.OperatorOnline);
             return new { enabled = Enabled, serverNow = now, missionId = mission.Id, connectionId,
                 controllerUid = connection.HardwareIdentity, planHash = state.PlanHash, adapterVersion = "arducopter-4.7.1-v1",
-                scheduledAtUtc = ready.ScheduledAt, dispatchId = state.DispatchId, leaseSeconds = leaseActive ? 3 : 0, stage = state.Stage, launchAt = state.LaunchAt,
+                scheduledAtUtc = ready.ScheduledAt, dispatchId = state.DispatchId, leaseSeconds = leaseActive ? 10 : 0, stage = state.Stage, launchAt = state.LaunchAt,
                 compiledHash = state.CompiledHash, command = outgoing,
                 operatingEnvelope = compiled?.OperationalEnvelope,
                 plannedHome = compiled?.PlannedHome,
@@ -310,7 +310,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         foreach (var seq in evidence.ReachedCommands ?? [])
             if (planned.Contains(seq) && (!returnsHome || seq != planned[^1]) || returnsHome && seq == planned[^1] - 1)
                 reached.Add(seq);
-        if (evidence.LandedObservedAtUtc is { } observed && observed <= now && now - observed <= TimeSpan.FromSeconds(3)
+        if (evidence.LandedObservedAtUtc is { } observed && observed <= now && now - observed <= TimeSpan.FromSeconds(10)
             && (state.LastTerminalObservationAt == null || observed > state.LastTerminalObservationAt))
         {
             state.LandedSamples = evidence.LandedState == 1 && evidence.Armed == false ? state.LandedSamples + 1 : 0;
@@ -395,7 +395,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         }
         if (execution == null || execution.CompletedAt != null || !string.IsNullOrEmpty(execution.CompiledHash)) return;
         if (airborne) state.Stage = "Running";
-        if (evidence.LandedObservedAtUtc is { } observed && observed <= now && now - observed <= TimeSpan.FromSeconds(3)
+        if (evidence.LandedObservedAtUtc is { } observed && observed <= now && now - observed <= TimeSpan.FromSeconds(10)
             && (state.LastTerminalObservationAt == null || observed > state.LastTerminalObservationAt))
         {
             state.LandedSamples = evidence.LandedState == 1 && evidence.Armed == false ? state.LandedSamples + 1 : 0;
