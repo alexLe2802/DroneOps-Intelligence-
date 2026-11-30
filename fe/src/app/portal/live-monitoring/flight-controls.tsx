@@ -50,7 +50,7 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
     }
     const visibility = () => { if (document.visibilityState !== "visible" || !navigator.onLine) leave(); else void poll(); };
     void poll();
-    const timer = window.setInterval(() => void poll(), 1000);
+    const timer = window.setInterval(() => void poll(), 2000);
     const clock = window.setInterval(() => setElapsed(performance.now() - received.current), 250);
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("offline", visibility); window.addEventListener("online", visibility);
@@ -92,7 +92,7 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to save FC settings."); }
     finally { acting.current = false; setBusy(false); }
   }
-  const fresh = elapsed < 3000;
+  const fresh = elapsed < 10000;
   const now = state ? Date.parse(state.serverNow) + elapsed : 0;
   const ended = state && now >= Date.parse(state.endsAt);
   const countdown = state?.stage === "Countdown" && state.launchAt && fresh && !ended;
