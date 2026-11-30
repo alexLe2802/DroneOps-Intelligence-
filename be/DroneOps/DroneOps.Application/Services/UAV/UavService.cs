@@ -56,9 +56,7 @@ public sealed class UavService : IUavService
         }
 
         ValidateSpecifications(
-            request.EmptyWeightKg,
-            request.MaxTakeoffWeightKg,
-            request.MaxPayloadKg,
+            request.WeightKg,
             request.BatteryCapacityMah,
             request.BatteryVoltage,
             request.BatteryMaxVoltage,
@@ -80,9 +78,7 @@ public sealed class UavService : IUavService
             Model = UavMapper.Normalize(request.Model),
             SerialNumber = UavMapper.Normalize(request.SerialNumber),
 
-            EmptyWeightKg = request.EmptyWeightKg,
-            MaxTakeoffWeightKg = request.MaxTakeoffWeightKg,
-            MaxPayloadKg = request.MaxPayloadKg,
+            WeightKg = request.WeightKg,
 
             BatteryType = UavMapper.Normalize(request.BatteryType),
             BatteryCapacityMah = request.BatteryCapacityMah,
@@ -189,9 +185,7 @@ public sealed class UavService : IUavService
         }
 
         ValidateSpecifications(
-            request.EmptyWeightKg,
-            request.MaxTakeoffWeightKg,
-            request.MaxPayloadKg,
+            request.WeightKg,
             request.BatteryCapacityMah,
             request.BatteryVoltage,
             request.BatteryMaxVoltage,
@@ -214,9 +208,7 @@ public sealed class UavService : IUavService
             !string.Equals(uav.Manufacturer, normalizedManufacturer, StringComparison.Ordinal) ||
             !string.Equals(uav.Model, normalizedModel, StringComparison.Ordinal) ||
             !string.Equals(uav.SerialNumber, normalizedSerialNumber, StringComparison.Ordinal) ||
-            uav.EmptyWeightKg != request.EmptyWeightKg ||
-            uav.MaxTakeoffWeightKg != request.MaxTakeoffWeightKg ||
-            uav.MaxPayloadKg != request.MaxPayloadKg ||
+            uav.WeightKg != request.WeightKg ||
             !string.Equals(uav.BatteryType, normalizedBatteryType, StringComparison.Ordinal) ||
             uav.BatteryCapacityMah != request.BatteryCapacityMah ||
             uav.BatteryVoltage != request.BatteryVoltage ||
@@ -452,9 +444,7 @@ public sealed class UavService : IUavService
     }
 
     private static void ValidateSpecifications(
-        decimal? emptyWeightKg,
-        decimal? maxTakeoffWeightKg,
-        decimal? maxPayloadKg,
+        decimal? weightKg,
         int? batteryCapacityMah,
         decimal? batteryVoltage,
         decimal? batteryMaxVoltage,
@@ -466,9 +456,7 @@ public sealed class UavService : IUavService
         decimal? maxOperatingAltitudeMeters)
     {
         UavSpecificationValidator.Validate(
-            emptyWeightKg,
-            maxTakeoffWeightKg,
-            maxPayloadKg,
+            weightKg,
             batteryCapacityMah,
             batteryVoltage,
             batteryCellCount,

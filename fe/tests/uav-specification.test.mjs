@@ -8,7 +8,7 @@ const specification = await import(compile(await readFile(new URL("../src/lib/ua
 
 const valid = {
   code: "UAV-01", name: "Survey", manufacturer: null, model: null, serialNumber: null,
-  emptyWeightKg: 6, maxTakeoffWeightKg: 9, maxPayloadKg: 3,
+  weightKg: 6,
   batteryType: null, batteryCapacityMah: 5000, batteryVoltage: 22.8, batteryCellCount: 6,
   maxFlightTimeMinutes: 40, maxRangeKm: 12, maxSpeedKmh: 70, maxWindSpeedMps: 10,
   maxOperatingAltitudeMeters: 5000, purchaseDate: null,
@@ -24,9 +24,10 @@ test("valid UAV specifications pass client validation", () => {
   assert.equal(specification.uavSpecificationError(valid), null);
 });
 
-test("weight relationships are rejected before submission", () => {
-  assert.match(specification.uavSpecificationError({ ...valid, maxTakeoffWeightKg: 5 }), /less than empty weight/i);
-  assert.match(specification.uavSpecificationError({ ...valid, maxPayloadKg: 4 }), /cannot exceed maximum takeoff weight/i);
+test("weight is required in kilograms with a minimum of one gram", () => {
+  for (const weightKg of [null, 0, -1, NaN, 0.0001])
+    assert.match(specification.uavSpecificationError({ ...valid, weightKg }), /weight/i);
+  assert.equal(specification.uavSpecificationError({ ...valid, weightKg: 0.001 }), null);
 });
 
 test("battery integer and cell limits match the backend contract", () => {

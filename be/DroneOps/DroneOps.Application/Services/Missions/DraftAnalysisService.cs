@@ -21,8 +21,8 @@ public sealed class DraftAnalysisService(AppDbContext db, IMissionWeatherQuerySe
             w.Altitude is null or <= 10 or > 100000 || (i == 0 ? w.ActionType != "TakeOff" :
             i == r.Waypoints.Count - 1 ? w.ActionType is not ("Land" or "Return") : w.ActionType is not ("FlyThrough" or "Hover"))).Any())
             throw new ArgumentException("Enter a valid ordered route with takeoff and a final Land or Return waypoint.");
-        if (r.PayloadKg < 0 || r.Cruise is < 0.1m or > 1000 || r.Ceiling is < 0.1m or > 1000)
-            throw new ArgumentException("Check payload and speed inputs.");
+        if (r.Cruise is < 0.1m or > 1000 || r.Ceiling is < 0.1m or > 1000)
+            throw new ArgumentException("Check speed inputs.");
 
         var uav = await db.UAVs.AsNoTracking().SingleOrDefaultAsync(u => u.Id == r.UavId &&
             u.Pilot.UserId == actor && u.Status == "Active", ct)
@@ -47,11 +47,7 @@ public sealed class DraftAnalysisService(AppDbContext db, IMissionWeatherQuerySe
         if (!ceiling.HasValue) findings.Add("Thiếu tốc độ tối đa trong hồ sơ UAV để đối chiếu giới hạn.");
         if (!cruise.HasValue) findings.Add("Nhập tốc độ hành trình để ước tính thời gian bay.");
         if (r.Automatic == null) findings.Add("Chọn chế độ bay để phân tích theo cấu hình phù hợp.");
-        if (r.PayloadKg == null) findings.Add("Chưa khai báo tải thực mang. Khả năng mang tải chưa được đánh giá.");
-        else if (uav.MaxPayloadKg == null || uav.EmptyWeightKg == null || uav.MaxTakeoffWeightKg == null)
-            findings.Add("Hồ sơ UAV thiếu thông số để kiểm tra đầy đủ tải và khối lượng cất cánh.");
-        if (r.PayloadKg > uav.MaxPayloadKg || uav.EmptyWeightKg + r.PayloadKg > uav.MaxTakeoffWeightKg)
-            findings.Add("Khuyến cáo hoãn chuyến: tải hoặc khối lượng tối thiểu khi cất cánh vượt giới hạn UAV.");
+        if (uav.WeightKg == null) findings.Add("Hồ sơ UAV chưa có cân nặng.");
 
         var plan = MissionPlans.Propose(new Mission { Id = Guid.Empty, CreatedBy = actor }, new CreateMissionRequest {
             Name = r.Name!, UavId = uav.Id, StartTime = r.StartTime.UtcDateTime, EndTime = (r.EndTime ?? r.StartTime).UtcDateTime,
@@ -100,7 +96,7 @@ public sealed class DraftAnalysisService(AppDbContext db, IMissionWeatherQuerySe
         var recommendedLimits = automatic ? RecommendLimits(limits!, uav, r, forecast.MaxWindMetersPerSecond, forecast.MaxGustMetersPerSecond) : null;
         var cruiseBasis = r.Cruise.HasValue ? "Pilot input, limited by the known ceiling" :
             cruise.HasValue ? "Automatic flight policy default, limited by the known ceiling" : null;
-        var evidence = new { r.Name, r.StartTime, r.EndTime, waypointCount = r.Waypoints.Count, cruiseBasis, uav.Model, uav.EmptyWeightKg, uav.MaxTakeoffWeightKg, uav.MaxPayloadKg, r.PayloadKg,
+        var evidence = new { r.Name, r.StartTime, r.EndTime, waypointCount = r.Waypoints.Count, cruiseBasis, uav.Model, uav.WeightKg,
             r.Automatic, cruise, ceiling, estimatedEnd, windLimit, gustLimit, recommendedLimits, forecast.Status, forecast.Provider,
             forecast.FetchedAt, forecast.MaxWindMetersPerSecond, forecast.MaxGustMetersPerSecond, windAlerts, findings };
         string? explanation;
@@ -126,12 +122,6 @@ public sealed class DraftAnalysisService(AppDbContext db, IMissionWeatherQuerySe
         var baseDescent = v2 ? 5.8m : 0.7m;
         var baseLanding = v2 ? 1m : 0.7m;
         var scale = 1m;
-        if (r.PayloadKg is > 0 && uav.MaxPayloadKg is > 0)
-        {
-            var ratio = Math.Min(1m, r.PayloadKg.Value / uav.MaxPayloadKg.Value);
-            if (ratio >= 0.75m) scale = Math.Min(scale, 0.75m);
-            else if (ratio >= 0.5m) scale = Math.Min(scale, 0.85m);
-        }
         if (forecastWind >= 2.5m || forecastGust >= 4m) scale = Math.Min(scale, 0.85m);
         static decimal Round(decimal value) => Math.Round(value, 1, MidpointRounding.AwayFromZero);
         var climb = Math.Clamp(Round(baseClimb * scale), 1m, climbCap);

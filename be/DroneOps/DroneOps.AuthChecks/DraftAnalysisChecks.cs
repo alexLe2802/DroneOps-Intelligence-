@@ -17,14 +17,14 @@ internal static class DraftAnalysisChecks
         var actor = Guid.NewGuid();
         var pilot = new Pilot { Id = Guid.NewGuid(), UserId = actor };
         var uav = new UAV { Id = Guid.NewGuid(), Pilot = pilot, Status = "Active", MaxSpeedKmh = 36,
-            MaxPayloadKg = 1, MaxWindSpeedMps = 3 };
+            WeightKg = 1, MaxWindSpeedMps = 3 };
         db.UAVs.Add(uav);
         await db.SaveChangesAsync();
         var providers = new Providers();
         var service = new DraftAnalysisService(db, providers, providers);
         var r = new DraftAnalysisRequest(uav.Id, "Survey", DateTimeOffset.UtcNow.AddDays(1), null,
             [new(1, 10, 106, 20, "TakeOff", null), new(2, 10.01m, 106, 20, "Land", null)],
-            false, null, 12, null, 2, "AGL");
+            false, null, 12, null, "AGL");
         try { await service.AnalyzeAsync(r with { Waypoints = [] }, actor, default); throw new Exception("Invalid route accepted"); }
         catch (ArgumentException) { }
         try { await service.AnalyzeAsync(r, Guid.NewGuid(), default); throw new Exception("Foreign aircraft accepted"); }
@@ -34,13 +34,12 @@ internal static class DraftAnalysisChecks
         if (result.GetProperty("cruise").GetDecimal() != 10 || result.GetProperty("ceiling").GetDecimal() != 10 ||
             result.GetProperty("estimatedEnd").GetDateTimeOffset() <= r.StartTime ||
             result.GetProperty("windAlerts").GetArrayLength() != 1 ||
-            !result.GetProperty("findings").EnumerateArray().Any(x => x.GetString()!.Contains("tải hoặc khối lượng")) ||
             providers.Calls != 2 || await db.Missions.AnyAsync()) throw new Exception("Draft analysis mismatch");
-        var missing = JsonSerializer.SerializeToElement(await service.AnalyzeAsync(r with { Cruise = null, PayloadKg = null }, actor, default));
+        var missing = JsonSerializer.SerializeToElement(await service.AnalyzeAsync(r with { Cruise = null }, actor, default));
         if (missing.GetProperty("estimatedEnd").ValueKind != JsonValueKind.Null ||
             missing.GetProperty("cruise").ValueKind != JsonValueKind.Null) throw new Exception("Invented missing estimate");
         if (result.GetProperty("recommendedLimits").ValueKind != JsonValueKind.Null) throw new Exception("Manual draft returned automatic limits");
-        var autoDraft = r with { Automatic = true, AltitudeReference = "Relative", Cruise = null, PayloadKg = 0.8m,
+        var autoDraft = r with { Automatic = true, AltitudeReference = "Relative", Cruise = null,
             Limits = AutomaticFlightPolicy.DefaultLimits() };
         var auto = JsonSerializer.SerializeToElement(await service.AnalyzeAsync(autoDraft, actor, default));
         var recommended = auto.GetProperty("recommendedLimits");
@@ -53,10 +52,10 @@ internal static class DraftAnalysisChecks
                 throw new Exception($"Recommended limit {name} missing");
         var autoPolicyErrors = AutomaticFlightPolicy.Errors(true, "Relative", 1m, 5m, recLimits,
             [(20m, "TakeOff"), (20m, "Land")]);
-        if (autoPolicyErrors.Count != 0 || recLimits.ClimbSpeedMetersPerSecond != 4.9m || recLimits.MaxWindMetersPerSecond != 3m ||
+        if (autoPolicyErrors.Count != 0 || recLimits.ClimbSpeedMetersPerSecond != 6.5m || recLimits.MaxWindMetersPerSecond != 3m ||
             recLimits.PolicyVersion != "multicopter-envelope-v2")
             throw new Exception("Recommended limits violate automatic policy: " + string.Join("; ", autoPolicyErrors));
-        Console.WriteLine("PASS: gated draft analysis, ownership, speed ceiling, route timing, payload, wind and missing inputs");
+        Console.WriteLine("PASS: gated draft analysis, ownership, speed ceiling, route timing, registry weight, wind and missing inputs");
     }
 
     private sealed class Providers : IMissionWeatherQueryService, IAIService
@@ -69,7 +68,12 @@ internal static class DraftAnalysisChecks
                 Waypoints = [new WaypointWeather { SequenceOrder = 2, WindSpeedMetersPerSecond = 5, Status = "Partial" }] });
         }
         public Task<string> ExplainDraftAsync(string evidence, CancellationToken ct)
-        { Calls++; return Task.FromResult("Kiểm tra tải trước khi bay."); }
+        {
+            Calls++;
+            using var context = JsonDocument.Parse(evidence);
+            if (context.RootElement.GetProperty("WeightKg").GetDecimal() != 1m) throw new Exception("Missing registry weight");
+            return Task.FromResult("Kiểm tra hồ sơ trước khi bay.");
+        }
         public Task<WeatherAdvisory> ReadAsync(Guid id, Guid actor, bool manager, bool refresh, CancellationToken ct, Guid? updateRequestId = null) =>
             throw new NotSupportedException();
         public Task<MissionSuggestionData> GenerateMissionSuggestionAsync(string prompt, CancellationToken ct = default) => throw new NotSupportedException();

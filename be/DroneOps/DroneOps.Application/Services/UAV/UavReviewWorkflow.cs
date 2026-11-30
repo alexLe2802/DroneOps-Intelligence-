@@ -2,6 +2,7 @@ using System.Data;
 using DroneOps.Application.Interfaces.Notifications;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DroneOps.Application.DTOs.Request.UAVs;
 using DroneOps.Domain.Entities;
 using DroneOps.Persistence.Data;
@@ -33,6 +34,16 @@ public sealed class UavReviewWorkflow(AppDbContext db, INotificationService? not
         foreach (var field in Fields) field.SetValue(snapshot, field.GetValue(value));
         return JsonSerializer.Serialize(snapshot, Json);
     }
+    private static JsonObject ReadSnapshot(string json)
+    {
+        var snapshot = JsonNode.Parse(json)!.AsObject();
+        if (!snapshot.ContainsKey("weightKg") && snapshot.TryGetPropertyValue("emptyWeightKg", out var weight))
+            snapshot["weightKg"] = weight?.DeepClone();
+        snapshot.Remove("emptyWeightKg");
+        snapshot.Remove("maxTakeoffWeightKg");
+        snapshot.Remove("maxPayloadKg");
+        return snapshot;
+    }
     public void RecordRegistration(UAV uav, Guid actor) => db.UavReviewRequests.Add(new UavReviewRequest
     {
         Id = Guid.NewGuid(), UavId = uav.Id, SubmittedBy = actor, SubmittedAt = DateTimeOffset.UtcNow,
@@ -48,8 +59,8 @@ public sealed class UavReviewWorkflow(AppDbContext db, INotificationService? not
             .OrderByDescending(x => x.SubmittedAt).ThenByDescending(x => x.Id).ToListAsync(ct);
         object View(UavReviewRequest row) => new { row.Id, row.Kind, row.Status, row.SubmittedBy, row.SubmittedAt,
             row.BaseVersion, row.ReviewedBy, row.ReviewedAt, row.Reason,
-            CurrentAtSubmission = JsonSerializer.Deserialize<JsonElement>(row.BaseInformationJson),
-            Proposed = JsonSerializer.Deserialize<JsonElement>(row.ProposedInformationJson) };
+            CurrentAtSubmission = ReadSnapshot(row.BaseInformationJson),
+            Proposed = ReadSnapshot(row.ProposedInformationJson) };
         return new { uav.RegistryVersion, uav.Status, HasApprovedInformation = IsApproved(uav),
             Current = Snapshot(uav), Pending = history.Where(x => x.Status == "Pending").Select(View).SingleOrDefault(),
             History = history.Select(View), LegacyHistoryUnavailable = history.Count == 0 };
@@ -115,7 +126,7 @@ public sealed class UavReviewWorkflow(AppDbContext db, INotificationService? not
                 if (action == "approve")
                 {
                     if (pending.SubmittedBy == actor) throw new InvalidOperationException("A Manager cannot approve their own UAV submission.");
-                    var value = JsonSerializer.Deserialize<UpdateUavRequest>(pending.ProposedInformationJson, Json)!;
+                    var value = ReadSnapshot(pending.ProposedInformationJson).Deserialize<UpdateUavRequest>(Json)!;
                     if (await db.UAVs.AnyAsync(x => x.Id != id && x.Code.ToLower() == value.Code.ToLower(), ct))
                         throw new InvalidOperationException("Proposed UAV code is already in use.");
                     foreach (var field in Fields) typeof(UAV).GetProperty(field.Name)!.SetValue(uav, field.GetValue(value));

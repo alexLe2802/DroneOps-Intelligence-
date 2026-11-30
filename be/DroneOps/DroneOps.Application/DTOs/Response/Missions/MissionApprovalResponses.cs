@@ -74,9 +74,7 @@ public class ApprovalUavSummary
     public string? Manufacturer { get; set; }
     public string? Model { get; set; }
     public string? SerialNumber { get; set; }
-    public decimal? EmptyWeightKg { get; set; }
-    public decimal? MaxTakeoffWeightKg { get; set; }
-    public decimal? MaxPayloadKg { get; set; }
+    public decimal? WeightKg { get; set; }
     public string? BatteryType { get; set; }
     public int? BatteryCapacityMah { get; set; }
     public decimal? BatteryVoltage { get; set; }

@@ -56,9 +56,7 @@ export default function ApprovalContextPanel({ selected }: { selected: PendingMi
             manufacturer: record.manufacturer,
             model: record.model,
             serialNumber: record.serialNumber,
-            emptyWeightKg: record.emptyWeightKg,
-            maxTakeoffWeightKg: record.maxTakeoffWeightKg,
-            maxPayloadKg: record.maxPayloadKg,
+            weightKg: record.weightKg,
             batteryType: record.batteryType,
             batteryCapacityMah: record.batteryCapacityMah,
             batteryVoltage: record.batteryVoltage,
@@ -106,15 +104,7 @@ export default function ApprovalContextPanel({ selected }: { selected: PendingMi
         .filter(Boolean)
         .join(" · ") || "Not recorded";
 
-  const weightSummary = !uav
-    ? "Not recorded"
-    : [
-        uav.emptyWeightKg != null ? `Empty ${uav.emptyWeightKg} kg` : null,
-        uav.maxTakeoffWeightKg != null ? `MTOW ${uav.maxTakeoffWeightKg} kg` : null,
-        uav.maxPayloadKg != null ? `Payload ${uav.maxPayloadKg} kg` : null,
-      ]
-        .filter(Boolean)
-        .join(" · ") || "Not recorded";
+  const weightSummary = uav?.weightKg != null ? `${uav.weightKg} kg` : "Not recorded";
 
   return (
     <section className={styles.grid} aria-label="Manager review context">
@@ -281,7 +271,7 @@ export default function ApprovalContextPanel({ selected }: { selected: PendingMi
                 </dd>
               </div>
               <div>
-                <dt>Weight &amp; Payload</dt>
+                <dt>Weight</dt>
                 <dd>{weightSummary}</dd>
               </div>
               <div>

@@ -278,9 +278,7 @@ function normalizeUav(record: UavApiRecord): AssignedUav {
     serialNumber: record.serialNumber ?? null,
     pilotId: record.pilotId ?? "",
     pilotName: record.pilotName ?? "",
-    emptyWeightKg: numberOrNull(record.emptyWeightKg),
-    maxTakeoffWeightKg: numberOrNull(record.maxTakeoffWeightKg),
-    maxPayloadKg: numberOrNull(record.maxPayloadKg),
+    weightKg: numberOrNull(record.weightKg),
     batteryType: record.batteryType ?? null,
     batteryCapacityMah: numberOrNull(record.batteryCapacityMah),
     batteryVoltage: numberOrNull(record.batteryVoltage),
@@ -459,8 +457,8 @@ export function analyzeMissionDraft(draft: DraftAnalysisRequest) {
   return api<DraftAnalysis>("/mission-suggestions/analyze", { method: "POST", body: JSON.stringify(draft) });
 }
 
-export function generateMissionSuggestion(prompt: string): Promise<MissionSuggestion> {
-  return api<MissionSuggestion>("/mission-suggestions", { method: "POST", body: JSON.stringify({ prompt: prompt.trim() }) });
+export function generateMissionSuggestion(prompt: string, uavId?: string): Promise<MissionSuggestion> {
+  return api<MissionSuggestion>("/mission-suggestions", { method: "POST", body: JSON.stringify({ prompt: prompt.trim(), uavId: uavId || undefined }) });
 }
 
 export function getMyMissionSuggestions(): Promise<MissionSuggestion[]> {

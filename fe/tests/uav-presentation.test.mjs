@@ -13,7 +13,7 @@ test("pilot and manager UAV views expose images and the shared complete specific
   assert.match(detail, /<UavInformation aircraft=\{aircraft\}/);
   assert.match(manager, /selected\.imageUrl/);
   assert.match(manager, /<UavInformation aircraft=\{selected\}/);
-  for (const field of ["manufacturer", "serialNumber", "emptyWeightKg", "maxTakeoffWeightKg", "maxPayloadKg", "batteryType", "batteryCapacityMah", "batteryVoltage", "batteryCellCount", "maxFlightTimeMinutes", "maxRangeKm", "maxSpeedKmh", "maxWindSpeedMps", "maxOperatingAltitudeMeters", "purchaseDate", "lastMaintenanceAt", "nextMaintenanceAt", "totalFlightHours", "totalFlights"]) {
+  for (const field of ["manufacturer", "serialNumber", "weightKg", "batteryType", "batteryCapacityMah", "batteryVoltage", "batteryCellCount", "maxFlightTimeMinutes", "maxRangeKm", "maxSpeedKmh", "maxWindSpeedMps", "maxOperatingAltitudeMeters", "purchaseDate", "lastMaintenanceAt", "nextMaintenanceAt", "totalFlightHours", "totalFlights"]) {
     assert.match(information, new RegExp(`aircraft\\.${field}`), field);
   }
 });

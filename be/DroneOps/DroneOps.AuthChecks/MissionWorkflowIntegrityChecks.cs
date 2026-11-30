@@ -71,7 +71,7 @@ internal static class MissionWorkflowIntegrityChecks
             new User { Id = otherManager, RoleId = managerRole, FullName = "Other Manager", Email = "other@mf1.test" });
         db.Users.Add(new User { Id = owner, RoleId = operatorRole, FullName = "Workflow pilot", Email = "mf1@example.test", IsActive = true });
         db.Pilots.Add(new Pilot { Id = pilot, UserId = owner, PilotLicenseNo = "MF1", LicenseIssuedDate = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(-1)), LicenseExpiredDate = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(1)) });
-        db.UAVs.Add(new UAV { Id = uav, PilotId = pilot, Name = "Fixture UAV", MaxTakeoffWeightKg = 0.249m, Code = "MF1", Status = "Active", MaxFlightTimeMinutes = 60 });
+        db.UAVs.Add(new UAV { Id = uav, PilotId = pilot, Name = "Fixture UAV", WeightKg = 0.249m, Code = "MF1", Status = "Active", MaxFlightTimeMinutes = 60 });
         db.Geofences.Add(new Geofence { Id = Guid.NewGuid(), Name = "Distant prohibited area", VerticalRule = "AllAltitudes", Revision = 1,
             Coordinates = "[{\"latitude\":20,\"longitude\":110},{\"latitude\":21,\"longitude\":110},{\"latitude\":21,\"longitude\":111},{\"latitude\":20,\"longitude\":111}]" });
         await db.SaveChangesAsync();
@@ -106,8 +106,8 @@ internal static class MissionWorkflowIntegrityChecks
         Check(await db.MissionUpdateRequests.CountAsync() == 1, "submission retry creates one review request");
         var initial = await Pending(draft.Id);
         var reviewItem = (await approval.GetPendingApprovalsAsync(new(), manager)).Items.Single();
-        Check(reviewItem.ProposedPlan?.FlightPurpose == "Recreational" && reviewItem.AssignedUav?.MaxTakeoffWeightKg == 0.249m,
-            "manager receives submitted purpose and the assigned UAV maximum takeoff weight");
+        Check(reviewItem.ProposedPlan?.FlightPurpose == "Recreational" && reviewItem.AssignedUav?.WeightKg == 0.249m,
+            "manager receives submitted purpose and the assigned UAV registered weight");
         var purposeEdit = MissionPlans.Dto(draft);
         purposeEdit.FlightPurpose = null;
         Check(MissionPlans.Propose(draft, purposeEdit).FlightPurpose == "Recreational", "older edit clients preserve the mission purpose");
@@ -121,7 +121,7 @@ internal static class MissionWorkflowIntegrityChecks
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["Ai:ApiKey"] = "fixture", ["Ai:Model"] = "fixture" }).Build();
         var ai = new DroneOps.Application.Services.AIMissionReviewService(new GenericRepository<Mission>(db),
-            new GenericRepository<MissionUpdateRequest>(db), validator, http, config, cache);
+            new GenericRepository<UAV>(db), new GenericRepository<MissionUpdateRequest>(db), validator, http, config, cache);
         await ai.ReviewMissionAsync(draft.Id, manager);
         var repeatedReview = await ai.ReviewMissionAsync(draft.Id, manager);
         Check(repeatedReview.MissionId == draft.Id && provider.Calls == 1, "reopening unchanged evidence reuses the AI review");

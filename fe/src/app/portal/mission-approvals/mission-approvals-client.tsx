@@ -107,10 +107,10 @@ export default function MissionApprovalsClient({ account }: { account: Account }
   }, [items, query]);
 
   const selected = filtered.find(item => item.missionId === selectedId) ?? filtered[0] ?? null;
-  const reviewIdentity = JSON.stringify([selected?.missionId, selected?.updateRequestId, selected?.validation?.id, selected?.permitDocumentId]);
-  const aiReviewCacheKey = JSON.stringify([selected?.missionId, selected?.updateRequestId, selected?.validation?.id, selected?.validation?.weather?.fetchedAt, selected?.validation?.weather?.expiresAt]);
+  const reviewIdentity = JSON.stringify([selected?.missionId, selected?.updateRequestId, selected?.assignedUav?.weightKg, selected?.validation?.id, selected?.permitDocumentId]);
+  const aiReviewCacheKey = JSON.stringify([selected?.missionId, selected?.updateRequestId, selected?.assignedUav?.weightKg, selected?.validation?.id, selected?.validation?.weather?.fetchedAt, selected?.validation?.weather?.expiresAt]);
   const permit = permitChoice.review === reviewIdentity ? permitChoice.value : "";
-  const permitContext = recreationalPermitContext(selected?.proposedPlan?.flightPurpose, selected?.assignedUav?.maxTakeoffWeightKg);
+  const permitContext = recreationalPermitContext(selected?.proposedPlan?.flightPurpose, selected?.assignedUav?.weightKg);
   const permitReady = !!permit && (permit === "Valid" ? !!selected?.permitDocumentId : !!comment.trim());
   const confirmed = confirmedFor === reviewIdentity;
   const groupedWarnings = Array.from((selected?.validation?.warnings ?? []).reduce((groups, warning) => {
@@ -248,7 +248,7 @@ export default function MissionApprovalsClient({ account }: { account: Account }
                 <option value="">Select an outcome</option><option value="Valid" disabled={!selected.permitDocumentId}>Permit checked and valid</option>
                 <option value="Supplement">Request a missing or corrected permit</option><option value="Exempt">Exempt — record basis below</option>
               </select></label>
-              <p>Maximum takeoff weight: <strong>{permitContext.weight}</strong></p>
+              <p>Registered weight: <strong>{permitContext.weight}</strong></p>
               <p>Flight purpose: <strong>{permitContext.purpose}</strong></p>
               <p>{permitContext.hint}</p>
             </fieldset>
