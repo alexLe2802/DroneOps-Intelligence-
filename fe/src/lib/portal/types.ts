@@ -169,6 +169,7 @@ export type MissionTelemetry = {
   batteryConsumedMah?: number | null;
   batteryCellVoltagesVolts?: number[] | null;
   missionId: string;
+  missionStatus?: string | null;
   uavId: string | null;
   uavCode: string | null;
   uavName: string | null;

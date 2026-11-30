@@ -9,6 +9,7 @@ namespace DroneOps.Application.DTOs.Response.Telemetry;
 public class MissionLatestTelemetryResponse
 {
     public Guid MissionId { get; set; }
+    public string? MissionStatus { get; set; }
     public int StaleAfterSeconds { get; set; } = 10;
     public int OfflineAfterSeconds { get; set; } = 30;
     public Guid? UavId { get; set; }

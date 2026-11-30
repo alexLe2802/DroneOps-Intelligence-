@@ -76,6 +76,7 @@ public class LiveStreamController : ControllerBase
         long eventSequence = 1;
         DateTimeOffset? lastSentTelemetryTime = null;
         string? lastSentSnapshotKind = null;
+        string? lastSentMissionStatus = null;
         var knownIncidents = new Dictionary<Guid, string>();
         using var subscription = _snapshots.Subscribe(missionId);
 
@@ -88,6 +89,7 @@ public class LiveStreamController : ControllerBase
                 await WriteSseEventAsync("telemetryUpdated", eventSequence++, initialSnapshot, cancellationToken);
                 lastSentTelemetryTime = initialSnapshot.SourceTimestamp;
                 lastSentSnapshotKind = initialSnapshot.SnapshotKind;
+                lastSentMissionStatus = initialSnapshot.MissionStatus;
             }
             foreach (var incident in initial.Incidents)
             {
@@ -108,11 +110,13 @@ public class LiveStreamController : ControllerBase
                 // transition so an idle stream never leaves the browser showing cached data as fresh.
                 if (currentTelemetry != null &&
                     (currentTelemetry.SourceTimestamp != lastSentTelemetryTime ||
-                     currentTelemetry.SnapshotKind != lastSentSnapshotKind))
+                     currentTelemetry.SnapshotKind != lastSentSnapshotKind ||
+                     currentTelemetry.MissionStatus != lastSentMissionStatus))
                 {
                     await WriteSseEventAsync("telemetryUpdated", eventSequence++, currentTelemetry, cancellationToken);
                     lastSentTelemetryTime = currentTelemetry.SourceTimestamp;
                     lastSentSnapshotKind = currentTelemetry.SnapshotKind;
+                    lastSentMissionStatus = currentTelemetry.MissionStatus;
                 }
                 else
                 {

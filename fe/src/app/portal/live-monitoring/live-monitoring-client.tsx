@@ -23,7 +23,7 @@ const statusKey = (value: string | null | undefined) => (value || "offline").toL
 
 function telemetryFromMission(mission: LiveMission): MissionTelemetry {
   return {
-    missionId: mission.missionId, uavId: mission.uavId, uavCode: mission.uavCode, uavName: mission.uavName, sourceId: null,
+    missionId: mission.missionId, missionStatus: mission.missionStatus, uavId: mission.uavId, uavCode: mission.uavCode, uavName: mission.uavName, sourceId: null,
     latitude: mission.latitude, longitude: mission.longitude, altitudeMeters: mission.altitudeMeters, altitudeReference: "Relative",
     groundSpeedMetersPerSecond: mission.groundSpeedMetersPerSecond, batteryPercent: mission.batteryPercent, flightMode: mission.flightMode,
     armed: mission.armed, missionSequence: mission.missionSequence, sourceTimestamp: mission.lastSeen, receivedAt: mission.lastSeen,
@@ -149,6 +149,13 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
         if (!active || next.missionId !== selectedId) return;
         if (next.sourceTimestamp) browserReceiptTimes.current.set(next.sourceTimestamp, new Date().toISOString());
         setTelemetry(next); setStreamState("live");
+        if (next.missionStatus) {
+          const liveStatus = next.missionStatus;
+          setMission(current => current && current.id === next.missionId && current.status !== liveStatus ? { ...current, status: liveStatus } : current);
+          setMissions(current => current?.some(item => item.missionId === next.missionId && item.missionStatus !== liveStatus)
+            ? current.map(item => item.missionId === next.missionId ? { ...item, missionStatus: liveStatus } : item)
+            : current);
+        }
       }
       catch { setError("A telemetry packet could not be decoded."); }
     };
@@ -277,7 +284,7 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
             <header><span>FLIGHT CORRIDOR PROGRESSION</span><b>COMMAND {sequence ?? "Unavailable"} / {waypointTotal} PLANNED WAYPOINTS</b></header>
             <div className={styles.progressValue}><strong>{progressLabel}</strong><span>Overall completion</span></div>
             <div className={styles.progressTrack}><i style={{ width: `${progress ?? 0}%` }} /></div>
-            <div className={styles.progressMeta}><span>NEXT WAYPOINT<b>{progress == null || sequence == null ? "Unavailable" : Math.min(sequence + 1, waypointTotal)}</b></span><span>MISSION STATUS<b>{selected?.missionStatus ?? "Unavailable"}</b></span></div>
+            <div className={styles.progressMeta}><span>NEXT WAYPOINT<b>{progress == null || sequence == null ? "Unavailable" : Math.min(sequence + 1, waypointTotal)}</b></span><span>MISSION STATUS<b>{telemetry?.missionStatus ?? mission?.status ?? selected?.missionStatus ?? "Unavailable"}</b></span></div>
           </section>
 
           <section className={styles.incidentPanel}>

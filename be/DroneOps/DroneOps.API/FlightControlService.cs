@@ -110,6 +110,14 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             if (mission.UAVId != connection.UavId || connection.RevokedAt != null || connection.ExpiresAt <= now)
                 throw new InvalidOperationException("Connection is no longer eligible for flight control.");
             if (evidence.GatewayInstance == Guid.Empty) throw new InvalidOperationException("Gateway instance is required.");
+            if (!mission.AutomaticFlightRequested)
+            {
+                state.ConnectionId = connectionId; state.GatewayInstance = evidence.GatewayInstance;
+                state.Evidence = evidence; state.EvidenceAt = now;
+                await ReconcileObservedAsync(mission, connection, state, evidence, now, ct);
+                return new { enabled = false, serverNow = now, missionId = mission.Id, connectionId,
+                    stage = state.Stage, leaseSeconds = 0 };
+            }
             if (mission.Status is not ("Completed" or "Aborted") && (state.ConnectionId != connectionId || state.GatewayInstance != evidence.GatewayInstance || state.PlanHash != MissionValidationService.Hash(mission)))
             {
                 state.Cancel("Gateway, connection or mission changed. Confirm again after verification.");
@@ -182,7 +190,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                 plannedHome = compiled?.PlannedHome,
                 requiredEnvelopeHash = state.CompiledHash,
                 mission = outgoing?.Action == "Upload" ? compiled : null };
-        }, ct);
+        }, ct, allowObservedOnly: true);
     }
 
     public async Task DispatchDueAsync(CancellationToken ct)
@@ -214,10 +222,20 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         FlightControllerEvidence evidence, DateTimeOffset now, CancellationToken ct)
     {
         var execution = await db.MissionFlightExecutions.SingleOrDefaultAsync(e => e.MissionId == mission.Id, ct);
+        if (execution != null && execution.CompletedAt == null && string.IsNullOrEmpty(execution.CompiledHash))
+        {
+            await ReconcileObservedAsync(mission, connection, state, evidence, now, ct);
+            return;
+        }
         var started = state.Commands.Any(c => c.Action == "Start" && c.DeliveredAt != null);
+        if (execution == null && !started && evidence.Armed == true && (evidence.LandedState is 2 or 3 or null or 0))
+        {
+            await ReconcileObservedAsync(mission, connection, state, evidence, now, ct);
+            return;
+        }
         var bound = state.ConnectionId == connection.Id && state.CompiledHash != null && evidence.UploadedHash == state.CompiledHash;
         if (!bound) return; // Unknown outcome never authorizes another start.
-        if (execution == null && started && evidence.Armed == true && evidence.LandedState == 2 && evidence.MissionMode
+        if (execution == null && started && evidence.Armed == true && evidence.LandedState is 2 or 3 && evidence.MissionMode
             && state.ApprovedPlanJson != null && state.WaypointCommands.Count > 0)
         {
             if (await db.MissionFlightExecutions.AnyAsync(e => e.UavId == connection.UavId && e.CompletedAt == null, ct))
@@ -231,7 +249,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             state.Stage = "Running"; state.Message = "Trusted FC evidence confirms in-air mission execution.";
         }
         if (execution == null || execution.CompletedAt != null) return;
-        if (evidence.Armed == true && evidence.LandedState == 2) state.Stage = "Running";
+        if (evidence.Armed == true && evidence.LandedState is 2 or 3) state.Stage = "Running";
         var planned = JsonSerializer.Deserialize<int[]>(execution.WaypointCommandsJson)!;
         var reached = (JsonSerializer.Deserialize<int[]>(execution.ReachedCommandsJson) ?? []).ToHashSet();
         var approved = JsonSerializer.Deserialize<DroneOps.Application.DTOs.Request.Missions.CreateMissionRequest>(execution.ApprovedPlanJson, Json);
@@ -281,6 +299,100 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         execution.ReachedCommandsJson = JsonSerializer.Serialize(reached.Order().ToArray());
     }
 
+    private async Task ReconcileObservedAsync(Mission mission, DroneConnection connection, FlightControlState state,
+        FlightControllerEvidence evidence, DateTimeOffset now, CancellationToken ct)
+    {
+        var execution = await db.MissionFlightExecutions.SingleOrDefaultAsync(e => e.MissionId == mission.Id, ct);
+        TelemetryRecord? freshSample = null;
+        if (evidence.LandedState is null or 0)
+        {
+            freshSample = await db.TelemetryRecords.AsNoTracking()
+                .Where(t => t.MissionId == mission.Id && t.UAVId == connection.UavId && t.IsValid
+                    && t.SourceTimestamp >= now.AddSeconds(-5) && t.SourceTimestamp <= now
+                    && t.ReceivedAt >= now.AddSeconds(-5) && t.ReceivedAt <= now)
+                .OrderByDescending(t => t.SourceTimestamp)
+                .FirstOrDefaultAsync(ct);
+        }
+        var airborne = evidence.Armed == true && (evidence.LandedState is 2 or 3
+            || (evidence.LandedState is null or 0 && freshSample?.Armed == true && freshSample.Altitude is >= 1.5m));
+        if (execution == null && mission.Status == "Approved"
+            && (mission.EndTime is null || now.UtcDateTime < mission.EndTime.Value)
+            && airborne)
+        {
+            if (await db.MissionFlightExecutions.AnyAsync(e => e.UavId == connection.UavId && e.CompletedAt == null, ct))
+                throw new InvalidOperationException("Aircraft already has an active execution.");
+            execution = new MissionFlightExecution
+            {
+                MissionId = mission.Id,
+                UavId = connection.UavId,
+                ConnectionId = connection.Id,
+                PlanHash = MissionValidationService.Hash(mission),
+                CompiledHash = "",
+                ApprovedPlanJson = JsonSerializer.Serialize(MissionPlans.Dto(mission), Json),
+                WaypointCommandsJson = "[]",
+                ReachedCommandsJson = "[]",
+                StartedAt = now
+            };
+            db.MissionFlightExecutions.Add(execution);
+            mission.Status = "InProgress";
+            state.FlightObservedAt = now;
+            state.LandedSamples = 0;
+            state.Stage = "Running";
+            state.Message = "Trusted FC evidence confirms in-air flight execution.";
+        }
+        if (execution == null || execution.CompletedAt != null || !string.IsNullOrEmpty(execution.CompiledHash)) return;
+        if (airborne) state.Stage = "Running";
+        if (evidence.LandedObservedAtUtc is { } observed && observed <= now && now - observed <= TimeSpan.FromSeconds(3)
+            && (state.LastTerminalObservationAt == null || observed > state.LastTerminalObservationAt))
+        {
+            state.LandedSamples = evidence.LandedState == 1 && evidence.Armed == false ? state.LandedSamples + 1 : 0;
+            state.LastTerminalObservationAt = observed;
+        }
+        else if (evidence.LandedState is null or 0
+            && (state.LastTerminalObservationAt == null || now - state.LastTerminalObservationAt >= TimeSpan.FromSeconds(1)))
+        {
+            var disarmedOnGround = evidence.Armed == false && freshSample?.Armed == false && (freshSample.Altitude == null || freshSample.Altitude <= 1.0m);
+            state.LandedSamples = disarmedOnGround ? state.LandedSamples + 1 : 0;
+            state.LastTerminalObservationAt = now;
+        }
+        if (state.LandedSamples >= 2)
+        {
+            execution.CompletedAt = now;
+            execution.Outcome = "Completed";
+            mission.Status = "Completed";
+            mission.EndTime = now.UtcDateTime;
+            state.Stage = "Completed";
+            state.Message = "Bound FC confirmed landing and disarm.";
+            if (!await db.FlightCompletionEvents.AnyAsync(e => e.MissionId == mission.Id && e.IsTrusted, ct))
+            {
+                db.FlightCompletionEvents.Add(new FlightCompletionEvent
+                {
+                    Id = Guid.NewGuid(),
+                    MissionId = mission.Id,
+                    UAVId = connection.UavId,
+                    SourceId = $"gateway-{connection.Id:N}",
+                    IdempotencyKey = $"execution-terminal:{mission.Id:N}",
+                    EventType = "MISSION_COMPLETED",
+                    CompletedAt = now,
+                    ReceivedAt = now,
+                    IsTrusted = true,
+                    Evidence = JsonSerializer.Serialize(new { observedExecution = true, landedState = evidence.LandedState, evidence.Armed, evidence.MissionCurrent }, Json)
+                });
+                db.PostFlightReports.Add(new PostFlightReport
+                {
+                    Id = Guid.NewGuid(),
+                    MissionId = mission.Id,
+                    Status = "Completed",
+                    GenerationStatus = "Queued",
+                    CoveredTelemetryFrom = execution.StartedAt,
+                    CoveredTelemetryThrough = now,
+                    CreatedAt = now,
+                    GenerationReason = "Trusted FC terminal observation"
+                });
+            }
+        }
+    }
+
     private bool CanUpload(Mission mission, FlightControlState state, FlightPreparation ready, DateTimeOffset now) => Enabled
         && mission.Status == "Approved" && now < ready.EndsAt
         && state.Fresh(now) && state.OnGround(now) && state.Evidence?.Armed == false
@@ -325,7 +437,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         reason = Enabled ? null : "Aircraft commands are disabled. Enable FlightExecution:Enabled on the backend and --enable-flight-control on the gateway."
     };
 
-    private async Task<object> Locked(Guid id, Guid actor, Func<Mission, MissionAutomationState, FlightControlState, Task<object>> action, CancellationToken ct)
+    private async Task<object> Locked(Guid id, Guid actor, Func<Mission, MissionAutomationState, FlightControlState, Task<object>> action, CancellationToken ct, bool allowObservedOnly = false)
     {
         object? response = null;
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -337,7 +449,12 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM public.\"Mission\" WHERE \"Id\" = {id} FOR UPDATE", ct);
             var mission = await db.Missions.Include(m => m.Waypoints).SingleOrDefaultAsync(m => m.Id == id && m.CreatedBy == actor, ct)
                 ?? throw new KeyNotFoundException("Mission not found.");
-            if (!mission.AutomaticFlightRequested || mission.Status is not ("Approved" or "InProgress" or "Completed" or "Aborted") || mission.StartTime == null)
+            if (allowObservedOnly)
+            {
+                if (mission.Status is not ("Approved" or "InProgress" or "Completed" or "Aborted"))
+                    throw new InvalidOperationException("Flight observation requires an approved or active mission.");
+            }
+            else if (!mission.AutomaticFlightRequested || mission.Status is not ("Approved" or "InProgress" or "Completed" or "Aborted") || mission.StartTime == null)
                 throw new InvalidOperationException("Flight control requires an approved automatic mission.");
             await FlightEligibility.LockAircraftAsync(db, mission.UAVId, ct);
             var row = await db.MissionAutomationStates.SingleOrDefaultAsync(s => s.MissionId == id && s.OwnerId == actor, ct);

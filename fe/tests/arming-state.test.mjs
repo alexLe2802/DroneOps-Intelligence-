@@ -40,3 +40,9 @@ test('live monitoring flight controls expose gated Upload, Arm & Start, and Disa
   assert.match(controlsSource, /disabled=\{busy \|\| !fresh \|\| !state\.enabled \|\| !state\.canUpload \|\| !state\.compiledHash\}/);
   assert.match(controlsSource, /disabled=\{busy \|\| !fresh \|\| !state\.enabled \|\| !state\.canArm \|\| !state\.compiledHash\}/);
 });
+
+test('live monitoring syncs missionStatus from SSE telemetry snapshots without requiring manual refresh', async () => {
+  const monitorSource = await readFile(new URL('../src/app/portal/live-monitoring/live-monitoring-client.tsx', import.meta.url), 'utf8');
+  assert.match(monitorSource, /if \(next\.missionStatus\)/);
+  assert.match(monitorSource, /telemetry\?\.missionStatus \?\? mission\?\.status \?\? selected\?\.missionStatus/);
+});

@@ -263,6 +263,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             .Select(m => new
             {
                 m.Id,
+                m.Status,
                 m.UAVId,
                 m.CreatedBy,
                 UavCode = m.UAV != null ? m.UAV.Code : null,
@@ -291,7 +292,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         await LoadRuleSettingsAsync(cancellationToken);
         var response = new MissionLatestTelemetryResponse
         {
-            MissionId = mission.Id, StaleAfterSeconds = StaleAfterSeconds, OfflineAfterSeconds = OfflineAfterSeconds,
+            MissionId = mission.Id, MissionStatus = mission.Status, StaleAfterSeconds = StaleAfterSeconds, OfflineAfterSeconds = OfflineAfterSeconds,
             UavId = mission.UAVId,
             UavCode = mission.UavCode,
             UavName = mission.UavName,
@@ -331,7 +332,11 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         response.IsValid = latestRecord.IsValid;
         var execution = await _context.MissionFlightExecutions.AsNoTracking().SingleOrDefaultAsync(e => e.MissionId == missionId, cancellationToken);
         response.ProgressPercent = ExecutionProgress(execution);
-        if (execution != null) response.WaypointTotal = JsonSerializer.Deserialize<int[]>(execution.WaypointCommandsJson)!.Length;
+        if (execution != null)
+        {
+            var plannedCount = JsonSerializer.Deserialize<int[]>(execution.WaypointCommandsJson)?.Length ?? 0;
+            if (plannedCount > 0) response.WaypointTotal = plannedCount;
+        }
         var aircraft = await _context.UAVs.AsNoTracking().SingleOrDefaultAsync(u => u.Id == latestRecord.UAVId, cancellationToken);
         if (!AltitudeRuleAvailable() || MslAltitude(latestRecord) == null)
             response.DetectionDiagnostics.Add("Altitude detection unavailable: requires MSL telemetry and configured minimum/maximum MSL limits.");
@@ -442,7 +447,11 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 item.MissionSequence = latest.MissionSequence;
                 var execution = await _context.MissionFlightExecutions.AsNoTracking().SingleOrDefaultAsync(e => e.MissionId == mission.Id, cancellationToken);
                 item.ProgressPercent = ExecutionProgress(execution);
-                if (execution != null) item.WaypointTotal = JsonSerializer.Deserialize<int[]>(execution.WaypointCommandsJson)!.Length;
+                if (execution != null)
+                {
+                    var plannedCount = JsonSerializer.Deserialize<int[]>(execution.WaypointCommandsJson)?.Length ?? 0;
+                    if (plannedCount > 0) item.WaypointTotal = plannedCount;
+                }
             }
 
             result.Add(item);
