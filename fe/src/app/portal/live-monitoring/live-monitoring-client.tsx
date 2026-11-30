@@ -175,6 +175,7 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
   const staleAfter = telemetry?.staleAfterSeconds ?? 10;
   const offlineAfter = telemetry?.offlineAfterSeconds ?? 30;
   const connection = packetAge == null ? "offline" : packetAge > offlineAfter ? "offline" : packetAge > staleAfter ? "stale" : streamState === "live" ? "online" : "unknown";
+  const assignedUavOnline = connection === "online" && telemetry?.missionId === selectedId && telemetry.uavId === mission?.uavId;
   const batteryTelemetry = telemetry?.missionId === selectedId ? telemetry : null;
   const packCapacityMah = aircraft?.id === selected?.uavId ? aircraft?.batteryCapacityMah : null;
   const consumedMah = batteryTelemetry?.uavId === selected?.uavId ? batteryTelemetry?.batteryConsumedMah : null;
@@ -214,7 +215,7 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
   if (missions === null) return <section className={styles.state}><div className={styles.spinner} /><p>ESTABLISHING LIVE OPERATIONS LINK</p></section>;
 
   return <div className={styles.monitor}>
-    {canPrepare && mission?.id === selectedId && mission.uavId && !missionEnded
+    {canPrepare && mission?.id === selectedId && mission.uavId && !missionEnded && !assignedUavOnline
       && ["approved", "inprogress"].includes(statusKey(mission.status))
       && !(mission.automaticFlightRequested && mission.status === "Approved") &&
       <section><button type="button" className="module-secondary" aria-expanded={connectionMission === selectedId} onClick={() => setConnectionMission(connectionMission === selectedId ? "" : selectedId)}>Connect UAV to this mission</button>
