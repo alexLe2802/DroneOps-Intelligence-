@@ -18,9 +18,9 @@ public sealed class CreateMissionRequest
     public string? FlightPurpose { get; set; }
 
     public string? Description { get; set; }
-    public decimal AverageSpeedMetersPerSecond { get; set; } = 11.2m;
+    public decimal AverageSpeedMetersPerSecond { get; set; } = 5m;
 
-    public decimal MaxSpeedMetersPerSecond { get; set; } = 15m;
+    public decimal MaxSpeedMetersPerSecond { get; set; } = 8m;
     public DateTime StartTime { get; set; }
 
     public DateTime EndTime { get; set; }

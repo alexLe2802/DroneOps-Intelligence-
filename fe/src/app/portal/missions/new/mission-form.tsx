@@ -19,6 +19,7 @@ import { useUnsavedChanges } from "@/lib/maps/use-unsaved-changes";
 import WaypointNavigationFields, { FirmwareDefaultsNotice } from "../waypoint-navigation-fields";
 import AutomaticFlightFields, { defaultAutomaticLimits } from "../automatic-flight-fields";
 import FlightModeFields, { type FlightMode } from "../flight-mode-fields";
+import VietnamDateTimeInput from "../vietnam-datetime-input";
 import { automaticFlightError } from "@/lib/portal/automatic-flight-limits";
 import MissionFenceFields, { useFenceDrawing } from "../mission-fence-fields";
 import { missionFencesError, withMissionFences } from "@/lib/maps/mission-fences";
@@ -32,11 +33,6 @@ function localDateTimeMinimum() {
   const interval = 60_000;
   const now = new Date(Math.ceil(Date.now() / interval) * interval);
   return toVietnamDateTimeInput(now);
-}
-
-function openDateTimePicker(input: HTMLInputElement) {
-  try { input.showPicker(); }
-  catch { input.focus(); }
 }
 
 export function describeInvalidMissionField(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): string {
@@ -212,7 +208,7 @@ export default function MissionForm() {
     const start = new Date(`${startTime}+07:00`), end = new Date(`${endTime}+07:00`);
     if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) { setError("Enter a valid schedule with the end time later than the start time."); return; }
     if (start.getTime() <= Date.now()) { setError("Flight start time must be in the future. Update the start date and time."); return; }
-    const averageSpeedMetersPerSecond = Number(automaticFlightRequested && !averageSpeed.trim() ? "11.2" : averageSpeed);
+    const averageSpeedMetersPerSecond = Number(automaticFlightRequested && !averageSpeed.trim() ? "5" : averageSpeed);
     const maxSpeedMetersPerSecond = Number(automaticFlightRequested && !maxSpeed.trim() ? "15" : maxSpeed);
     const invalidSpeed = missionSpeedError(averageSpeedMetersPerSecond, maxSpeedMetersPerSecond);
     if (invalidSpeed) { setError(invalidSpeed); return; }
@@ -271,7 +267,7 @@ export default function MissionForm() {
         <FlightModeFields value={flightMode} onChange={mode => {
           setFlightMode(mode);
           setError("");
-          if (mode === "automatic") { setAverageSpeed("11.2"); setMaxSpeed("15"); setAltitudeReference("Relative"); }
+          if (mode === "automatic") { setAverageSpeed("5"); setMaxSpeed("8"); setAltitudeReference("Relative"); }
         }} />
         <section className="mission-fields" id="mission-information">
           <div className="builder-section-title"><span>01</span><div><h2>Mission information</h2><p>Define the aircraft and operating window.</p></div></div>
@@ -286,10 +282,10 @@ export default function MissionForm() {
               </select>
             </label>
             <label htmlFor="mission-description" className="full-field"><span className="field-heading">DESCRIPTION <em className="optional">Optional</em></span><textarea id="mission-description" name="description" data-field-label="Description" value={description} onChange={event => setDescription(event.target.value)} maxLength={2000} placeholder="Describe the objective and operating notes…" /></label>
-            <label htmlFor="mission-average-speed"><span className="field-heading">CRUISE SPEED (M/S) <em className={automaticFlightRequested ? "optional" : undefined}>{automaticFlightRequested ? "Optional override" : "Required"}</em></span><input id="mission-average-speed" name="averageSpeed" data-field-label="Cruise speed (m/s)" type="number" min={automaticFlightRequested ? "0.5" : "0.1"} max={automaticFlightRequested ? 15 : undefined} step="0.01" value={averageSpeed} onChange={event => setAverageSpeed(event.target.value)} placeholder={automaticFlightRequested ? "Optional — flight default 11.2" : "10.0"} required={!automaticFlightRequested} />{averageSpeed && Number.isFinite(Number(averageSpeed)) ? <small>{(Number(averageSpeed) * 3.6).toFixed(2)} km/h</small> : <small>Target horizontal flight speed</small>}</label>
-            <label htmlFor="mission-max-speed"><span className="field-heading">SPEED CEILING (M/S) <em className={automaticFlightRequested ? "optional" : undefined}>{automaticFlightRequested ? "Optional override" : "Required"}</em></span><input id="mission-max-speed" name="maxSpeed" data-field-label="Speed ceiling (m/s)" type="number" min="0.1" max={automaticFlightRequested ? 15 : undefined} step="0.01" value={maxSpeed} onChange={event => setMaxSpeed(event.target.value)} placeholder={automaticFlightRequested ? "Optional — speed ceiling 15" : "15.0"} required={!automaticFlightRequested} />{maxSpeed && Number.isFinite(Number(maxSpeed)) ? <small>{(Number(maxSpeed) * 3.6).toFixed(2)} km/h</small> : <small>Must be greater than or equal to cruise speed</small>}</label>
-            <div className="schedule-field"><label htmlFor="mission-start-time"><span className="field-heading">START DATE &amp; TIME <em>Required</em></span></label><div className="schedule-control"><CalendarClock size={17} aria-hidden="true" /><input id="mission-start-time" name="startTime" data-field-label="Start date & time" type="datetime-local" value={startTime} min={earliestStart} step={60} onClick={event => openDateTimePicker(event.currentTarget)} onChange={event => { setStartTime(event.target.value); setError(""); }} aria-describedby="mission-start-hint" required /></div><small id="mission-start-hint">Vietnam GMT+7 · Start must be in the future</small></div>
-            <div className="schedule-field"><label htmlFor="mission-end-time"><span className="field-heading">PLANNED END DATE &amp; TIME <em>Required</em></span></label><div className="schedule-control"><CalendarClock size={17} aria-hidden="true" /><input id="mission-end-time" name="endTime" data-field-label="Planned end date & time" type="datetime-local" value={endTime} min={earliestEnd} step={60} onClick={event => openDateTimePicker(event.currentTarget)} onChange={event => { setEndTime(event.target.value); setError(""); }} aria-describedby="mission-end-hint" required /></div><small id="mission-end-hint">Vietnam GMT+7 · Booking limit; actual end is recorded after landing and disarm</small></div>
+            <label htmlFor="mission-average-speed"><span className="field-heading">CRUISE SPEED (M/S) <em className={automaticFlightRequested ? "optional" : undefined}>{automaticFlightRequested ? "Optional override" : "Required"}</em></span><input id="mission-average-speed" name="averageSpeed" data-field-label="Cruise speed (m/s)" type="number" min={automaticFlightRequested ? "0.5" : "0.1"} max={automaticFlightRequested ? 15 : undefined} step="0.01" value={averageSpeed} onChange={event => setAverageSpeed(event.target.value)} placeholder={automaticFlightRequested ? "Optional — flight default 5" : "10.0"} required={!automaticFlightRequested} />{averageSpeed && Number.isFinite(Number(averageSpeed)) ? <small>{(Number(averageSpeed) * 3.6).toFixed(2)} km/h</small> : <small>Target horizontal flight speed</small>}</label>
+            <label htmlFor="mission-max-speed"><span className="field-heading">SPEED CEILING (M/S) <em className={automaticFlightRequested ? "optional" : undefined}>{automaticFlightRequested ? "Optional override" : "Required"}</em></span><input id="mission-max-speed" name="maxSpeed" data-field-label="Speed ceiling (m/s)" type="number" min="0.1" max={automaticFlightRequested ? 15 : undefined} step="0.01" value={maxSpeed} onChange={event => setMaxSpeed(event.target.value)} placeholder={automaticFlightRequested ? "Optional — speed ceiling 8" : "15.0"} required={!automaticFlightRequested} />{maxSpeed && Number.isFinite(Number(maxSpeed)) ? <small>{(Number(maxSpeed) * 3.6).toFixed(2)} km/h</small> : <small>Must be greater than or equal to cruise speed</small>}</label>
+            <div className="schedule-field"><label htmlFor="mission-start-time"><span className="field-heading">START DATE &amp; TIME <em>Required</em></span></label><div className="schedule-control"><CalendarClock size={17} aria-hidden="true" /><VietnamDateTimeInput id="mission-start-time" name="startTime" dataFieldLabel="Start date & time" value={startTime} min={earliestStart} onChange={next => { setStartTime(next); setError(""); }} ariaDescribedBy="mission-start-hint" required /></div><small id="mission-start-hint">Vietnam GMT+7 · dd/mm/yyyy HH:mm · Start must be in the future</small></div>
+            <div className="schedule-field"><label htmlFor="mission-end-time"><span className="field-heading">PLANNED END DATE &amp; TIME <em>Required</em></span></label><div className="schedule-control"><CalendarClock size={17} aria-hidden="true" /><VietnamDateTimeInput id="mission-end-time" name="endTime" dataFieldLabel="Planned end date & time" value={endTime} min={earliestEnd} onChange={next => { setEndTime(next); setError(""); }} ariaDescribedBy="mission-end-hint" required /></div><small id="mission-end-hint">Vietnam GMT+7 · dd/mm/yyyy HH:mm · Booking limit; actual end is recorded after landing and disarm</small></div>
             <label htmlFor="mission-permit" className="full-field"><span className="field-heading">FLIGHT PERMIT <em className="optional">Optional</em></span><input id="mission-permit" name="permit" data-field-label="Flight permit" type="file" accept=".pdf,application/pdf" aria-describedby="mission-permit-hint" onChange={e => setPermit(e.target.files?.[0] ?? null)} /><small id="mission-permit-hint">Scan all pages into one PDF, up to 2 MB.</small></label>
           </div>
           {activeAircraft.length === 0 && <p className="form-warning" role="status"><AlertTriangle size={17} aria-hidden="true" /><span>No active UAV is assigned to your pilot profile yet. Register and activate an aircraft before saving a mission.</span></p>}

@@ -9,7 +9,9 @@ import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const compile = source => 'data:text/javascript;base64,' + Buffer.from(ts.transpileModule(source.replace('import styles from "./mission-authoring.module.css";', 'const styles = new Proxy({}, {get: (_, key) => key});').replace('from "lucide-react"', `from ${JSON.stringify(pathToFileURL(require.resolve('lucide-react')).href)}`), {compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText.replace('"react/jsx-runtime"', JSON.stringify(pathToFileURL(require.resolve('react/jsx-runtime')).href))).toString('base64');
 const time = compile(await readFile(new URL('../src/lib/portal/vietnam-time.ts',import.meta.url),'utf8'));
-const source = (await readFile(new URL('../src/app/portal/missions/waypoint-navigation-fields.tsx',import.meta.url),'utf8')).replace('from "@/lib/portal/vietnam-time"', `from ${JSON.stringify(time)}`);
+const source = (await readFile(new URL('../src/app/portal/missions/waypoint-navigation-fields.tsx',import.meta.url),'utf8'))
+  .replace('from "@/lib/portal/vietnam-time"', `from ${JSON.stringify(time)}`)
+  .replace('import VietnamDateTimeInput from "./vietnam-datetime-input";', 'const VietnamDateTimeInput = () => null;');
 const {default:Fields,FirmwareDefaultsNotice:Notice} = await import(compile(source));
 const point = {sequenceOrder:2,latitude:10.7,longitude:106.7,altitude:20,actionType:'FlyThrough'};
 const render = value => renderToStaticMarkup(React.createElement(Fields,{point:value,maximumSpeed:3,onChange:()=>{}}));

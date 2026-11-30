@@ -5,8 +5,8 @@ import styles from "./mission-authoring.module.css";
 import RecoveryEnergyProfileFields from "./recovery-energy-profile";
 
 export const defaultAutomaticLimits = (): AutomaticFlightLimits => ({
-  takeoffSpeedMetersPerSecond: 6.5, climbSpeedMetersPerSecond: 6.5,
-  descentSpeedMetersPerSecond: 5.8, landingSpeedMetersPerSecond: 1,
+  takeoffSpeedMetersPerSecond: 2, climbSpeedMetersPerSecond: 2,
+  descentSpeedMetersPerSecond: 1.5, landingSpeedMetersPerSecond: 0.7,
   maxAltitudeMeters: 30, maxWindMetersPerSecond: 3, maxGustMetersPerSecond: 5,
   policyVersion: "multicopter-envelope-v2",
 });

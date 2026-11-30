@@ -24,7 +24,6 @@ export default function UavReviewPanel({ uavId, manager = false, onDecision }: {
   const [stale, setStale] = useState(false);
   const [revision, setRevision] = useState(0);
   const [reason, setReason] = useState("");
-  const [action, setAction] = useState<Action | null>(null);
   const [notice, setNotice] = useState("");
   const pending = useRef(false);
   useEffect(() => {
@@ -32,13 +31,12 @@ export default function UavReviewPanel({ uavId, manager = false, onDecision }: {
     getUavReviews(uavId).then(value => { if (active) setState(value); }).catch(value => { if (active) setError(value instanceof Error ? value.message : "Review evidence unavailable."); });
     return () => { active = false; };
   }, [uavId, revision]);
-  function reload() { setState(null); setError(""); setStale(false); setAction(null); setReason(""); setRevision(value => value + 1); }
-  async function decide(event: React.FormEvent) {
-    event.preventDefault();
-    if (!state || !action || pending.current || stale) return;
+  function reload() { setState(null); setError(""); setStale(false); setReason(""); setRevision(value => value + 1); }
+  async function decide(targetAction: Action) {
+    if (!state || pending.current || stale || !reason.trim()) return;
     pending.current = true; setBusy(true); setError("");
     try {
-      await setManagedUavStatus(uavId, action, { expectedVersion: state.registryVersion, requestId: action === "approve" || action === "reject" ? state.pending?.id : null, reason: reason.trim() });
+      await setManagedUavStatus(uavId, targetAction, { expectedVersion: state.registryVersion, requestId: targetAction === "approve" || targetAction === "reject" ? state.pending?.id : null, reason: reason.trim() });
       setNotice("Decision saved. Reloaded current information and review history.");
       window.dispatchEvent(new Event("droneops:notifications-refresh"));
       reload(); onDecision?.();
@@ -46,6 +44,9 @@ export default function UavReviewPanel({ uavId, manager = false, onDecision }: {
     finally { pending.current = false; setBusy(false); }
   }
   const reviewable = Boolean(state?.pending || state?.status === "Pending" || state?.status === "Pending Review");
+  const canDeactivate = state?.status === "Active";
+  const canReactivate = state?.status === "Inactive" && state.hasApprovedInformation;
+  const hasManagerActions = reviewable || canDeactivate || canReactivate;
   return <section className={styles.panel}>
     <header><div><span className={styles.eyebrow}>APPROVAL & OPERATIONS</span><h3>UAV information review</h3></div><button type="button" disabled={busy} onClick={reload}>Reload review</button></header>
     {notice && <p role="status">{notice}</p>}
@@ -65,18 +66,14 @@ export default function UavReviewPanel({ uavId, manager = false, onDecision }: {
         </table></div>
       </> : <p className={styles.empty}>No pending information proposal.</p>}
       <p className={styles.hint}>Changes are blocked during active flight.</p>
-      {manager && <>
+      {manager && hasManagerActions && <div className={styles.confirm}>
+        <label>Decision reason<textarea required maxLength={500} placeholder="Enter decision reason before selecting an action…" value={reason} disabled={busy || stale} onChange={event => setReason(event.target.value)} /></label>
         <div className={styles.actions}>
-          {reviewable && <><button type="button" className={styles.primary} disabled={busy || stale} onClick={() => setAction("approve")}>Review approval</button><button type="button" className={styles.danger} disabled={busy || stale} onClick={() => setAction("reject")}>Review rejection</button></>}
-          {state.status === "Active" && <button type="button" className={styles.danger} disabled={busy || stale} onClick={() => setAction("deactivate")}>Deactivate UAV</button>}
-          {state.status === "Inactive" && state.hasApprovedInformation && <button type="button" className={styles.primary} disabled={busy || stale} onClick={() => setAction("activate")}>Reactivate UAV</button>}
+          {reviewable && <><button type="button" className={styles.primary} disabled={busy || stale || !reason.trim()} onClick={() => void decide("approve")}>{busy ? "Saving…" : "Approve"}</button><button type="button" className={styles.danger} disabled={busy || stale || !reason.trim()} onClick={() => void decide("reject")}>{busy ? "Saving…" : "Reject"}</button></>}
+          {canDeactivate && <button type="button" className={styles.danger} disabled={busy || stale || !reason.trim()} onClick={() => void decide("deactivate")}>{busy ? "Saving…" : "Deactivate UAV"}</button>}
+          {canReactivate && <button type="button" className={styles.primary} disabled={busy || stale || !reason.trim()} onClick={() => void decide("activate")}>{busy ? "Saving…" : "Reactivate UAV"}</button>}
         </div>
-        {action && <form onSubmit={decide} className={styles.confirm}>
-          <h4>Confirm {action}</h4><p>{action === "reject" && state.hasApprovedInformation ? "Reject only this proposal; retain the approved UAV information and operational status." : "Confirm the action using the record and proposal shown above."}</p>
-          <label>Decision reason<textarea required maxLength={500} value={reason} disabled={busy || stale} onChange={event => setReason(event.target.value)} /></label>
-          <button type="submit" className={action === "deactivate" || action === "reject" ? styles.danger : styles.primary} disabled={busy || stale || !reason.trim()}>{busy ? "Saving…" : `Confirm ${action}`}</button><button type="button" disabled={busy} onClick={() => setAction(null)}>Cancel decision</button>
-        </form>}
-      </>}
+      </div>}
       <details className={styles.history}><summary>Review & status history <span>{state.history.length} recorded</span></summary>
       <p className={styles.hint}>Record version {state.registryVersion}. Aircraft image checks are separate from information approval.</p>
       {state.legacyHistoryUnavailable && <p>Earlier submission/reviewer evidence is unavailable. Historical approval dates are not reconstructed.</p>}

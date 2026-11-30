@@ -117,10 +117,10 @@ public sealed class DraftAnalysisService(AppDbContext db, IMissionWeatherQuerySe
         var climbCap = v2 ? 8m : 1.5m;
         var descentCap = v2 ? 6m : 1m;
         var landingCap = v2 ? 1.5m : 0.7m;
-        var baseTakeoff = v2 ? 6.5m : 1m;
-        var baseClimb = v2 ? 6.5m : 1m;
-        var baseDescent = v2 ? 5.8m : 0.7m;
-        var baseLanding = v2 ? 1m : 0.7m;
+        var baseTakeoff = v2 ? 2m : 1m;
+        var baseClimb = v2 ? 2m : 1m;
+        var baseDescent = v2 ? 1.5m : 0.7m;
+        var baseLanding = 0.7m;
         var scale = 1m;
         if (forecastWind >= 2.5m || forecastGust >= 4m) scale = Math.Min(scale, 0.85m);
         static decimal Round(decimal value) => Math.Round(value, 1, MidpointRounding.AwayFromZero);

@@ -21,6 +21,7 @@ import { missionSpeedError, routeError } from "@/lib/maps/planning-validation";
 import WaypointNavigationFields, { FirmwareDefaultsNotice } from "../../waypoint-navigation-fields";
 import AutomaticFlightFields, { defaultAutomaticLimits } from "../../automatic-flight-fields";
 import FlightModeFields from "../../flight-mode-fields";
+import VietnamDateTimeInput from "../../vietnam-datetime-input";
 import { automaticFlightError } from "@/lib/portal/automatic-flight-limits";
 import type { AutomaticFlightLimits } from "@/lib/portal/types";
 
@@ -215,7 +216,7 @@ export default function MissionEditClient({ id, actorId, role }: { id: string; a
     const invalidRoute = routeError(normalizedWaypoints);
     if (invalidRoute) { setFormError(invalidRoute); return; }
     if (new Date(value.endTime) <= new Date(value.startTime)) { setFormError("End time must be later than start time."); return; }
-    const averageSpeedMetersPerSecond = Number(value.automaticFlightRequested && !value.averageSpeedMetersPerSecond.trim() ? (value.automaticFlightLimits.policyVersion === "multicopter-envelope-v2" ? "11.2" : "3") : value.averageSpeedMetersPerSecond);
+    const averageSpeedMetersPerSecond = Number(value.automaticFlightRequested && !value.averageSpeedMetersPerSecond.trim() ? (value.automaticFlightLimits.policyVersion === "multicopter-envelope-v2" ? "5" : "3") : value.averageSpeedMetersPerSecond);
     const maxSpeedMetersPerSecond = Number(value.automaticFlightRequested && !value.maxSpeedMetersPerSecond.trim() ? (value.automaticFlightLimits.policyVersion === "multicopter-envelope-v2" ? "15" : "3") : value.maxSpeedMetersPerSecond);
     const invalidSpeed = missionSpeedError(averageSpeedMetersPerSecond, maxSpeedMetersPerSecond);
     if (invalidSpeed) { setFormError(invalidSpeed); return; }
@@ -287,7 +288,7 @@ export default function MissionEditClient({ id, actorId, role }: { id: string; a
       {formError && <div ref={errorRef} className="mission-error-summary" role="alert" tabIndex={-1}><AlertCircle size={22} aria-hidden="true" /><div className="mission-error-copy"><strong>Changes could not be saved</strong><p>{formError}</p></div><button type="button" className="mission-error-dismiss" aria-label="Dismiss error message" onClick={() => setFormError("")}>×</button></div>}
       <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: "contents" }}><legend className="sr-only">Mission and flight route</legend>
         <FlightModeFields value={value.automaticFlightRequested ? "automatic" : "manual"} onChange={mode => patchValue(mode === "automatic"
-          ? { automaticFlightRequested: true, averageSpeedMetersPerSecond: "11.2", maxSpeedMetersPerSecond: "15", automaticFlightLimits: defaultAutomaticLimits(), altitudeReference: "Relative" }
+          ? { automaticFlightRequested: true, averageSpeedMetersPerSecond: "5", maxSpeedMetersPerSecond: "8", automaticFlightLimits: defaultAutomaticLimits(), altitudeReference: "Relative" }
           : { automaticFlightRequested: false })} />
         <section className="mission-fields" id="mission-edit-plan-info">
           <div className="builder-section-title"><span>01</span><div><h2>Plan configuration</h2><p>Revise the assigned aircraft, schedule and mission brief.</p></div><button type="button" className="text-action" disabled={!dirty} onClick={resetChanges}>RESET CHANGES</button></div>
@@ -297,8 +298,8 @@ export default function MissionEditClient({ id, actorId, role }: { id: string; a
             <label className="full-field"><span className="field-heading">DESCRIPTION <em className="optional">Optional</em></span><textarea data-field-label="Description" value={value.description} onChange={event => patchValue({ description: event.target.value })} maxLength={2000} /></label>
             <label><span className="field-heading">CRUISE SPEED (M/S) <em className={value.automaticFlightRequested ? "optional" : undefined}>{value.automaticFlightRequested ? "Optional override" : "Required"}</em></span><input data-field-label="Cruise speed (m/s)" type="number" min="0.1" step="0.01" max={value.automaticFlightRequested ? (value.automaticFlightLimits.policyVersion === "multicopter-envelope-v2" ? 15 : 5) : undefined} value={value.averageSpeedMetersPerSecond} onChange={event => patchValue({ averageSpeedMetersPerSecond: event.target.value })} required={!value.automaticFlightRequested} /></label>
             <label><span className="field-heading">SPEED CEILING (M/S) <em className={value.automaticFlightRequested ? "optional" : undefined}>{value.automaticFlightRequested ? "Optional override" : "Required"}</em></span><input data-field-label="Speed ceiling (m/s)" type="number" min="0.1" step="0.01" max={value.automaticFlightRequested ? (value.automaticFlightLimits.policyVersion === "multicopter-envelope-v2" ? 15 : 5) : undefined} value={value.maxSpeedMetersPerSecond} onChange={event => patchValue({ maxSpeedMetersPerSecond: event.target.value })} required={!value.automaticFlightRequested} /></label>
-            <label><span className="field-heading">START TIME (GMT+7) <em>Required</em></span><input data-field-label="Start date & time" type="datetime-local" value={value.startTime} onChange={event => patchValue({ startTime: event.target.value })} required /></label>
-            <label><span className="field-heading">END TIME (GMT+7) <em>Required</em></span><input data-field-label="Planned end date & time" type="datetime-local" value={value.endTime} onChange={event => patchValue({ endTime: event.target.value })} required /></label>
+            <label><span className="field-heading">START TIME (GMT+7) <em>Required</em></span><VietnamDateTimeInput dataFieldLabel="Start date & time" value={value.startTime} onChange={startTime => patchValue({ startTime })} required /></label>
+            <label><span className="field-heading">END TIME (GMT+7) <em>Required</em></span><VietnamDateTimeInput dataFieldLabel="Planned end date & time" value={value.endTime} onChange={endTime => patchValue({ endTime })} required /></label>
           </div>
         </section>
 

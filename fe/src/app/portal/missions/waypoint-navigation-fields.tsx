@@ -2,6 +2,7 @@
 import { ChevronRight, RotateCcw } from "lucide-react";
 import type { FirmwareParameterSnapshot, MissionWaypoint, WaypointNavigation } from "@/lib/portal/types";
 import { formatVietnamDateTime, toVietnamDateTimeInput, vietnamInputToUtcIso } from "@/lib/portal/vietnam-time";
+import VietnamDateTimeInput from "./vietnam-datetime-input";
 import styles from "./mission-authoring.module.css";
 
 export function FirmwareDefaultsNotice({ snapshot }: { snapshot?: FirmwareParameterSnapshot | null }) {
@@ -41,8 +42,8 @@ export default function WaypointNavigationFields({ point, maximumSpeed, onChange
           <label className={styles.landingToggle}><input type="checkbox" checked={Boolean(value.landingSiteSurvey)} onChange={event => onChange({ ...value, landingSiteSurvey: event.target.checked
             ? { surveyedAtUtc: "", validUntilUtc: "", groundClear: false, approachClear: false, evidenceReference: "" } : null })} />Record site inspection<span className={styles.optional}>Pilot declaration</span></label>
           {value.landingSiteSurvey && <div className={styles.surveyFields}>
-            <label className={styles.field}>Survey time · GMT+7<input type="datetime-local" required value={toVietnamDateTimeInput(value.landingSiteSurvey.surveyedAtUtc)} onChange={event => onChange({ ...value, landingSiteSurvey: { ...value.landingSiteSurvey!, surveyedAtUtc: event.target.value ? vietnamInputToUtcIso(event.target.value) : "" } })} /></label>
-            <label className={styles.field}>Valid until · GMT+7<input type="datetime-local" required value={toVietnamDateTimeInput(value.landingSiteSurvey.validUntilUtc)} onChange={event => onChange({ ...value, landingSiteSurvey: { ...value.landingSiteSurvey!, validUntilUtc: event.target.value ? vietnamInputToUtcIso(event.target.value) : "" } })} /></label>
+            <label className={styles.field}>Survey time · GMT+7<VietnamDateTimeInput required value={toVietnamDateTimeInput(value.landingSiteSurvey.surveyedAtUtc)} onChange={next => onChange({ ...value, landingSiteSurvey: { ...value.landingSiteSurvey!, surveyedAtUtc: next ? vietnamInputToUtcIso(next) : "" } })} /></label>
+            <label className={styles.field}>Valid until · GMT+7<VietnamDateTimeInput required value={toVietnamDateTimeInput(value.landingSiteSurvey.validUntilUtc)} onChange={next => onChange({ ...value, landingSiteSurvey: { ...value.landingSiteSurvey!, validUntilUtc: next ? vietnamInputToUtcIso(next) : "" } })} /></label>
             <label className={styles.landingToggle}><input type="checkbox" checked={value.landingSiteSurvey.groundClear} onChange={event => onChange({ ...value, landingSiteSurvey: { ...value.landingSiteSurvey!, groundClear: event.target.checked } })} />Landing ground inspected and clear</label>
             <label className={styles.landingToggle}><input type="checkbox" checked={value.landingSiteSurvey.approachClear} onChange={event => onChange({ ...value, landingSiteSurvey: { ...value.landingSiteSurvey!, approachClear: event.target.checked } })} />Approach inspected and clear</label>
             <label className={`${styles.field} ${styles.siteNotes}`}>Inspection evidence · required<textarea required minLength={10} maxLength={1000} placeholder="Survey report / evidence reference and observed clearance" value={value.landingSiteSurvey.evidenceReference} onChange={event => onChange({ ...value, landingSiteSurvey: { ...value.landingSiteSurvey!, evidenceReference: event.target.value } })} /></label>

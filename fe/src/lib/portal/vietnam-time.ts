@@ -24,6 +24,29 @@ export function toVietnamDateTimeInput(value: Instant): string {
   const date = apiInstant(value);
   return Number.isFinite(date.getTime()) ? new Date(date.getTime() + offset).toISOString().slice(0, 16) : "";
 }
+export function formatVietnamInputDisplay(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value.trim());
+  if (!match) return "";
+  const [, year, month, day, hour, minute] = match;
+  return `${day}/${month}/${year} ${hour}:${minute}`;
+}
+export function parseVietnamDisplayInput(display: string): string | null {
+  const match = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s+(\d{1,2}):(\d{2})$/.exec(display.trim());
+  if (!match) return null;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
+  const canonical = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  try {
+    vietnamInputToUtcIso(canonical);
+    return canonical;
+  } catch {
+    return null;
+  }
+}
 export function vietnamInputToUtcIso(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)) throw new Error("Invalid Vietnam date/time.");
   const date = new Date(`${value}+07:00`);
