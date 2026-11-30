@@ -11,7 +11,7 @@ internal static class GeminiFallbackChecks
         {
             var handler = new ProviderHandler(status);
             var result = await Create(handler).GenerateMissionSuggestionAsync("Khao sat");
-            Check(result.MissionName == "Khảo sát" && handler.Calls.SequenceEqual(new[]
+            Check(result.MissionName == "Survey Mission" && result.SuggestedWaypointCount is null && result.Waypoints.Count == 0 && handler.Calls.SequenceEqual(new[]
                 { ("gemini-4-carbon", "primary-test"), ("gemini-3.8-flash", "fallback-test") }),
                 $"HTTP {status} switches both key and model");
         }
@@ -71,7 +71,14 @@ internal static class GeminiFallbackChecks
             using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
             var instruction = payload.RootElement.GetProperty("system_instruction").GetProperty("parts")[0]
                 .GetProperty("text").GetString();
-            Check(instruction?.Contains("tiếng Việt có dấu") == true, "request specifies accented Vietnamese");
+            Check(instruction?.Contains("English") == true && instruction.Contains("Vietnamese") == false,
+                "request specifies English output");
+            Check(instruction?.Contains("Do not generate waypoints") == true,
+                "request forbids waypoint generation");
+            var schemaProps = payload.RootElement.GetProperty("generationConfig").GetProperty("responseJsonSchema")
+                .GetProperty("properties");
+            Check(!schemaProps.TryGetProperty("waypoints", out _) && !schemaProps.TryGetProperty("suggestedWaypointCount", out _),
+                "schema omits waypoints and suggestedWaypointCount");
             Check(instruction?.Contains("Address only the pilot") == true &&
                 instruction.Contains("Omit reviewer briefings"), "draft advice is scoped to the pilot");
             var model = request.RequestUri!.AbsolutePath.Split('/').Last().Split(':')[0];
@@ -79,13 +86,10 @@ internal static class GeminiFallbackChecks
             var status = Calls.Count == 1 ? firstStatus : nextStatus;
             if (status == 0) throw new HttpRequestException("Transport unavailable");
             const string result = """
-                {"missionName":"Khảo sát","missionPurpose":"Test","suggestedAltitude":10,"suggestedWaypointCount":1,
+                {"missionName":"Survey Mission","missionPurpose":"Inspect the corridor","suggestedAltitude":10,
                  "suggestedFlightDuration":1,"averageSpeedMetersPerSecond":1,"maxSpeedMetersPerSecond":2,
                  "altitudeReference":"AGL","automaticFlightRequested":false,
-                 "waypoints":[{"sequenceOrder":1,"latitude":10,"longitude":106,"altitude":10,"actionType":"HOLD",
-                 "navigation":{"speedMetersPerSecond":1,"holdTimeSeconds":0,"acceptanceRadiusMeters":1,
-                 "passRadiusMeters":0,"yawDegrees":0,"emergencyLandingCandidate":false}}],
-                 "riskAssessment":"Review","recommendations":"Review","summary":"Test"}
+                 "riskAssessment":"Review wind conditions","recommendations":"Verify route on the map","summary":"Test"}
                 """;
             var body = status == 200
                 ? JsonSerializer.Serialize(new { candidates = new[] { new { content = new { parts = new[] { new { text = result } } } } } })

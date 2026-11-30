@@ -78,8 +78,7 @@ public sealed class MissionSuggestionService
             SuggestedAltitude =
           aiData.SuggestedAltitude is { } altitude ? (decimal)altitude : null,
 
-            SuggestedWaypointCount =
-          aiData.SuggestedWaypointCount,
+            SuggestedWaypointCount = null,
 
             SuggestedFlightDuration =
     aiData.SuggestedFlightDuration,
@@ -260,9 +259,7 @@ public sealed class MissionSuggestionService
             AutomaticFlightRequested =
                 aiData?.AutomaticFlightRequested,
 
-            Waypoints =
-                aiData?.Waypoints
-                ?? [],
+            Waypoints = [],
 
             // =======================
 

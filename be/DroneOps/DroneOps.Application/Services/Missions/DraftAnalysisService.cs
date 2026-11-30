@@ -38,16 +38,16 @@ public sealed class DraftAnalysisService(AppDbContext db, IMissionWeatherQuerySe
         decimal? cruise = r.Cruise ?? (automatic && limits!.PolicyVersion == "multicopter-envelope-v2" ? AutomaticFlightPolicy.DefaultCruise : null);
         if (ceiling.HasValue && cruise.HasValue) cruise = Math.Min(cruise.Value, ceiling.Value);
         if (r.Cruise > ceiling || r.Ceiling > hardwareCap)
-            findings.Add("Tốc độ đã nhập vượt giới hạn. Hãy kiểm tra giá trị đề xuất trước khi áp dụng.");
+            findings.Add("Entered speed exceeds the limit. Review the recommended value before applying.");
         if (cruise.HasValue && ceiling.HasValue && automatic && cruise < 0.5m)
         {
             cruise = null;
-            findings.Add("Giới hạn tốc độ thấp hơn mức tối thiểu của chế độ tự động. Kiểm tra lại UAV và chế độ bay.");
+            findings.Add("Speed limit is below the minimum for automatic flight. Review the UAV and flight mode.");
         }
-        if (!ceiling.HasValue) findings.Add("Thiếu tốc độ tối đa trong hồ sơ UAV để đối chiếu giới hạn.");
-        if (!cruise.HasValue) findings.Add("Nhập tốc độ hành trình để ước tính thời gian bay.");
-        if (r.Automatic == null) findings.Add("Chọn chế độ bay để phân tích theo cấu hình phù hợp.");
-        if (uav.WeightKg == null) findings.Add("Hồ sơ UAV chưa có cân nặng.");
+        if (!ceiling.HasValue) findings.Add("UAV profile is missing maximum speed to verify speed limits.");
+        if (!cruise.HasValue) findings.Add("Enter a cruise speed to estimate flight duration.");
+        if (r.Automatic == null) findings.Add("Select a flight mode to analyze with the appropriate configuration.");
+        if (uav.WeightKg == null) findings.Add("UAV profile is missing weight.");
 
         var plan = MissionPlans.Propose(new Mission { Id = Guid.Empty, CreatedBy = actor }, new CreateMissionRequest {
             Name = r.Name!, UavId = uav.Id, StartTime = r.StartTime.UtcDateTime, EndTime = (r.EndTime ?? r.StartTime).UtcDateTime,
@@ -67,19 +67,19 @@ public sealed class DraftAnalysisService(AppDbContext db, IMissionWeatherQuerySe
             if (minutes is > 0 and <= 1440 && r.StartTime.Year < 9999)
             {
                 estimatedEnd = r.StartTime.AddMinutes((double)decimal.Ceiling(minutes));
-                if (r.EndTime < estimatedEnd) findings.Add("Giờ kết thúc đã nhập sớm hơn thời điểm hoàn thành ước tính.");
+                if (r.EndTime < estimatedEnd) findings.Add("Entered end time is earlier than the estimated completion time.");
                 if (minutes > uav.MaxFlightTimeMinutes)
-                    findings.Add("Khuyến cáo hoãn chuyến: thời lượng ước tính vượt thời gian bay tối đa của UAV.");
+                    findings.Add("Recommendation to postpone flight: estimated duration exceeds the UAV maximum flight time.");
             }
         }
         if (uav.MaxFlightTimeMinutes is null or <= 0)
-            findings.Add("Thiếu thời gian bay tối đa trong hồ sơ UAV để đối chiếu thời lượng.");
+            findings.Add("UAV profile is missing maximum flight time to verify mission duration.");
         plan.Name = ""; // Renaming a draft does not change the route forecast.
         plan.EndTime = (estimatedEnd ?? r.EndTime ?? r.StartTime).UtcDateTime;
         var forecast = await weather.ReadDraftAsync(plan, ct);
         if (estimatedEnd == null && r.EndTime == null)
-            findings.Add("Dự báo dùng giờ bắt đầu cho cả tuyến vì chưa có thời lượng hoặc giờ kết thúc.");
-        if (forecast.Status != "Available") findings.Add($"Dự báo {forecast.Status}: chưa đủ dữ liệu thời tiết hiện hành cho toàn tuyến.");
+            findings.Add("Forecast uses the start time for the entire route because duration or end time is unavailable.");
+        if (forecast.Status != "Available") findings.Add($"Forecast status is {forecast.Status}: current weather data is incomplete along the route.");
         const decimal defaultWindLimitMps = 8.5m;
         decimal? windLimit = uav.MaxWindSpeedMps ?? defaultWindLimitMps;
         if (uav.MaxWindSpeedMps == null)
@@ -87,12 +87,12 @@ public sealed class DraftAnalysisService(AppDbContext db, IMissionWeatherQuerySe
         if (automatic) windLimit = Math.Min(windLimit.Value, limits!.MaxWindMetersPerSecond);
         var gustLimit = automatic ? limits!.MaxGustMetersPerSecond : (decimal?)null;
         if (automatic && forecast.Waypoints.Any(w => w.WindGustMetersPerSecond == null))
-            findings.Add("Thiếu dự báo gió giật tại một số điểm để đối chiếu giới hạn bay tự động.");
+            findings.Add("Wind gust forecast is missing at some waypoints to verify automatic flight limits.");
         var windAlerts = forecast.Waypoints.Where(w => forecast.Status != "Stale" && (w.Status is "Available" or "Partial") &&
             (w.WindSpeedMetersPerSecond > windLimit || w.WindGustMetersPerSecond > gustLimit || w.RiskLevel == "High"))
             .Select(w => new { w.SequenceOrder, w.IsReturnLeg, w.SegmentFrom, w.SegmentTo, w.EstimatedArrivalTime,
                 w.ForecastTime, w.WindSpeedMetersPerSecond, w.WindGustMetersPerSecond, w.RiskLevel }).ToList();
-        if (windAlerts.Count > 0) findings.Add("Khuyến cáo hoãn chuyến và kiểm tra lại các điểm có cảnh báo thời tiết.");
+        if (windAlerts.Count > 0) findings.Add("Recommendation to postpone flight and review waypoints with weather alerts.");
         var recommendedLimits = automatic ? RecommendLimits(limits!, uav, r, forecast.MaxWindMetersPerSecond, forecast.MaxGustMetersPerSecond) : null;
         var cruiseBasis = r.Cruise.HasValue ? "Pilot input, limited by the known ceiling" :
             cruise.HasValue ? "Automatic flight policy default, limited by the known ceiling" : null;

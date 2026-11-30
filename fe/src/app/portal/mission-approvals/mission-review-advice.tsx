@@ -11,7 +11,7 @@ type Review = {
   recommendation: string;
 };
 
-const STORAGE_PREFIX = "droneops:ai-review:";
+const STORAGE_PREFIX = "droneops:ai-review:en:";
 const memoryCache = new Map<string, Review>();
 
 function readCachedReview(key: string, missionId: string): Review | null {

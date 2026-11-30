@@ -301,7 +301,7 @@ public class AIMissionReviewService : IAIMissionReviewService
 
         var reviewJson = JsonSerializer.Serialize(reviewData);
         var evidenceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(reviewJson)));
-        var cacheKey = $"{nameof(AIMissionReviewService)}:{_model}:{evidenceHash}";
+        var cacheKey = $"{nameof(AIMissionReviewService)}:{_model}:en:{evidenceHash}";
         if (_cache.TryGetValue(cacheKey, out AIMissionReviewResponse? cached) && cached is not null)
         {
             return cached;
@@ -325,7 +325,7 @@ public class AIMissionReviewService : IAIMissionReviewService
         and is currently in Pending Review status.
 
         Write advice, risks and recommendation
-        in Vietnamese with full diacritics (tiếng Việt có dấu), even when the input is unaccented.
+        in clear, professional English, regardless of the language used in the mission details.
         Keep JSON keys and enumerated values exactly as specified.
 
         IMPORTANT RULES:

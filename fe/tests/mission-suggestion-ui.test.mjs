@@ -80,6 +80,7 @@ test("editing still supports prior suggestions without treating generated waypoi
   assert.match(editSource, /<MissionSuggestionPanel/);
   assert.match(suggestionSource, /You choose the UAV, schedule and route/);
   assert.doesNotMatch(suggestionSource, /selected\.waypoints/);
+  assert.doesNotMatch(suggestionSource, /suggestedWaypointCount|<dt>Waypoints<\/dt>/);
 });
 
 test("draft analysis explanation strips introductory summary line and parses headings, bullets, and bold text", async () => {
@@ -134,6 +135,18 @@ test("draft analysis explanation strips introductory summary line and parses hea
     { type: "code", text: "null" },
     { type: "text", text: " cho " },
     { type: "bold", text: "Mini 5 pro" },
+  ]);
+
+  const englishSample = [
+    "Here is a brief summary of the draft findings:",
+    "",
+    "**1. Key Findings:**",
+    "- **Cruise speed:** Set to **6 m/s**.",
+  ].join("\n");
+
+  assert.deepEqual(parseExplanationBlocks(englishSample), [
+    { type: "heading", text: "1. Key Findings:" },
+    { type: "list", items: ["**Cruise speed:** Set to **6 m/s**."] },
   ]);
 
   assert.deepEqual(parseExplanationBlocks(""), []);

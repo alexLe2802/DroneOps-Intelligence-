@@ -80,8 +80,6 @@ export default function MissionSuggestionPanel({ disabled = false, initialPrompt
     setAppliedId(selected.id);
   }
 
-  const waypointCount = selected?.suggestedWaypointCount || 0;
-
   return <section className={styles.panel} aria-labelledby="mission-suggestion-title">
     <header className={styles.header}>
       <div><p className={styles.eyebrow}>MISSION DRAFT ASSISTANT</p><h2 id="mission-suggestion-title">Describe your mission</h2><p>AI drafts details only. You choose the UAV, schedule and route.</p></div>
@@ -104,7 +102,6 @@ export default function MissionSuggestionPanel({ disabled = false, initialPrompt
       <header><div><span className={styles.eyebrow}>PROPOSED MISSION DRAFT</span><h3>{selected.missionName || "Untitled mission suggestion"}</h3><p>{selected.summary || selected.missionPurpose}</p></div><time><Clock3 size={13} aria-hidden="true" />{formatVietnamDateTime(selected.createdAt)}</time></header>
       <dl className={styles.stats}>
         <div><dt>Altitude</dt><dd>{selected.suggestedAltitude ?? "—"} m</dd></div>
-        <div><dt>Waypoints</dt><dd>{waypointCount}</dd></div>
         <div><dt>Duration</dt><dd>{selected.suggestedFlightDuration ?? "—"} min</dd></div>
         <div><dt>Cruise speed</dt><dd>{selected.averageSpeedMetersPerSecond ?? "—"} m/s</dd></div>
         <div><dt>Speed ceiling</dt><dd>{selected.maxSpeedMetersPerSecond ?? "—"} m/s</dd></div>
