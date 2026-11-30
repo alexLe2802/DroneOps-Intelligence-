@@ -23,9 +23,7 @@ function initialValue(aircraft?: AssignedUav): UavFormValue {
     manufacturer: aircraft?.manufacturer ?? "",
     model: aircraft?.model ?? "",
     serialNumber: aircraft?.serialNumber ?? "",
-    emptyWeightKg: value(aircraft?.emptyWeightKg),
-    maxTakeoffWeightKg: value(aircraft?.maxTakeoffWeightKg),
-    maxPayloadKg: value(aircraft?.maxPayloadKg),
+    weightKg: value(aircraft?.weightKg),
     batteryType: aircraft?.batteryType ?? "",
     batteryCapacityMah: value(aircraft?.batteryCapacityMah),
     batteryVoltage: value(aircraft?.batteryVoltage),
@@ -83,9 +81,7 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
       manufacturer: form.manufacturer.trim() || null,
       model: form.model.trim() || null,
       serialNumber: form.serialNumber.trim() || null,
-      emptyWeightKg: optionalNumber(form.emptyWeightKg),
-      maxTakeoffWeightKg: optionalNumber(form.maxTakeoffWeightKg),
-      maxPayloadKg: optionalNumber(form.maxPayloadKg),
+      weightKg: optionalNumber(form.weightKg),
       batteryType: form.batteryType.trim() || null,
       batteryCapacityMah: optionalNumber(form.batteryCapacityMah),
       batteryVoltage: optionalNumber(form.batteryVoltage),
@@ -132,9 +128,7 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
           manufacturer: aircraft.manufacturer?.trim() || null,
           model: aircraft.model?.trim() || null,
           serialNumber: aircraft.serialNumber?.trim() || null,
-          emptyWeightKg: aircraft.emptyWeightKg,
-          maxTakeoffWeightKg: aircraft.maxTakeoffWeightKg,
-          maxPayloadKg: aircraft.maxPayloadKg,
+          weightKg: aircraft.weightKg,
           batteryType: aircraft.batteryType?.trim() || null,
           batteryCapacityMah: aircraft.batteryCapacityMah,
           batteryVoltage: aircraft.batteryVoltage,
@@ -221,11 +215,8 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
         <section className="uav-form-section">
           <header><span>02</span><div><h2>Physical specifications</h2><p>Weight values are measured in kilograms.</p></div></header>
           <div className="uav-form-grid uav-form-grid-three">
-            <label>EMPTY WEIGHT (KG)<input type="number" name="emptyWeightKg" value={form.emptyWeightKg} onChange={event => set("emptyWeightKg", event.target.value)} placeholder="6.3" min="0.001" step="0.001" /></label>
-            <label>MAX TAKEOFF WEIGHT (KG)<input type="number" name="maxTakeoffWeightKg" value={form.maxTakeoffWeightKg} onChange={event => set("maxTakeoffWeightKg", event.target.value)} placeholder="9.2" min="0.001" step="0.001" /></label>
-            <label>MAX PAYLOAD (KG)<input type="number" name="maxPayloadKg" value={form.maxPayloadKg} onChange={event => set("maxPayloadKg", event.target.value)} placeholder="2.7" min="0" step="0.001" /></label>
+            <label>WEIGHT (KG) *<input type="number" required name="weightKg" value={form.weightKg} onChange={event => set("weightKg", event.target.value)} placeholder="6.3" min="0.001" step="0.001" /></label>
           </div>
-          <p className="field-help">Empty weight + maximum payload cannot exceed the maximum takeoff weight.</p>
         </section>
 
         <section className="uav-form-section">

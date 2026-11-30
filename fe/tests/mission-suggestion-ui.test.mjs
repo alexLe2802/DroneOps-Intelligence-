@@ -43,7 +43,8 @@ test("draft analysis applies individual speed and schedule fields only", () => {
 });
 
 test("draft analysis panel is limited to automatic flight", () => {
-  assert.match(formSource, /\{automaticFlightRequested && <>\s*<div className="mission-altitude-card">[\s\S]*?<DraftAnalysisPanel[\s\S]*?<\/>\}/);
+  assert.match(formSource, /\{automaticFlightRequested && <DraftAnalysisPanel/);
+  assert.doesNotMatch(formSource, /draft-payload|name="payloadKg"/);
   assert.match(formSource, /missing\.length \|\| !automaticFlightRequested \? null/);
   assert.match(analysisSource, /draft\.automatic !== true/);
 });

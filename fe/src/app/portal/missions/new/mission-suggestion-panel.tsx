@@ -13,10 +13,11 @@ const maximumPromptLength = 3000;
 type MissionSuggestionPanelProps = {
   disabled?: boolean;
   initialPrompt?: string;
+  uavId?: string;
   onApply: (suggestion: MissionSuggestion) => void;
 };
 
-export default function MissionSuggestionPanel({ disabled = false, initialPrompt = "", onApply }: MissionSuggestionPanelProps) {
+export default function MissionSuggestionPanel({ disabled = false, initialPrompt = "", uavId, onApply }: MissionSuggestionPanelProps) {
   const [prompt, setPrompt] = useState(initialPrompt);
   const [promptTouched, setPromptTouched] = useState(false);
   const [items, setItems] = useState<MissionSuggestion[] | null>(null);
@@ -62,7 +63,7 @@ export default function MissionSuggestionPanel({ disabled = false, initialPrompt
     setError("");
     setAppliedId("");
     try {
-      const created = await generateMissionSuggestion(trimmedPrompt);
+      const created = await generateMissionSuggestion(trimmedPrompt, uavId);
       setItems(current => [created, ...(current ?? []).filter(item => item.id !== created.id)]);
       setSelectedId(created.id);
     } catch (reason) {

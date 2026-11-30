@@ -67,9 +67,7 @@ internal static class UavMapper
             Status = uav.Status,
 
             // Physical specifications
-            EmptyWeightKg = uav.EmptyWeightKg,
-            MaxTakeoffWeightKg = uav.MaxTakeoffWeightKg,
-            MaxPayloadKg = uav.MaxPayloadKg,
+            WeightKg = uav.WeightKg,
 
             // Battery specifications
             BatteryType = uav.BatteryType,

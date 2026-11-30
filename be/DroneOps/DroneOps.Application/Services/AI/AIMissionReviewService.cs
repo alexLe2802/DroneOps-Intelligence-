@@ -18,6 +18,7 @@ namespace DroneOps.Application.Services;
 public class AIMissionReviewService : IAIMissionReviewService
 {
     private readonly IGenericRepository<Mission> _missionRepository;
+    private readonly IGenericRepository<UAV> _uavRepository;
 
     private readonly IGenericRepository<MissionUpdateRequest>
         _missionUpdateRequestRepository;
@@ -50,6 +51,7 @@ public class AIMissionReviewService : IAIMissionReviewService
 
     public AIMissionReviewService(
     IGenericRepository<Mission> missionRepository,
+    IGenericRepository<UAV> uavRepository,
     IGenericRepository<MissionUpdateRequest>
         missionUpdateRequestRepository,
     IMissionValidationService validationService,
@@ -58,6 +60,7 @@ public class AIMissionReviewService : IAIMissionReviewService
     IMemoryCache cache)
     {
         _missionRepository = missionRepository;
+        _uavRepository = uavRepository;
 
         _missionUpdateRequestRepository =
             missionUpdateRequestRepository;
@@ -237,6 +240,8 @@ public class AIMissionReviewService : IAIMissionReviewService
             }
         }
 
+        var uavId = proposedPlan?.UavId ?? mission.UAVId;
+        var aircraft = uavId.HasValue ? await _uavRepository.GetByIdAsync(uavId.Value, cancellationToken) : null;
         var reviewData = new
         {
             Mission = new
@@ -246,7 +251,8 @@ public class AIMissionReviewService : IAIMissionReviewService
                 Description = proposedPlan is not null ? proposedPlan.Description : mission.Description,
                 FlightPurpose = proposedPlan?.FlightPurpose ?? mission.FlightPurpose,
                 mission.Status,
-                UAVId = proposedPlan?.UavId ?? mission.UAVId,
+                UAVId = uavId,
+                WeightKg = aircraft?.WeightKg,
 
                 StartTime = proposedPlan?.StartTime ?? mission.StartTime,
                 EndTime = proposedPlan?.EndTime ?? mission.EndTime,

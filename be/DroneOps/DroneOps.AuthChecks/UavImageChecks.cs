@@ -60,7 +60,7 @@ internal static class UavImageChecks
             new User { Id = otherId, RoleId = roleId, FullName = "Other", Email = "other@fixture.test" },
             new User { Id = managerId, RoleId = managerRoleId, FullName = "Manager", Email = "manager@fixture.test" });
         db.Pilots.Add(new Pilot { Id = pilotId, UserId = ownerId, PilotLicenseNo = "FIXTURE" });
-        db.UAVs.Add(new UAV { Id = uavId, PilotId = pilotId, Code = "IMG-1", Name = "Image fixture", Status = "Active" });
+        db.UAVs.Add(new UAV { Id = uavId, PilotId = pilotId, Code = "IMG-1", Name = "Image fixture", WeightKg = 1, Status = "Active" });
         await db.SaveChangesAsync();
 
         var storage = new TrackingStorage();
@@ -74,6 +74,7 @@ internal static class UavImageChecks
             new DroneOps.Application.DTOs.Request.UAVs.UpdateUavRequest
             {
                 ExpectedVersion = 0,
+                WeightKg = 1,
                 Code = "IMG-1",
                 Name = "Image fixture"
             });

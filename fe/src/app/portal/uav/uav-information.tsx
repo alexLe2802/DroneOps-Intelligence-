@@ -28,9 +28,7 @@ export default function UavInformation({ aircraft }: { aircraft: AssignedUav }) 
         <Field label="Status" value={aircraft.status} />
       </dl></article>
       <article><h3>Physical specifications</h3><dl>
-        <Field label="Empty weight" value={metric(aircraft.emptyWeightKg, "kg", 3)} />
-        <Field label="Maximum takeoff weight" value={metric(aircraft.maxTakeoffWeightKg, "kg", 3)} />
-        <Field label="Maximum payload" value={metric(aircraft.maxPayloadKg, "kg", 3)} />
+        <Field label="Weight" value={metric(aircraft.weightKg, "kg", 3)} />
       </dl></article>
       <article><h3>Battery system</h3><dl>
         <Field label="Battery type" value={aircraft.batteryType ?? "Not specified"} />

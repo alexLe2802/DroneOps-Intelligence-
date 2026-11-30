@@ -25,14 +25,9 @@ public sealed class CreateUavRequest
     public string? SerialNumber { get; set; }
 
     // Physical specifications
+    [Required]
     [Range(0.001, double.MaxValue)]
-    public decimal? EmptyWeightKg { get; set; }
-
-    [Range(0.001, double.MaxValue)]
-    public decimal? MaxTakeoffWeightKg { get; set; }
-
-    [Range(0, double.MaxValue)]
-    public decimal? MaxPayloadKg { get; set; }
+    public decimal? WeightKg { get; set; }
 
     // Battery specifications
     [MaxLength(50)]

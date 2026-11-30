@@ -8,7 +8,7 @@ import styles from "./uav-review.module.css";
 
 const fields: [keyof CreateUavRequest, string][] = [
   ["code", "Code"], ["name", "Name"], ["manufacturer", "Manufacturer"], ["model", "Model"], ["serialNumber", "Serial number"],
-  ["emptyWeightKg", "Empty weight (kg)"], ["maxTakeoffWeightKg", "Maximum takeoff weight (kg)"], ["maxPayloadKg", "Payload (kg)"],
+  ["weightKg", "Weight (kg)"],
   ["batteryType", "Battery type"], ["batteryCapacityMah", "Capacity (mAh)"], ["batteryVoltage", "Nominal voltage (V)"], ["batteryMaxVoltage", "Full-charge voltage (V)"], ["batteryCellCount", "Cells"],
   ["maxFlightTimeMinutes", "Endurance (min)"], ["maxRangeKm", "Range (km)"], ["maxSpeedKmh", "Speed (km/h)"], ["maxWindSpeedMps", "Wind limit (m/s)"], ["maxOperatingAltitudeMeters", "Altitude limit (m)"], ["purchaseDate", "Purchase date"]
 ];

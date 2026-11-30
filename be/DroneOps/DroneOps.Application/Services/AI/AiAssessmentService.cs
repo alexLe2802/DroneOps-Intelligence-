@@ -207,7 +207,7 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
         {
             schema = 2, managerEvidence = isManager, targetMissionId = mission.Id, updateRequestId, planHash,
             basePlanHash = proposal?.BasePlanHash,
-            uav = new { mission.UAVId, mission.UAV?.MaxFlightTimeMinutes, mission.UAV?.BatteryCapacityMah, mission.UAV?.BatteryMaxVoltage },
+            uav = new { mission.UAVId, mission.UAV?.WeightKg, mission.UAV?.MaxFlightTimeMinutes, mission.UAV?.BatteryCapacityMah, mission.UAV?.BatteryMaxVoltage },
             validationRunId = validation == null ? (Guid?)null : latestValidation?.Id,
             validationRevision = validation == null ? null : latestValidation?.RestrictionRevision,
             weather,

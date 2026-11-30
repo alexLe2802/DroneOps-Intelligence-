@@ -109,7 +109,6 @@ export default function MissionForm() {
   const [maxSpeed, setMaxSpeed] = useState("");
   const [automaticFlightLimits, setAutomaticFlightLimits] = useState(defaultAutomaticLimits);
   const [permit, setPermit] = useState<File | null>(null);
-  const [payloadKg, setPayloadKg] = useState("");
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [missionFences, setMissionFences] = useState<MissionFence[]>([]);
@@ -243,23 +242,22 @@ export default function MissionForm() {
     name.trim().length < 2 && "Enter a mission name of at least two characters.",
     !(start >= Date.parse(`${earliestStart}+07:00`)) && "Choose a future start date and time.",
     endTime && !(end > start) && "Choose an end time after the start or leave it blank for an estimate.",
-    payloadKg && Number(payloadKg) < 0 && "Enter a non-negative payload or leave it blank.",
     routeError(waypoints),
   ].filter((message): message is string => Boolean(message));
   const analysisDraft = missing.length || !automaticFlightRequested ? null : {
     uavId, name: name.trim(), startTime: vietnamInputToUtcIso(startTime), endTime: endTime ? vietnamInputToUtcIso(endTime) : null,
     waypoints, automatic: flightMode === null ? null : automaticFlightRequested, limits: automaticFlightRequested ? automaticFlightLimits : null,
     altitudeReference: altitudeReference || null, cruise: averageSpeed ? Number(averageSpeed) : null,
-    ceiling: maxSpeed ? Number(maxSpeed) : null, payloadKg: payloadKg ? Number(payloadKg) : null,
+    ceiling: maxSpeed ? Number(maxSpeed) : null,
   };
   // Speed, ceiling, end time and limits are excluded so applying or editing them keeps the AI result on screen.
   const analysisContextKey = JSON.stringify({
     uavId, name: name.trim(), startTime, waypoints, automatic: flightMode === null ? null : automaticFlightRequested,
-    altitudeReference: altitudeReference || null, payloadKg: payloadKg ? Number(payloadKg) : null,
+    altitudeReference: altitudeReference || null,
   });
   return <>
     <header className="module-heading"><div><p className="module-kicker">PILOT / FLIGHT PLANNING</p><h1>Add Flight Route</h1><p>Select an aircraft, define the mission and place waypoints on the live map.</p></div><div className="heading-actions mission-create-actions"><button type="button" className="module-secondary" aria-expanded={aiOpen} aria-controls="new-mission-ai" disabled={saving} onClick={() => setAiOpen(open => !open)}><Sparkles size={15} aria-hidden="true" /> {aiOpen ? "HIDE AI ASSISTANT" : "AI ASSIST"}</button><Link className="module-secondary module-link" href="/portal/missions">← MY MISSIONS</Link></div></header>
-    <div id="new-mission-ai" hidden={!aiOpen}>{aiOpen && <MissionSuggestionPanel disabled={saving} onApply={applySuggestion} />}</div>
+    <div id="new-mission-ai" hidden={!aiOpen}>{aiOpen && <MissionSuggestionPanel disabled={saving} uavId={uavId} onApply={applySuggestion} />}</div>
     <form ref={formRef} className="mission-builder mission-create-builder" onSubmit={submit} onBlurCapture={event => syncFieldAriaInvalid(event.target)} onChangeCapture={event => { syncFieldAriaInvalid(event.target); if (error) setError(""); }} onInputCapture={event => { syncFieldAriaInvalid(event.target); if (error) setError(""); }} onInvalidCapture={event => {
       const field = event.target;
       if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) return;
@@ -278,7 +276,7 @@ export default function MissionForm() {
         <section className="mission-fields" id="mission-information">
           <div className="builder-section-title"><span>01</span><div><h2>Mission information</h2><p>Define the aircraft and operating window.</p></div></div>
           <div className="mission-field-grid">
-            <label htmlFor="mission-uav"><span className="field-heading">ASSIGNED UAV <em>Required</em></span><select id="mission-uav" name="uavId" data-field-label="Assigned UAV" value={uavId} onChange={event => { setUavId(event.target.value); setError(""); }} required><option value="">Select an active UAV</option>{activeAircraft.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+            <label htmlFor="mission-uav"><span className="field-heading">ASSIGNED UAV <em>Required</em></span><select id="mission-uav" name="uavId" data-field-label="Assigned UAV" value={uavId} onChange={event => { setUavId(event.target.value); setError(""); }} required><option value="">Select an active UAV</option>{activeAircraft.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}{item.weightKg != null ? ` · ${item.weightKg} kg` : ""}</option>)}</select></label>
             <label htmlFor="mission-name"><span className="field-heading">MISSION NAME <em>Required</em></span><input id="mission-name" name="name" data-field-label="Mission name" value={name} onChange={event => setName(event.target.value)} minLength={2} maxLength={200} required placeholder="Transmission Line Audit" /></label>
             <label htmlFor="mission-purpose"><span className="field-heading">FLIGHT PURPOSE <em>Required</em></span>
               <select id="mission-purpose" name="flightPurpose" data-field-label="Flight purpose" value={flightPurpose} onChange={event => setFlightPurpose(event.target.value)} required>
@@ -298,15 +296,7 @@ export default function MissionForm() {
         </section>
         {automaticFlightRequested && <FirmwareDefaultsNotice snapshot={aircraft.find(uav => uav.id === uavId)?.firmwareNavigationDefaults} />}
         {automaticFlightRequested && <AutomaticFlightFields value={automaticFlightLimits} onChange={setAutomaticFlightLimits} />}
-        {automaticFlightRequested && <>
-          <div className="mission-altitude-card">
-            <div>
-              <label htmlFor="draft-payload">Payload for this analysis (kg, optional)</label>
-              <p>Optional payload mass used to check takeoff weight and payload limits during AI draft analysis.</p>
-            </div>
-            <input id="draft-payload" name="payloadKg" type="number" min="0" step="0.01" placeholder="0.0 kg" value={payloadKg} onChange={event => setPayloadKg(event.target.value)} style={{ width: "220px", maxWidth: "100%", minHeight: "42px", padding: "8px 12px", border: "1px solid var(--control-border, #8596ab)", borderRadius: "6px", background: "var(--surface-low, #f8fafc)", color: "var(--color-ink, #0d1c2e)", fontSize: "14.5px" }} />
-          </div>
-          <DraftAnalysisPanel key={analysisContextKey} draft={analysisDraft} missing={missing} disabled={saving}
+        {automaticFlightRequested && <DraftAnalysisPanel key={analysisContextKey} draft={analysisDraft} missing={missing} disabled={saving}
             applyCruise={setAverageSpeed} applyCeiling={setMaxSpeed} applyEnd={setEndTime}
             applyAutomaticLimit={(field, value) => setAutomaticFlightLimits(current => ({ ...current, [field]: value }))}
             applyAllAutomaticLimits={recommended => setAutomaticFlightLimits(current => ({
@@ -315,8 +305,7 @@ export default function MissionForm() {
               descentSpeedMetersPerSecond: recommended.descentSpeedMetersPerSecond, landingSpeedMetersPerSecond: recommended.landingSpeedMetersPerSecond,
               maxAltitudeMeters: recommended.maxAltitudeMeters, maxWindMetersPerSecond: recommended.maxWindMetersPerSecond,
               maxGustMetersPerSecond: recommended.maxGustMetersPerSecond
-            }))} />
-        </>}
+            }))} />}
         <section className="route-builder">
           <div className="builder-section-title"><span>02</span><div><h2>Flight waypoints &amp; geofence</h2><p>{flightMode === "manual" ? "Manual operation: choose Polygon or Circular fence below to draw permitted flight zones on the map, and place your planned waypoints." : "Start with Takeoff/Home. Finish with Land at the last point, or Return/RTL to visit it and return to FC Home."}</p></div><button type="button" className="text-action" disabled={!waypoints.length} onClick={() => { if (window.confirm("Clear all waypoints?")) { setWaypoints([]); setError(""); } }}>CLEAR ROUTE</button></div>
           {geofenceWarning && <p className="form-warning" role="status"><AlertTriangle size={17} aria-hidden="true" /><span>{geofenceWarning}</span></p>}
