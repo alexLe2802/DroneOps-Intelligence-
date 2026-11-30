@@ -136,20 +136,29 @@ class FlightControl:
                 'landedObservedAtUtc': self.landed_observed_at}
 
     def request_parameters(self, link):
-        if self.clock() - self.parameters_requested < 20:
+        now = self.clock()
+        if now - self.parameters_requested < 5:
             return
         heartbeat = self.fresh('HEARTBEAT')
         if not heartbeat:
             return
-        names = ('WPNAV_SPEED', 'WPNAV_SPEED_UP', 'WPNAV_SPEED_DN', 'WPNAV_RADIUS', 'LAND_SPEED',
-                 'WP_SPD', 'WP_SPD_UP', 'WP_SPD_DN', 'WP_RADIUS_M', 'LAND_SPD_MS', 'LAND_SPD_HIGH_MS', 'RTL_ALT_M', 'RTL_SPEED_MS', 'BATT_CAPACITY') if heartbeat.autopilot == 3 else (
-                 'MPC_XY_CRUISE', 'MPC_XY_VEL_MAX', 'MPC_Z_V_AUTO_UP', 'MPC_Z_V_AUTO_DN',
-                 'MPC_TKO_SPEED', 'MPC_LAND_SPEED', 'NAV_ACC_RAD', 'GF_MAX_VER_DIST', 'BAT1_CAPACITY') if heartbeat.autopilot == 12 else ()
         if heartbeat.autopilot == 3:
-            names = tuple(dict.fromkeys((*names, *ARDUCOPTER_RECOVERY_PARAMETERS, 'ARMING_SKIPCHK', 'RALLY_TOTAL', 'RTL_ALT_TYPE')))
-        for name in names:
+            names = ('ARMING_SKIPCHK', 'FS_EKF_ACTION', 'WP_RADIUS_M', 'RALLY_TOTAL', 'RTL_ALT_TYPE',
+                     'WP_SPD', 'WP_SPD_UP', 'WP_SPD_DN', 'LAND_SPD_MS', 'LAND_SPD_HIGH_MS', 'RTL_ALT_M', 'RTL_SPEED_MS',
+                     'WPNAV_SPEED', 'WPNAV_SPEED_UP', 'WPNAV_SPEED_DN', 'WPNAV_RADIUS', 'LAND_SPEED', 'BATT_CAPACITY',
+                     *ARDUCOPTER_RECOVERY_PARAMETERS)
+            names = tuple(dict.fromkeys(names))
+        elif heartbeat.autopilot == 12:
+            names = ('MPC_XY_CRUISE', 'MPC_XY_VEL_MAX', 'MPC_Z_V_AUTO_UP', 'MPC_Z_V_AUTO_DN',
+                     'MPC_TKO_SPEED', 'MPC_LAND_SPEED', 'NAV_ACC_RAD', 'GF_MAX_VER_DIST', 'BAT1_CAPACITY')
+        else:
+            return
+        due = [name for name in names if name not in self.parameters or now - self.parameters[name][1] >= 40]
+        if not due:
+            return
+        for name in due:
             link.mav.param_request_read_send(self.system, self.component, name.encode('ascii'), -1)
-        self.parameters_requested = self.clock()
+        self.parameters_requested = now
 
     def grounded(self):
         evidence = self.evidence()
