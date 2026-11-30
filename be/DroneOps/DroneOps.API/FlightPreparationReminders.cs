@@ -56,13 +56,8 @@ public sealed class FlightPreparationReminders(AppDbContext db, MissionAutomatio
             }
             else
             {
-                if (!state.DroneConnected || !state.PreflightReady || state.ConfirmationRecorded) return;
-                var cutoff = now.AddMinutes(-2);
-                if (await db.Notifications.AnyAsync(n => n.RecipientUserId == mission.CreatedBy && n.ReferenceId == id
-                    && n.Type == ConfirmType && n.CreatedAt > cutoff, ct)) return;
-                type = ConfirmType;
-                title = "Confirm automatic flight preparation";
-                message = $"Drone data and preflight checks for '{mission.Name}' are ready. Review and confirm in Live Monitoring before the mission ends.";
+                // Pilot confirmation notification step is disabled; pilots launch directly via START MISSION in Live Monitoring.
+                return;
             }
             // Recheck the clock immediately before publishing, including slow preflight/database reads.
             if (DateTimeOffset.UtcNow >= state.EndsAt) return;
