@@ -10,7 +10,7 @@ public sealed class TelemetryMonitoringOptions
     public decimal? MinimumAltitudeMslMeters { get; set; }
     public decimal? MaximumAltitudeMslMeters { get; set; }
 
-    public int CommunicationLossSeconds { get; set; } = 10;
+    public int CommunicationLossSeconds { get; set; } = 25;
 
     public int ScanIntervalSeconds { get; set; } = 1;
 

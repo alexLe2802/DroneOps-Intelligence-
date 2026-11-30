@@ -82,8 +82,9 @@ public sealed class CommunicationLossMonitor : BackgroundService
                     .OrderByDescending(t => t.SourceTimestamp).ThenByDescending(t => t.ReceivedAt)
                     .FirstOrDefault()
             })
-            .Where(x => x.Latest != null && (x.Latest.ReceivedAt < cutoff || x.Latest.SourceTimestamp < sourceCutoff)
-                || x.Latest == null && x.Connection != null && x.Connection.PairedAt < cutoff)
+            .Where(x => (x.Connection == null || x.Connection.LastGatewayAt < cutoff)
+                && (x.Latest != null && (x.Latest.ReceivedAt < cutoff || x.Latest.SourceTimestamp < sourceCutoff)
+                || x.Latest == null && x.Connection != null && x.Connection.PairedAt < cutoff))
             .ToListAsync(cancellationToken);
 
         var raisedIncidents = new List<(Guid IncidentId, Guid PilotUserId)>();

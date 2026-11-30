@@ -481,7 +481,12 @@ def main():
                               (terminal_color('GPS ' + status, color), fix, satellite_text, time.monotonic() - seen,
                                'available' if lat is not None else 'unavailable'), flush=True)
                     last_gps_report = time.monotonic()
-                if time.monotonic() - last_sent >= 1 and state.revision != sent_revision and time.monotonic() - identity_seen <= 15:
+                heartbeat_alive = state.heartbeat_at is not None and time.monotonic() - state.heartbeat_at <= 5
+                due_sample = state.revision != sent_revision or (heartbeat_alive and time.monotonic() - last_sent >= 3)
+                if time.monotonic() - last_sent >= 1 and due_sample and time.monotonic() - identity_seen <= 30:
+                    if state.revision == sent_revision:
+                        state.observed_at = dt.datetime.now(dt.timezone.utc).isoformat()
+                        state.source_event = str(uuid.uuid4())
                     sample = state.sample(session)
                     if sample is not None:
                         entry = (str(uuid.uuid4()), sample, time.monotonic())
