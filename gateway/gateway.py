@@ -66,7 +66,7 @@ def websocket_endpoint(value, allow_insecure=False):
 
 def open_gateway_socket(endpoint, session=None, pairing=None):
     import websocket
-    connection = websocket.create_connection(endpoint, timeout=10, enable_multithread=True)
+    connection = websocket.create_connection(endpoint, timeout=15, enable_multithread=True)
     try:
         if session:
             if session.get('deviceToken'):
@@ -297,12 +297,6 @@ def forward(endpoint, session, pending, stop, failures, controls=None):
             last_heartbeat = 0.0
             last_control = 0.0
             while not stop.is_set():
-                if controls and session.get('executionProtocol') == 1 and time.monotonic() - last_control >= 1:
-                    payload = controls.payload()
-                    if payload:
-                        response = exchange(connection, {'type': 'controlPoll', 'payload': payload}, 'controlAck')
-                        controls.receive(response['payload'], payload)
-                    last_control = time.monotonic()
                 if time.monotonic() - last_heartbeat >= 10:
                     exchange(connection, {'type': 'heartbeat'}, 'heartbeatAck')
                     last_heartbeat = time.monotonic()
@@ -310,13 +304,20 @@ def forward(endpoint, session, pending, stop, failures, controls=None):
                     try:
                         inflight = pending.get(timeout=.5)
                     except queue.Empty:
-                        continue
-                key, sample, captured = inflight
-                if time.monotonic() - captured > 10:
-                    inflight = None
-                    continue
-                exchange(connection, {'type': 'telemetry', 'idempotencyKey': key, 'payload': sample}, 'telemetryAck')
-                inflight = None
+                        inflight = None
+                if inflight is not None:
+                    key, sample, captured = inflight
+                    if time.monotonic() - captured > 10:
+                        inflight = None
+                    else:
+                        exchange(connection, {'type': 'telemetry', 'idempotencyKey': key, 'payload': sample}, 'telemetryAck')
+                        inflight = None
+                if controls and session.get('executionProtocol') == 1 and time.monotonic() - last_control >= 3:
+                    payload = controls.payload()
+                    if payload:
+                        response = exchange(connection, {'type': 'controlPoll', 'payload': payload}, 'controlAck')
+                        controls.receive(response['payload'], payload)
+                    last_control = time.monotonic()
         except GatewayWaiting as error:
             print(str(error), flush=True)
             stop.wait(min(retry_delay, 30))

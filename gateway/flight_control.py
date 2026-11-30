@@ -272,9 +272,9 @@ class FlightControl:
                 source, received, response = self.bridge.responses.get_nowait()
             except queue.Empty:
                 break
-            if source != instance or now - received >= 10:
+            if source != instance or now - received >= 15:
                 continue
-            self.lease = received + min(10, max(0, response.get('leaseSeconds', 0))) if response.get('enabled') else 0
+            self.lease = received + min(15, max(0, response.get('leaseSeconds', 0))) if response.get('enabled') else 0
             if response.get('stage') not in ('Arming', 'Countdown', 'Starting'):
                 self.arm_at = None
             self.prepare_envelope(link, response)

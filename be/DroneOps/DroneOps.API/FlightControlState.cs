@@ -31,9 +31,9 @@ public sealed class FlightControlState
     [System.Text.Json.Serialization.JsonIgnore]
     public FlightControlCommand? Pending => Commands.LastOrDefault(c => c.Result == null);
 
-    public bool Fresh(DateTimeOffset now) => EvidenceAt is { } seen && seen <= now && now - seen <= TimeSpan.FromSeconds(10);
+    public bool Fresh(DateTimeOffset now) => EvidenceAt is { } seen && seen <= now && now - seen <= TimeSpan.FromSeconds(15);
     public bool OnGround(DateTimeOffset now) => Fresh(now) && Evidence?.LandedState == 1;
-    public bool PilotPresent(DateTimeOffset now) => PilotAt is { } seen && seen <= now && now - seen <= TimeSpan.FromSeconds(10);
+    public bool PilotPresent(DateTimeOffset now) => PilotAt is { } seen && seen <= now && now - seen <= TimeSpan.FromSeconds(15);
 
     public void Cancel(string reason)
     {
