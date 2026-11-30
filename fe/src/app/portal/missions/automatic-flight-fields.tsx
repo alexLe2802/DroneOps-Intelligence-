@@ -7,7 +7,7 @@ import RecoveryEnergyProfileFields from "./recovery-energy-profile";
 export const defaultAutomaticLimits = (): AutomaticFlightLimits => ({
   takeoffSpeedMetersPerSecond: 2, climbSpeedMetersPerSecond: 2,
   descentSpeedMetersPerSecond: 1.5, landingSpeedMetersPerSecond: 0.7,
-  maxAltitudeMeters: 30, maxWindMetersPerSecond: 3, maxGustMetersPerSecond: 5,
+  maxAltitudeMeters: 30, maxWindMetersPerSecond: 8, maxGustMetersPerSecond: 12,
   policyVersion: "multicopter-envelope-v2",
 });
 const groups = (v2: boolean) => [
@@ -19,8 +19,8 @@ const groups = (v2: boolean) => [
   ] },
   { title: "Altitude & weather", fields: [
     ["maxAltitudeMeters", "Altitude ceiling", "m", 10.1, 30],
-    ["maxWindMetersPerSecond", "Wind limit", "m/s", 0.1, 3],
-    ["maxGustMetersPerSecond", "Gust limit", "m/s", 0.1, 5],
+    ["maxWindMetersPerSecond", "Wind limit", "m/s", 0.1, v2 ? 12 : 3],
+    ["maxGustMetersPerSecond", "Gust limit", "m/s", 0.1, v2 ? 15 : 5],
   ] },
 ] as const;
 export default function AutomaticFlightFields({ value, onChange }: { value: AutomaticFlightLimits; onChange: (value: AutomaticFlightLimits) => void }) {
