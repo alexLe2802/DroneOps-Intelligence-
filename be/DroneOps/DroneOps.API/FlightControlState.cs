@@ -88,6 +88,12 @@ public sealed class FlightControlState
         {
             command.Result = "Failed"; Stage = "Failed"; LaunchAt = null;
             StartRequestedAt = null; StartOperationId = null;
+            if (command.Action == "Arm" && OnGround(now) && Evidence?.Armed == false)
+            {
+                DispatchAttemptedAt = null;
+                DispatchDeadline = null;
+                DispatchId = null;
+            }
             Message = "FC rejected the command or verification failed. Review the aircraft before trying again.";
             return;
         }

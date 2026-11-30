@@ -166,6 +166,7 @@ class FlightControl:
 
     def finish(self, succeeded):
         if self.active:
+            print('Flight command %s finished: succeeded=%s uploadedHash=%s' % (self.active.get('action'), succeeded, self.uploaded_hash), flush=True)
             with self.bridge.lock:
                 self.bridge.report = {'commandId': self.active['id'], 'succeeded': succeeded,
                                       'uploadedHash': self.uploaded_hash}
@@ -247,6 +248,7 @@ class FlightControl:
         else:
             command = 300 if action == 'Start' else 400
             if kind == 'COMMAND_ACK' and message.command == command:
+                print('FC COMMAND_ACK cmd=%s result=%s' % (message.command, message.result), flush=True)
                 if message.result == 5:  # IN_PROGRESS is not success.
                     return
                 if message.result != 0:
@@ -375,6 +377,9 @@ class FlightControl:
     def begin(self, link, response):
         evidence = self.evidence()
         action = self.active['action']
+        print('Executing flight command: %s (stage=%s armed=%s landed=%s preArm=%s envOk=%s)' % (
+            action, response.get('stage'), evidence['armed'], evidence['landedState'],
+            evidence['preArmReady'], self.envelope.verified_hash == response.get('requiredEnvelopeHash')), flush=True)
         if action in ('Arm', 'Start'):
             version = self.fresh('AUTOPILOT_VERSION', 15)
             uid = int(getattr(version, 'uid', 0)) if version else 0
