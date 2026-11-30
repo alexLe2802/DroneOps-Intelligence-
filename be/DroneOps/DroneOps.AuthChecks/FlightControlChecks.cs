@@ -27,15 +27,15 @@ internal static class FlightControlChecks
         state.EvidenceAt = now.AddSeconds(9); state.PilotAt = now.AddSeconds(9);
         state.Tick(now.AddSeconds(9), true);
         Check(state.Stage == "Countdown" && state.Pending == null, "countdown does not send start before deadline");
-        state.Tick(now.AddSeconds(20), true);
+        state.Tick(now.AddSeconds(25), true);
         Check(state.Stage == "Cancelled" && state.LaunchAt == null, "stale FC/pilot cancels countdown");
-        state.EvidenceAt = now.AddSeconds(21); state.PilotAt = now.AddSeconds(21);
-        state.Tick(now.AddSeconds(21), true);
+        state.EvidenceAt = now.AddSeconds(26); state.PilotAt = now.AddSeconds(26);
+        state.Tick(now.AddSeconds(26), true);
         Check(state.Stage == "Cancelled", "reconnection never resumes countdown");
         foreach (var cause in new[] { "consent", "pilot", "ground", "navigation", "disarmed" })
         {
             state = Ready(true); state.Stage = "Countdown"; state.LaunchAt = now.AddSeconds(10);
-            if (cause == "pilot") state.PilotAt = now.AddSeconds(-11);
+            if (cause == "pilot") state.PilotAt = now.AddSeconds(-16);
             if (cause == "ground") state.Evidence = state.Evidence! with { LandedState = null };
             if (cause == "navigation") state.Evidence = state.Evidence! with { NavigationReady = false };
             if (cause == "disarmed") state.Evidence = state.Evidence! with { Armed = false };
