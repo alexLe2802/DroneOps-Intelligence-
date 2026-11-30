@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Account } from "@/lib/auth/types";
 import { acknowledgeIncident, getIncident, getIncidentHistory, resolveIncident, type IncidentTransition } from "@/lib/portal/client";
 import type { IncidentDetail } from "@/lib/portal/types";
-import IncidentMap from "../incident-map";
+import IncidentMap, { hasCoordinates } from "../incident-map";
 import styles from "./incident-detail.module.css";
 
 type EvidenceRecord = Record<string, unknown>;
@@ -130,6 +130,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
   const status = keyOf(incident.status);
   const latitude = numberOf(evidence, "latitude") ?? incident.latitude;
   const longitude = numberOf(evidence, "longitude") ?? incident.longitude;
+  const hasFix = hasCoordinates(latitude, longitude);
   const altitude = numberOf(evidence, "altitude");
   const speed = numberOf(evidence, "speed");
   const battery = numberOf(evidence, "batteryPercent");
@@ -218,7 +219,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
       </div>
     </header>
 
-    <div className={styles.investigationGrid}>
+    <div className={styles.investigationGrid} data-has-fix={hasFix}>
       <section className={styles.telemetryPanel}>
         <PanelHeader label="TELEMETRY FREEZE-FRAME" value="TRIGGER SNAPSHOT" />
         <div className={styles.triggerTime}><span>EXACT TRIGGER TIMESTAMP <small>FR-16.1</small></span><b>{formatDate(sourceTimestamp ?? incident.createdAt)}</b></div>
@@ -230,7 +231,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
           <MetricCard label="BOARD TEMPERATURE" value={metric(temperature, " C")} tone="amber" />
           <MetricCard label="FLIGHT MODE" value={flightMode ?? "Not captured"} tone="cyan" />
         </div>
-        <div className={styles.positionReadout}><span>LAST KNOWN FIX</span><b>{latitude !== null && longitude !== null ? `${latitude.toFixed(5)} N, ${longitude.toFixed(5)} E` : "Position not captured"}</b><small>SOURCE: {sourceId ?? "Unavailable"}</small></div>
+        <div className={styles.positionReadout}><span>LAST KNOWN FIX</span><b>{hasFix ? `${latitude.toFixed(5)} N, ${longitude!.toFixed(5)} E` : "Position not captured"}</b><small>SOURCE: {sourceId ?? "Unavailable"}</small></div>
         <div className={styles.rulePanel}><span>APPLIED MONITORING RULE</span><b>{incident.appliedRule ?? "Rule unavailable"}</b><p>Threshold: {incident.threshold ?? "Not defined"}</p></div>
         <div className={styles.streamPanel}>
           <header><span>TELEMETRY EVIDENCE BUFFER</span><b>{entries.length} FIELDS</b></header>
@@ -238,8 +239,8 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
         </div>
       </section>
 
-      <section className={styles.spatialPanel}>
-        <PanelHeader label="SPATIAL INCIDENT CONTEXT" value={latitude !== null && longitude !== null ? "GPS FIX AVAILABLE" : "NO GPS FIX"} />
+      {hasFix && <section className={styles.spatialPanel}>
+        <PanelHeader label="SPATIAL INCIDENT CONTEXT" value="GPS FIX AVAILABLE" />
         <IncidentMap latitude={latitude} longitude={longitude} uavCode={incident.uavCode} />
         <div className={styles.mapLegend}><span><i />LAST KNOWN FIX</span><span>WGS84 / INCIDENT SNAPSHOT</span></div>
         <div className={styles.spatialFacts}>
@@ -249,7 +250,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
           <div><span>RECEIVED AT</span><b>{formatDate(receivedAt)}</b></div>
         </div>
         <div className={styles.integrityStrip}><i /><span>SPATIAL EVIDENCE IS READ-ONLY AND PRESERVED WITH THE INCIDENT RECORD</span></div>
-      </section>
+      </section>}
 
       <aside className={styles.actionPanel}>
         <PanelHeader label="RESOLUTION & ACTION LOG" value={status === "resolved" ? "CLOSED" : "ACTION REQUIRED"} />

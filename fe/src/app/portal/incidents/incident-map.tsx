@@ -7,7 +7,7 @@ import styles from "./incident-management.module.css";
 
 const DEFAULT_CENTER: Leaflet.LatLngTuple = [10.7769, 106.7009];
 
-function hasCoordinates(latitude: number | null, longitude: number | null): latitude is number {
+export function hasCoordinates(latitude: number | null, longitude: number | null): latitude is number {
   return latitude !== null && longitude !== null && Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
 }
 

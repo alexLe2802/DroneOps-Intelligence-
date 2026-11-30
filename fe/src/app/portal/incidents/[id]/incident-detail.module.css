@@ -268,3 +268,8 @@
 @media (max-width: 600px) {
   .metricGrid, .spatialFacts, .actionControls > div { grid-template-columns: 1fr; }
 }
+
+@media (min-width: 1051px) {
+  .investigationGrid[data-has-fix="false"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .investigationGrid[data-has-fix="false"] .actionPanel { grid-column: auto; }
+}

@@ -84,12 +84,12 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
   return <div className={styles.reportPage}>
     <header className={styles.reportHeading}>
       <div><Link className={styles.reportBackButton} href={archiveHref(new URLSearchParams(returnScope))}><ArrowLeft size={15} strokeWidth={2} aria-hidden="true" /> BACK TO FLIGHT HISTORY</Link><p>POST-FLIGHT DEBRIEF · REVISION {report.revision}</p><h1>{report.missionName}</h1><span>{report.missionDescription || "No mission description was recorded."}</span></div>
-      <div className={styles.reportHeadingActions}><span className={`${styles.generationState} ${styles[report.generationStatus.toLowerCase()] ?? ""}`}>{label(report.generationStatus)}</span>{role === "operation_manager" && <button type="button" onClick={() => setDialogOpen(true)} disabled={busy}>REGENERATE REPORT</button>}</div>
+      <div className={styles.reportHeadingActions}><span className={`${styles.generationState} ${styles[report.generationStatus.toLowerCase()] ?? ""}`}>Report {label(report.generationStatus)}</span>{role === "operation_manager" && <button type="button" onClick={() => setDialogOpen(true)} disabled={busy}>REGENERATE REPORT</button>}</div>
     </header>
 
     {!available && <section className={`${styles.reportNotice} ${report.generationStatus === "Failed" ? styles.noticeDanger : ""}`} role="status"><b>REPORT {report.generationStatus.toUpperCase()}</b><span>{report.failureReason || "This report is not currently available as a finalized snapshot."}</span></section>}
     {!!unavailable.length && <section className={styles.reportNotice} role="status"><span>{unavailable.join(", ")} could not be loaded. Missing source responses do not mean zero records.</span><button type="button" onClick={()=>void load()}>Retry sources</button></section>}
-    {notice && <section className={styles.reportNotice} role="status"><b>REQUEST ACCEPTED</b><span>{notice}</span><button type="button" onClick={() => setNotice("")}>DISMISS</button></section>}
+    {report.generationStatus === "Queued" && notice && <section className={styles.reportNotice} role="status"><b>REQUEST ACCEPTED</b><span>{notice}</span><button type="button" onClick={() => setNotice("")}>DISMISS</button></section>}
     {Boolean(error) && <section className={`${styles.reportNotice} ${styles.noticeDanger}`} role="alert"><b>REQUEST FAILED</b><span>{error instanceof Error ? error.message : "Unable to process this report."}</span><button type="button" onClick={() => setError(null)}>DISMISS</button></section>}
 
     <section className={styles.reportMetrics} aria-label="Flight summary">
