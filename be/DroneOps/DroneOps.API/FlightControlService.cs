@@ -332,14 +332,19 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                 StartedAt = now };
             db.MissionFlightExecutions.Add(execution);
             mission.Status = "InProgress"; state.FlightObservedAt = now;
+            state.MaxMissionCurrent = evidence.MissionCurrent ?? 0;
             state.Stage = "Running"; state.Message = "Trusted FC evidence confirms in-air mission execution.";
         }
         if (execution == null || execution.CompletedAt != null) return;
         if (evidence.Armed == true && evidence.LandedState is 2 or 3) state.Stage = "Running";
+        if (evidence.MissionCurrent is { } currentSeq && currentSeq > state.MaxMissionCurrent)
+            state.MaxMissionCurrent = currentSeq;
         var planned = JsonSerializer.Deserialize<int[]>(execution.WaypointCommandsJson)!;
         var reached = (JsonSerializer.Deserialize<int[]>(execution.ReachedCommandsJson) ?? []).ToHashSet();
         var approved = JsonSerializer.Deserialize<DroneOps.Application.DTOs.Request.Missions.CreateMissionRequest>(execution.ApprovedPlanJson, Json);
-        var returnsHome = string.Equals(approved?.Waypoints.OrderBy(w => w.SequenceOrder).LastOrDefault()?.ActionType, "Return", StringComparison.OrdinalIgnoreCase);
+        var orderedWaypoints = approved?.Waypoints.OrderBy(w => w.SequenceOrder).ToList();
+        var startsWithTakeoff = string.Equals(orderedWaypoints?.FirstOrDefault()?.ActionType, "TakeOff", StringComparison.OrdinalIgnoreCase);
+        var returnsHome = string.Equals(orderedWaypoints?.LastOrDefault()?.ActionType, "Return", StringComparison.OrdinalIgnoreCase);
         foreach (var seq in evidence.ReachedCommands ?? [])
             if (planned.Contains(seq) && (!returnsHome || seq != planned[^1]) || returnsHome && seq == planned[^1] - 1)
                 reached.Add(seq);
@@ -351,16 +356,13 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         }
         if (state.LandedSamples >= 2)
         {
-            var allBeforeLand = planned.SkipLast(1).All(reached.Contains);
-            var atTerminal = evidence.MissionCurrent >= planned[^1];
-            var completed = allBeforeLand && (returnsHome
-                ? reached.Contains(planned[^1] - 1) && (atTerminal || (evidence.ReachedCommands ?? []).Contains(planned[^1]))
-                : atTerminal || reached.Contains(planned[^1]));
+            var completed = HasReachedPlannedRoute(planned, reached, evidence.MissionCurrent, state.MaxMissionCurrent,
+                evidence.ReachedCommands, startsWithTakeoff, returnsHome);
             if (completed && returnsHome)
             {
                 var position = await db.TelemetryRecords.AsNoTracking().Where(t => t.MissionId == mission.Id && t.IsValid
-                    && t.SourceTimestamp >= now.AddSeconds(-5) && t.SourceTimestamp <= now
-                    && t.ReceivedAt >= now.AddSeconds(-5) && t.ReceivedAt <= now)
+                    && t.SourceTimestamp >= now.AddSeconds(-15) && t.SourceTimestamp <= now.AddSeconds(5)
+                    && t.ReceivedAt >= now.AddSeconds(-15) && t.ReceivedAt <= now.AddSeconds(5))
                     .OrderByDescending(t => t.SourceTimestamp).FirstOrDefaultAsync(ct);
                 completed = position?.Latitude is { } latitude && position.Longitude is { } longitude
                     && evidence.HomeLatitudeDegrees is { } homeLat && evidence.HomeLongitudeDegrees is { } homeLon
@@ -376,13 +378,33 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                     UAVId = connection.UavId, SourceId = $"gateway-{connection.Id:N}",
                     IdempotencyKey = $"execution-terminal:{mission.Id:N}", EventType = completed ? "MISSION_COMPLETED" : "MISSION_ABORTED",
                     CompletedAt = now, ReceivedAt = now, IsTrusted = true,
-                    Evidence = JsonSerializer.Serialize(new { state.DispatchId, execution.CompiledHash, landedState = evidence.LandedState, evidence.Armed, reached, evidence.MissionCurrent }, Json) });
+                    Evidence = JsonSerializer.Serialize(new { state.DispatchId, execution.CompiledHash, landedState = evidence.LandedState, evidence.Armed, reached, evidence.MissionCurrent, state.MaxMissionCurrent }, Json) });
                 db.PostFlightReports.Add(new PostFlightReport { Id = Guid.NewGuid(), MissionId = mission.Id,
                     Status = execution.Outcome, GenerationStatus = "Queued", CoveredTelemetryFrom = execution.StartedAt,
                     CoveredTelemetryThrough = now, CreatedAt = now, GenerationReason = "Trusted FC terminal observation" });
             }
         }
         execution.ReachedCommandsJson = JsonSerializer.Serialize(reached.Order().ToArray());
+    }
+
+    public static bool HasReachedPlannedRoute(int[] planned, IReadOnlySet<int> reached, int? missionCurrent,
+        int maxMissionCurrent, IReadOnlyCollection<int>? latestReached, bool startsWithTakeoff, bool returnsHome)
+    {
+        if (planned.Length == 0) return false;
+        // ArduCopter does not always emit MISSION_ITEM_REACHED for NAV_TAKEOFF (planned[0])
+        // and resets MISSION_CURRENT to 0 after RTL lands and disarms.
+        var requiredBeforeTerminal = startsWithTakeoff ? planned.Skip(1).SkipLast(1) : planned.SkipLast(1);
+        var allBeforeLand = requiredBeforeTerminal.All(reached.Contains);
+        var terminalSeq = planned[^1];
+        var atTerminal = (missionCurrent ?? 0) >= terminalSeq || maxMissionCurrent >= terminalSeq;
+        if (returnsHome)
+        {
+            var arrivalSeq = terminalSeq - 1;
+            return allBeforeLand
+                && reached.Contains(arrivalSeq)
+                && (atTerminal || (latestReached?.Contains(terminalSeq) ?? false) || maxMissionCurrent >= arrivalSeq);
+        }
+        return allBeforeLand && (atTerminal || reached.Contains(terminalSeq));
     }
 
     private async Task ReconcileObservedAsync(Mission mission, DroneConnection connection, FlightControlState state,
@@ -394,8 +416,8 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         {
             freshSample = await db.TelemetryRecords.AsNoTracking()
                 .Where(t => t.MissionId == mission.Id && t.UAVId == connection.UavId && t.IsValid
-                    && t.SourceTimestamp >= now.AddSeconds(-5) && t.SourceTimestamp <= now
-                    && t.ReceivedAt >= now.AddSeconds(-5) && t.ReceivedAt <= now)
+                    && t.SourceTimestamp >= now.AddSeconds(-15) && t.SourceTimestamp <= now.AddSeconds(5)
+                    && t.ReceivedAt >= now.AddSeconds(-15) && t.ReceivedAt <= now.AddSeconds(5))
                 .OrderByDescending(t => t.SourceTimestamp)
                 .FirstOrDefaultAsync(ct);
         }

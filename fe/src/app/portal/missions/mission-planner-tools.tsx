@@ -96,8 +96,8 @@ export default function MissionPlannerTools({
   return (
     <div className={compact ? styles.compact : styles.bar}>
       {!compact && (
-        <span className={styles.homeReadout} title={home.source === "plannedHome" ? "Planned Home coordinates" : "WP1 / Home coordinates for Mission Planner SITL"}>
-          Home GPS <code>{homeText}</code>
+        <span className={styles.homeReadout} title="Waypoint 1 coordinates are exported as Home (Seq 0) in .waypoints">
+          Home GPS (WP1) <code>{homeText}</code>
         </span>
       )}
       <button

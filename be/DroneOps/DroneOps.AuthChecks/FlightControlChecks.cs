@@ -69,6 +69,18 @@ internal static class FlightControlChecks
         Check(!state.Fresh(now), "future evidence cannot satisfy freshness");
         state = Ready(); state.PilotAt = now.AddSeconds(1);
         Check(!state.PilotPresent(now), "future pilot timestamp cannot satisfy presence");
+        Check(FlightControlService.HasReachedPlannedRoute([1, 3, 4, 5, 6, 7, 8, 10], new HashSet<int>([3, 4, 5, 6, 7, 8, 9]), 0, 10, [], true, true),
+            "ArduCopter RTL mission completes when NAV_TAKEOFF is omitted from reached and MISSION_CURRENT resets to 0 on disarm");
+        Check(FlightControlService.HasReachedPlannedRoute([1, 3, 4, 5, 6, 7, 8, 10], new HashSet<int>([3, 4, 5, 6, 7, 8, 9]), 0, 9, [], true, true),
+            "ArduCopter RTL mission completes when final waypoint before RTL was reached and RTL finished between polls");
+        Check(!FlightControlService.HasReachedPlannedRoute([1, 3, 4, 5, 6, 7, 8, 10], new HashSet<int>([3, 4, 5, 7, 8, 9]), 0, 10, [], true, true),
+            "RTL mission stays aborted if an intermediate waypoint was skipped");
+        Check(!FlightControlService.HasReachedPlannedRoute([1, 3, 4, 5, 6, 7, 8, 10], new HashSet<int>([3, 4, 5, 6, 7, 8]), 0, 10, [], true, true),
+            "RTL mission stays aborted if the arrival waypoint before RTL was never reached");
+        Check(FlightControlService.HasReachedPlannedRoute([1, 3, 4], new HashSet<int>([3]), 0, 4, [], true, false),
+            "Land mission completes when terminal LAND seq was observed in MaxMissionCurrent before disarm reset");
+        Check(!FlightControlService.HasReachedPlannedRoute([1, 3, 4], new HashSet<int>([3]), 0, 3, [], true, false),
+            "Land mission stays aborted if terminal LAND seq was never reached");
         Console.WriteLine($"Flight control checks passed: {passed}");
     }
 }
