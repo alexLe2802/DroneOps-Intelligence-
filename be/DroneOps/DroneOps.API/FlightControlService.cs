@@ -111,7 +111,9 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         return await Locked(id, actor, async (mission, row, state) =>
         {
             var now = Now;
-            var ready = await preparation.ReadAsync(id, actor, ct);
+            row.LastPresenceAt = now;
+            state.PilotAt = now;
+            var ready = await preparation.ReadAsync(mission, row, ct);
             if (state.StartOperationId == operationId || state.Commands.Any(c => c.Id == operationId))
                 return View(mission, state, ready, now);
             state.Tick(now, Authorized(ready, now) && Enabled && EnvelopeVerified(state));
@@ -133,15 +135,13 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                 throw new InvalidOperationException(eligibilityBlock);
             if (!CanStart(mission, state, ready, now))
                 throw new InvalidOperationException("Start Mission requires an approved mission before planned end time, fresh bound FC on the ground, verified FC flight limits, and passing FC pre-arm checks.");
-            row.LastPresenceAt = now;
             row.ConfirmedAt = now;
             row.ConfirmedPlanHash = ready.PlanHash;
             row.ConnectionId = state.ConnectionId;
-            state.PilotAt = now;
             state.StartRequestedAt = now;
             state.StartOperationId = operationId;
             await db.SaveChangesAsync(ct);
-            ready = await preparation.ReadAsync(id, actor, ct);
+            ready = await preparation.ReadAsync(mission, row, ct);
             if (!state.UploadVerified)
             {
                 state.Queue("Upload", now);
