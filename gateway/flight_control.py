@@ -391,6 +391,7 @@ class FlightControl:
             self.finish(False)
             return
         if not self.enabled or not response.get('enabled') or self.clock() >= self.lease or not self.grounded() or not timely_command(response, self.active):
+            print('Flight command %s blocked locally (lease/ground/clock check).' % action, flush=True)
             self.finish(False)
             return
         if action == 'Upload':
@@ -450,6 +451,8 @@ class FlightControl:
             safe_mode = hb and ((hb.autopilot == 3 and hb.custom_mode == 5)
                                 or (hb.autopilot == 12 and (hb.custom_mode >> 16) & 255 == 3))
             if not safe_mode or evidence['armed'] or not evidence['preArmReady'] or self.uploaded_hash != self.active['compiledHash']:
+                if not safe_mode:
+                    print('ARM blocked: ArduCopter must be in LOITER mode (PX4 in Hold) before ARM.', flush=True)
                 self.finish(False)
                 return
             link.mav.command_long_send(self.system, self.component, 400, 0, 1, 0, 0, 0, 0, 0, 0)
@@ -504,7 +507,7 @@ def timely_command(response, command):
         expiry = dt.datetime.fromisoformat(command['expiresAt'].replace('Z', '+00:00'))
         age = (now - server).total_seconds()
         remaining = (expiry - now).total_seconds()
-        return -2 <= age < 3 and 0 < remaining <= (62 if command['action'] == 'Upload' else 10)
+        return -5 <= age < 3 and 0 < remaining <= (62 if command['action'] == 'Upload' else 12)
     except (KeyError, ValueError, TypeError, AttributeError):
         return False
 

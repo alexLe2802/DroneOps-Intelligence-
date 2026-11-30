@@ -502,7 +502,10 @@ def main():
             except (OSError, IOError) as error:
                 print('MAVLink link unavailable; reconnecting.')
                 if link:
-                    link.close()
+                    try:
+                        link.close()
+                    except Exception:
+                        pass
                 link = None
                 streams_requested = False
                 state = TelemetryState(args.system_id, args.component_id)
@@ -512,7 +515,10 @@ def main():
     finally:
         stop.set()
         if link:
-            link.close()
+            try:
+                link.close()
+            except Exception:
+                pass
         worker.join(timeout=10)
     if failures:
         raise GatewayError(failures[0])
