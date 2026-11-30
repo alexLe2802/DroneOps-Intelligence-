@@ -76,14 +76,21 @@ public sealed class MissionAutomationService(AppDbContext db, IMissionValidation
     public async Task<FlightPreparation> ReadAsync(Guid id, Guid actor, CancellationToken ct)
     {
         var mission = await OwnedMission(id, actor, ct);
+        var state = await db.MissionAutomationStates.AsNoTracking().SingleOrDefaultAsync(s => s.MissionId == id && s.OwnerId == actor, ct);
+        return await ReadAsync(mission, state, ct);
+    }
+
+    internal async Task<FlightPreparation> ReadAsync(Mission mission, MissionAutomationState? state, CancellationToken ct)
+    {
+        var id = mission.Id;
         var now = DateTimeOffset.UtcNow;
         var start = new DateTimeOffset(DateTime.SpecifyKind(mission.StartTime!.Value, DateTimeKind.Utc));
         var end = new DateTimeOffset(DateTime.SpecifyKind(mission.EndTime ?? mission.StartTime.Value, DateTimeKind.Utc));
         var windowOpen = mission.Status == "Approved" && InConfirmationWindow(now, start, end);
         var hash = MissionValidationService.Hash(mission);
-        var connection = await Connected(mission, now, ct);
-        var gatewayConnected = connection != null || await Connected(mission, now, ct, requireSample: false) != null;
-        var state = await db.MissionAutomationStates.AsNoTracking().SingleOrDefaultAsync(s => s.MissionId == id && s.OwnerId == actor, ct);
+        var gatewayConn = await Connected(mission, now, ct, requireSample: false);
+        var connection = gatewayConn != null && gatewayConn.LastSampleAt >= now.AddSeconds(-15) ? gatewayConn : null;
+        var gatewayConnected = gatewayConn != null;
         var preflight = await db.MissionValidationRuns.AsNoTracking().Where(r => r.MissionId == id && r.Stage == "Preflight")
             .OrderByDescending(r => r.CheckedAt).FirstOrDefaultAsync(ct);
         var freshPreflight = preflight is { IsValid: true, ResultStatus: "Pass" } && preflight.PlanHash == hash

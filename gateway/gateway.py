@@ -296,6 +296,7 @@ def forward(endpoint, session, pending, stop, failures, controls=None):
             retry_delay = 1.0
             last_heartbeat = 0.0
             last_control = 0.0
+            control_interval = 3.0
             while not stop.is_set():
                 if time.monotonic() - last_heartbeat >= 10:
                     exchange(connection, {'type': 'heartbeat'}, 'heartbeatAck')
@@ -312,11 +313,14 @@ def forward(endpoint, session, pending, stop, failures, controls=None):
                     else:
                         exchange(connection, {'type': 'telemetry', 'idempotencyKey': key, 'payload': sample}, 'telemetryAck')
                         inflight = None
-                if controls and session.get('executionProtocol') == 1 and time.monotonic() - last_control >= 3:
+                urgent_control = bool(controls and controls.report is not None)
+                if controls and session.get('executionProtocol') == 1 and (urgent_control or time.monotonic() - last_control >= control_interval):
                     payload = controls.payload()
                     if payload:
                         response = exchange(connection, {'type': 'controlPoll', 'payload': payload}, 'controlAck')
-                        controls.receive(response['payload'], payload)
+                        ack_payload = response.get('payload') or {}
+                        controls.receive(ack_payload, payload)
+                        control_interval = 5.0 if not ack_payload.get('enabled') else 3.0
                     last_control = time.monotonic()
         except GatewayWaiting as error:
             print(str(error), flush=True)

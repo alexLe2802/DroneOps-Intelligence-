@@ -10,17 +10,19 @@ public static class FlightEligibility
         if (id is null) throw new InvalidOperationException("A UAV must be allocated before approval/start.");
         if (db.Database.IsRelational() && db.Database.CurrentTransaction is not null)
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"UAV\" WHERE \"Id\"={id.Value} FOR UPDATE", ct);
-            // Account workflows lock User before Pilot; retain that order while dispatch/approval validates credentials.
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"User\" WHERE \"Id\"=(SELECT \"UserId\" FROM \"Pilot\" WHERE \"Id\"=(SELECT \"PilotId\" FROM \"UAV\" WHERE \"Id\"={id.Value})) FOR SHARE", ct);
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"Pilot\" WHERE \"Id\"=(SELECT \"PilotId\" FROM \"UAV\" WHERE \"Id\"={id.Value}) FOR SHARE", ct);
+            // Account workflows lock User before Pilot; retain that order in a single round-trip.
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                SELECT 1 FROM "UAV" WHERE "Id"={id.Value} FOR UPDATE;
+                SELECT 1 FROM "User" WHERE "Id"=(SELECT "UserId" FROM "Pilot" WHERE "Id"=(SELECT "PilotId" FROM "UAV" WHERE "Id"={id.Value})) FOR SHARE;
+                SELECT 1 FROM "Pilot" WHERE "Id"=(SELECT "PilotId" FROM "UAV" WHERE "Id"={id.Value}) FOR SHARE;
+                """, ct);
         }
     }
     public static async Task<string?> BlockingReasonAsync(AppDbContext db, Mission mission, CancellationToken ct)
     {
-        var uav = await db.UAVs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == mission.UAVId, ct);
+        var uav = await db.UAVs.AsNoTracking().Include(x => x.Pilot).ThenInclude(p => p.User).SingleOrDefaultAsync(x => x.Id == mission.UAVId, ct);
         if (uav is null || uav.Status != "Active") return "An Active approved UAV is required.";
-        var pilot = await db.Pilots.AsNoTracking().Include(x => x.User).SingleOrDefaultAsync(x => x.Id == uav.PilotId, ct);
+        var pilot = uav.Pilot;
         if (pilot?.User is null || pilot.UserId != mission.CreatedBy || !pilot.User.IsActive)
             return "The allocated Operator must be active and own this UAV.";
         if (pilot.LicenseStatus != PilotLicenseStatus.Active)

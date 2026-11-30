@@ -67,6 +67,7 @@ public sealed class CommunicationLossMonitor : BackgroundService
             .Select(r => r.SettingsJson).FirstOrDefaultAsync(cancellationToken);
         var options = revision == null ? _options.CurrentValue : JsonSerializer.Deserialize<TelemetryMonitoringOptions>(revision)!;
         var cutoff = DateTimeOffset.UtcNow.AddSeconds(-Math.Max(1, options.CommunicationLossSeconds));
+        var sourceCutoff = cutoff.AddSeconds(-30);
 
         var candidates = await context.Missions
             .Where(m => ExecutingMissionStatuses.Contains(m.Status))
@@ -81,7 +82,7 @@ public sealed class CommunicationLossMonitor : BackgroundService
                     .OrderByDescending(t => t.SourceTimestamp).ThenByDescending(t => t.ReceivedAt)
                     .FirstOrDefault()
             })
-            .Where(x => x.Latest != null && (x.Latest.ReceivedAt < cutoff || x.Latest.SourceTimestamp < cutoff)
+            .Where(x => x.Latest != null && (x.Latest.ReceivedAt < cutoff || x.Latest.SourceTimestamp < sourceCutoff)
                 || x.Latest == null && x.Connection != null && x.Connection.PairedAt < cutoff)
             .ToListAsync(cancellationToken);
 
