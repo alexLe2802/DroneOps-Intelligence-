@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data;
 using System.Text.Json;
 using DroneOps.Application.Services.Missions;
@@ -11,13 +12,14 @@ namespace DroneOps.API;
 public sealed class FlightControlService(AppDbContext db, MissionAutomationService preparation, IConfiguration configuration, TimeProvider? time = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly ConcurrentDictionary<Guid, (string Signature, DateTimeOffset WrittenAt)> FirmwareDefaultsCache = new();
     private bool Enabled => configuration.GetValue<bool>("FlightExecution:Enabled");
     private DateTimeOffset Now => (time ?? TimeProvider.System).GetUtcNow();
 
     public Task<object> ReadAsync(Guid id, Guid actor, bool presence, CancellationToken ct) => Locked(id, actor, async (mission, row, state) =>
     {
         var now = Now;
-        var ready = await preparation.ReadAsync(id, actor, ct);
+        var ready = await preparation.ReadAsync(mission, row, ct);
         state.Tick(now, Authorized(ready, now) && Enabled && EnvelopeVerified(state));
         if (presence) state.PilotAt = now;
         var sample = ready.DroneConnected && state.Fresh(now)
@@ -25,7 +27,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                 && t.SourceTimestamp >= now.AddSeconds(-15) && t.SourceTimestamp <= now && t.ReceivedAt >= now.AddSeconds(-15) && t.ReceivedAt <= now)
                 .OrderByDescending(t => t.SourceTimestamp).FirstOrDefaultAsync(ct) : null;
         return View(mission, state, ready, now, sample);
-    }, ct);
+    }, ct, lockAircraft: false);
 
     public Task<object> ConfigureAsync(Guid id, Guid actor, string hash, MissionCompileOptions options, CancellationToken ct) => Locked(id, actor, async (mission, row, state) =>
     {
@@ -146,9 +148,16 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         if (evidence.FirmwareParameters is { } snapshot && snapshot.ObservedAtUtc <= observedNow.AddSeconds(2)
             && snapshot.ObservedAtUtc >= observedNow.AddMinutes(-1) && snapshot.Values.Count <= 64)
         {
-            var trustedSnapshot = snapshot with { HardwareIdentity = connection.HardwareIdentity, Source = "FC MAVLink (planning cache; reverify before ARM)" };
-            var cachedJson = JsonSerializer.Serialize(trustedSnapshot, Json);
-            await db.UAVs.Where(u => u.Id == connection.UavId).ExecuteUpdateAsync(u => u.SetProperty(x => x.FirmwareNavigationDefaultsJson, cachedJson), ct);
+            var signature = snapshot.FirmwareVersion + "|" + string.Join(",", snapshot.Values.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}={kv.Value:G9}"));
+            if (!FirmwareDefaultsCache.TryGetValue(connection.UavId, out var cached)
+                || cached.Signature != signature
+                || observedNow - cached.WrittenAt >= TimeSpan.FromMinutes(5))
+            {
+                var trustedSnapshot = snapshot with { HardwareIdentity = connection.HardwareIdentity, Source = "FC MAVLink (planning cache; reverify before ARM)" };
+                var cachedJson = JsonSerializer.Serialize(trustedSnapshot, Json);
+                await db.UAVs.Where(u => u.Id == connection.UavId).ExecuteUpdateAsync(u => u.SetProperty(x => x.FirmwareNavigationDefaultsJson, cachedJson), ct);
+                FirmwareDefaultsCache[connection.UavId] = (signature, observedNow);
+            }
         }
         if (connection.MissionId is not Guid missionId) return new { enabled = false };
         return await Locked(missionId, connection.OwnerId, async (mission, row, state) =>
@@ -190,7 +199,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                     row.ConfirmedAt = null; row.ConfirmedPlanHash = null; row.ConnectionId = null;
                 }
             }
-            var ready = await preparation.ReadAsync(mission.Id, mission.CreatedBy, ct);
+            var ready = await preparation.ReadAsync(mission, row, ct);
             var authorized = Authorized(ready, now) && Enabled && EnvelopeVerified(state) && row.ConfirmedPlanHash == ready.PlanHash && row.ConnectionId == connectionId;
             state.Tick(now, authorized);
             if (report != null) state.Complete(report.CommandId, report.Succeeded, report.UploadedHash, now);
@@ -503,7 +512,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         reason = Enabled ? null : "Aircraft commands are disabled. Enable FlightExecution:Enabled on the backend and --enable-flight-control on the gateway."
     };
 
-    private async Task<object> Locked(Guid id, Guid actor, Func<Mission, MissionAutomationState, FlightControlState, Task<object>> action, CancellationToken ct, bool allowObservedOnly = false)
+    private async Task<object> Locked(Guid id, Guid actor, Func<Mission, MissionAutomationState, FlightControlState, Task<object>> action, CancellationToken ct, bool allowObservedOnly = false, bool lockAircraft = true)
     {
         object? response = null;
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -522,7 +531,8 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             }
             else if (!mission.AutomaticFlightRequested || mission.Status is not ("Approved" or "InProgress" or "Completed" or "Aborted") || mission.StartTime == null)
                 throw new InvalidOperationException("Flight control requires an approved automatic mission.");
-            await FlightEligibility.LockAircraftAsync(db, mission.UAVId, ct);
+            if (lockAircraft)
+                await FlightEligibility.LockAircraftAsync(db, mission.UAVId, ct);
             var row = await db.MissionAutomationStates.SingleOrDefaultAsync(s => s.MissionId == id && s.OwnerId == actor, ct);
             if (row == null) { row = new() { MissionId = id, OwnerId = actor }; db.Add(row); }
             var state = row.ExecutionJson == null ? new() : JsonSerializer.Deserialize<FlightControlState>(row.ExecutionJson, Json) ?? new();
