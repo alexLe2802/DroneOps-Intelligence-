@@ -93,11 +93,11 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
     {Boolean(error) && <section className={`${styles.reportNotice} ${styles.noticeDanger}`} role="alert"><b>REQUEST FAILED</b><span>{error instanceof Error ? error.message : "Unable to process this report."}</span><button type="button" onClick={() => setError(null)}>DISMISS</button></section>}
 
     <section className={styles.reportMetrics} aria-label="Flight summary">
-      <article><span>FLIGHT DURATION</span><strong>{duration(report.totalFlightDurationMinutes)}</strong><small>{dateTime(report.startTime)} to {dateTime(report.endTime)}</small></article>
-      <article><span>TRACK DISTANCE</span><strong>{report.totalDistanceMeters == null ? "N/A" : `${(report.totalDistanceMeters / 1000).toFixed(2)} km`}</strong><small>{report.totalTelemetryRecords} telemetry records</small></article>
-      <article><span>MAX ALTITUDE</span><strong>{metric(report.maxAltitude, "m")}</strong><small>Average {metric(report.avgAltitude, "m")}</small></article>
-      <article><span>BATTERY USE</span><strong>{report.batteryConsumedPercentage == null ? "N/A" : `${report.batteryConsumedPercentage}%`}</strong><small>{report.initialBatteryLevel == null ? "N/A" : `${report.initialBatteryLevel}%`} to {report.finalBatteryLevel == null ? "N/A" : `${report.finalBatteryLevel}%`}</small></article>
-      <article><span>INCIDENT RECORDS</span><strong className={report.totalIncidents ? styles.metricAlert : ""}>{report.totalIncidents}</strong><small>{report.safetyEvaluation || "No safety evaluation"}</small></article>
+      <article><span>FLIGHT DURATION</span><strong>{report.totalTelemetryRecords > 0 ? duration(report.totalFlightDurationMinutes) : "N/A"}</strong></article>
+      <article><span>TRACK DISTANCE</span><strong>{report.totalDistanceMeters == null ? "N/A" : `${(report.totalDistanceMeters / 1000).toFixed(2)} km`}</strong></article>
+      <article><span>MAX ALTITUDE</span><strong>{metric(report.maxAltitude, "m")}</strong></article>
+      <article><span>BATTERY USE</span><strong>{report.batteryConsumedPercentage == null ? "N/A" : `${report.batteryConsumedPercentage}%`}</strong></article>
+      <article><span>INCIDENT RECORDS</span><strong className={report.totalIncidents ? styles.metricAlert : ""}>{report.totalIncidents}</strong></article>
     </section>
 
     <section className={styles.reportGrid}>

@@ -80,7 +80,7 @@ export default function RegistrationTemplatePicker({ kind, onApply, disabled }: 
         <label className={styles.fieldLabel} htmlFor={inputId}>Import completed template</label>
         <input
           id={inputId}
-          className={styles.fileInput}
+          className="droneops-file-picker"
           type="file"
           accept=".txt,text/plain"
           disabled={disabled}
