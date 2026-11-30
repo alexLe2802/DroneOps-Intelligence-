@@ -151,7 +151,7 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
         setTelemetry(next); setStreamState("live");
         if (next.missionStatus) {
           const liveStatus = next.missionStatus;
-          setMission(current => current && current.id === next.missionId && current.status !== liveStatus ? { ...current, status: liveStatus } : current);
+          setMission(current => current && current.id === next.missionId && current.status !== liveStatus ? { ...current, status: liveStatus as MissionDetail["status"] } : current);
           setMissions(current => current?.some(item => item.missionId === next.missionId && item.missionStatus !== liveStatus)
             ? current.map(item => item.missionId === next.missionId ? { ...item, missionStatus: liveStatus } : item)
             : current);
