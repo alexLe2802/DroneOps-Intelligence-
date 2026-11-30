@@ -387,6 +387,26 @@ class FlightControlTests(unittest.TestCase):
         self.response('Arm', serverNow=(dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=4)).isoformat())
         self.link.mav.command_long_send.assert_not_called()
 
+    def test_sitl_firmware_flag_is_opt_in_and_localhost_only(self):
+        from gateway import is_local_sitl_device
+        self.assertTrue(self.control._supported_firmware_version('4.7.1'))
+        self.assertFalse(self.control._supported_firmware_version('4.8.0'))
+        self.assertTrue(self.control._supported_sw_version(0x04070100))
+        self.assertFalse(self.control._supported_sw_version(0x04080000))
+        sitl = FlightControl(1, 1, self.bridge, enabled=True, clock=lambda: self.now, allow_sitl_firmware=True)
+        self.assertTrue(sitl._supported_firmware_version('4.7.1'))
+        self.assertTrue(sitl._supported_firmware_version('4.7.3'))
+        self.assertTrue(sitl._supported_firmware_version('4.8.0'))
+        self.assertFalse(sitl._supported_firmware_version('4.6.0'))
+        self.assertTrue(sitl._supported_sw_version(0x04080000))
+        self.assertFalse(sitl._supported_sw_version(0x04060000))
+        self.assertTrue(is_local_sitl_device('tcp:127.0.0.1:5762'))
+        self.assertTrue(is_local_sitl_device('udpin:127.0.0.1:14551'))
+        self.assertTrue(is_local_sitl_device('tcp:localhost:5762'))
+        self.assertFalse(is_local_sitl_device('COM3'))
+        self.assertFalse(is_local_sitl_device('/dev/ttyACM0'))
+        self.assertFalse(is_local_sitl_device('udpin:192.168.1.5:14551'))
+
 
 if __name__ == '__main__':
     unittest.main()

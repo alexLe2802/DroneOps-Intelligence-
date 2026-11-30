@@ -51,9 +51,10 @@ class ControlBridge:
 
 
 class FlightControl:
-    def __init__(self, system, component, bridge, enabled=False, clock=time.monotonic):
+    def __init__(self, system, component, bridge, enabled=False, clock=time.monotonic, allow_sitl_firmware=False):
         self.system, self.component, self.bridge = system, component, bridge
         self.enabled, self.clock = enabled, clock
+        self.allow_sitl_firmware = bool(allow_sitl_firmware)
         self.seen = {}
         self.instance = None
         self.uploaded_hash = None
@@ -80,6 +81,22 @@ class FlightControl:
         self.parameters_requested = float('-inf')
         self.return_ceiling = None
         self.envelope = EnvelopeVerifier(system, component, clock)
+
+    def _supported_firmware_version(self, version_str):
+        if version_str == '4.7.1':
+            return True
+        if self.allow_sitl_firmware and isinstance(version_str, str):
+            return version_str.startswith(('4.7.', '4.8.'))
+        return False
+
+    def _supported_sw_version(self, raw_version):
+        if not raw_version:
+            return False
+        if raw_version >> 8 == 0x040701:
+            return True
+        if self.allow_sitl_firmware:
+            return (raw_version >> 16) in (0x0407, 0x0408)
+        return False
 
     def fresh(self, kind, seconds=3):
         item = self.seen.get(kind)
@@ -290,7 +307,7 @@ class FlightControl:
         self.envelope.tick()
         if self.envelope.verified_hash:
             version = self.fresh('AUTOPILOT_VERSION', 15)
-            if not version or version.flight_sw_version >> 8 != 0x040701:
+            if not version or not self._supported_sw_version(version.flight_sw_version):
                 self.envelope.fail('FC firmware evidence changed or expired.')
         if now >= self.lease:
             self.envelope.reset()
@@ -323,7 +340,7 @@ class FlightControl:
         evidence = self.evidence()
         snapshot = evidence['firmwareParameters']
         if (not self.grounded() or evidence['armed'] is not False or not evidence['navigationReady']
-                or evidence['firmware'] != 'ArduPilot' or not snapshot or snapshot['firmwareVersion'] != '4.7.1'):
+                or evidence['firmware'] != 'ArduPilot' or not snapshot or not self._supported_firmware_version(snapshot['firmwareVersion'])):
             return
         if snapshot['values'].get('ARMING_SKIPCHK') != 0 or (response['operatingEnvelope'].get('configureRecovery') is True and snapshot['values'].get('FS_EKF_ACTION') != 1):
             self.envelope.error = 'All FC arming checks and the reviewed EKF-loss LAND action are required.'

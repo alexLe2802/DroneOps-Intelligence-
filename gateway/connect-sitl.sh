@@ -49,4 +49,5 @@ exec "${PYTHON_BIN}" "${SCRIPT_DIR}/gateway.py" \
   --session-file "${SESSION_FILE}" \
   --remember-device \
   --enable-flight-control \
+  --allow-sitl-firmware \
   "$@"

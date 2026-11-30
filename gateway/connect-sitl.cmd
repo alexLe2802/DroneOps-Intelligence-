@@ -11,32 +11,32 @@ REM   gateway\connect-sitl.cmd
 REM   gateway\connect-sitl.cmd --new-pairing
 REM   gateway\connect-sitl.cmd [server_url] [device] [extra gateway.py flags...]
 
+set "SCRIPT_DIR=%~dp0"
 set "SERVER=https://api.droneops.click"
 set "DEVICE=udpin:127.0.0.1:14551"
 set "EXTRA="
 
 if "%~1"=="" goto :args_done
-echo(%~1| findstr /b "-" >nul
-if errorlevel 1 (
+set "ARG=%~1"
+if not "%ARG:~0,1%"=="-" (
   set "SERVER=%~1"
-  shift
+  shift /1
 )
 
 if "%~1"=="" goto :args_done
-echo(%~1| findstr /b "-" >nul
-if errorlevel 1 (
+set "ARG=%~1"
+if not "%ARG:~0,1%"=="-" (
   set "DEVICE=%~1"
-  shift
+  shift /1
 )
 
 :collect_extra
 if "%~1"=="" goto :args_done
-set "EXTRA=%EXTRA% %~1"
-shift
+set "EXTRA=%EXTRA% %1"
+shift /1
 goto :collect_extra
 
 :args_done
-set "SCRIPT_DIR=%~dp0"
 set "SESSION_FILE=%SCRIPT_DIR%.sessions\sitl.private.json"
 
 if not exist "%SCRIPT_DIR%.venv\Scripts\python.exe" (
@@ -66,5 +66,6 @@ echo.
   --system-id 1 ^
   --session-file "%SESSION_FILE%" ^
   --remember-device ^
-  --enable-flight-control %EXTRA%
+  --enable-flight-control ^
+  --allow-sitl-firmware %EXTRA%
 pause
