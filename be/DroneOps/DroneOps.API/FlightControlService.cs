@@ -70,7 +70,12 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             if (state.DispatchAttemptedAt != null)
                 throw new InvalidOperationException("Dispatch has already been attempted for this mission.");
             if (!CanArm(state, ready, now))
-                throw new InvalidOperationException("ARM requires all 7 readiness checks to pass before the planned end time.");
+                throw new InvalidOperationException("ARM requires all 6 readiness checks to pass before the planned end time.");
+            row.LastPresenceAt = now;
+            row.ConfirmedAt = now;
+            row.ConfirmedPlanHash = ready.PlanHash;
+            row.ConnectionId = state.ConnectionId;
+            state.PilotAt = now;
             Dispatch(mission, state, ready, now, operationId);
             return View(mission, state, ready, now);
         }
@@ -226,7 +231,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                 state.Message = "FC flight limits verified. Click START MISSION to upload and start early, or wait for scheduled start time.";
             }
             if (mission.Status == "Approved" && state.DispatchAttemptedAt == null
-                && (state.StartRequestedAt != null || now >= ready.ScheduledAt))
+                && (state.StartRequestedAt != null || (now >= ready.ScheduledAt && ready.ReadinessConfirmed)))
                 Dispatch(mission, state, ready, now, state.StartOperationId);
             if (state.Stage == "Countdown" && now < state.DispatchDeadline && authorized && compatible && state.UploadVerified
                 && state.LaunchAt is { } launch && now >= launch && state.Pending == null)
@@ -264,8 +269,9 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         foreach (var candidate in due)
             await Locked(candidate.Id, candidate.CreatedBy, async (mission, row, state) =>
             {
-                if (state.DispatchAttemptedAt == null)
-                    Dispatch(mission, state, await preparation.ReadAsync(mission.Id, mission.CreatedBy, ct), Now);
+                var ready = await preparation.ReadAsync(mission, row, ct);
+                if (state.DispatchAttemptedAt == null && (state.StartRequestedAt != null || ready.ReadinessConfirmed))
+                    Dispatch(mission, state, ready, Now);
                 return (object)state.Stage;
             }, ct);
     }
@@ -475,7 +481,8 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         && EnvelopeVerified(state) && state.Evidence.Firmware == state.Options.FirmwareTarget
         && state.Stage is "AwaitingGateway" or "AwaitingFcProfile" or "NeedsPlan" or "Cancelled" or "Failed";
 
-    private bool CanArm(FlightControlState state, FlightPreparation ready, DateTimeOffset now) => Enabled && Authorized(ready, now)
+    private bool CanArm(FlightControlState state, FlightPreparation ready, DateTimeOffset now) => Enabled
+        && ready.DroneConnected && ready.OperatorOnline && ready.PreflightReady
         && EnvelopeVerified(state) && state.DispatchAttemptedAt == null
         && now < ready.EndsAt && state.PilotPresent(now) && state.UploadVerified && state.OnGround(now)
         && state.Evidence is { Armed: false, NavigationReady: true, PreArmReady: true }
@@ -492,7 +499,6 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             state.Fresh(now) && state.Evidence?.HomeLatitudeDegrees is { } lat && state.Evidence.HomeLongitudeDegrees is { } lon
                 ? new RecoveryPosition(lat, lon, 0) : null, now),
         readinessChecks = new[] {
-            new { key = "confirmation", label = "Pilot confirmation", satisfied = ready.ReadinessConfirmed, detail = ready.ReadinessConfirmed ? "Current plan and connection confirmed" : "Confirm the current mission in Live Monitoring" },
             new { key = "connection", label = "Bound drone connection", satisfied = ready.DroneConnected, detail = ready.DroneConnected ? "Fresh bound connection" : "Connect the assigned drone" },
             new { key = "operator", label = "Pilot online", satisfied = ready.OperatorOnline, detail = "Keep Live Monitoring visible and online" },
             new { key = "preflight", label = "Preflight validation", satisfied = ready.PreflightReady, detail = "Fresh passing validation for this exact plan" },
