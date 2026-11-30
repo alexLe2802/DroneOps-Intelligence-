@@ -83,6 +83,53 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         return View(mission, state, ready, now);
     }, ct);
 
+    public async Task<object> StartMissionAsync(Guid id, Guid actor, Guid operationId, string hash, CancellationToken ct)
+    {
+        if (operationId == Guid.Empty) throw new InvalidOperationException("An operation ID is required.");
+        if (!Enabled) throw new InvalidOperationException("Aircraft commands are disabled. Enable FlightExecution:Enabled on the backend and --enable-flight-control on the gateway.");
+        var preflight = await preparation.RevalidatePreflightAsync(id, actor, ct);
+        if (!preflight.IsValid || preflight.Error || preflight.Stale || preflight.Incomplete)
+            throw new InvalidOperationException("Preflight did not pass: " + preflight.Message);
+        return await Locked(id, actor, async (mission, row, state) =>
+        {
+            var now = Now;
+            var ready = await preparation.ReadAsync(id, actor, ct);
+            if (state.StartOperationId == operationId || state.Commands.Any(c => c.Id == operationId))
+                return View(mission, state, ready, now);
+            state.Tick(now, Authorized(ready, now) && Enabled && EnvelopeVerified(state));
+            if (hash != state.CompiledHash)
+                throw new InvalidOperationException("The FC plan changed. Refresh and review again.");
+            if (state.DispatchAttemptedAt != null)
+                throw new InvalidOperationException("Dispatch has already been attempted for this mission.");
+            if (await db.MissionUpdateRequests.AsNoTracking().AnyAsync(r => r.MissionId == id && r.Status == "Pending", ct))
+                throw new InvalidOperationException("A pending mission change must be reviewed before starting.");
+            var eligibilityBlock = await FlightEligibility.BlockingReasonAsync(db, mission, ct);
+            if (eligibilityBlock is not null)
+                throw new InvalidOperationException(eligibilityBlock);
+            if (!CanStart(mission, state, ready, now))
+                throw new InvalidOperationException("Start Mission requires an approved mission before planned end time, fresh bound FC on the ground, verified FC flight limits, and passing FC pre-arm checks.");
+            row.LastPresenceAt = now;
+            row.ConfirmedAt = now;
+            row.ConfirmedPlanHash = ready.PlanHash;
+            row.ConnectionId = state.ConnectionId;
+            state.PilotAt = now;
+            state.StartRequestedAt = now;
+            state.StartOperationId = operationId;
+            await db.SaveChangesAsync(ct);
+            ready = await preparation.ReadAsync(id, actor, ct);
+            if (!state.UploadVerified)
+            {
+                state.Queue("Upload", now);
+                state.Message = "Start Mission requested: uploading verified mission to FC before ARM.";
+            }
+            else
+            {
+                Dispatch(mission, state, ready, now, operationId);
+            }
+            return View(mission, state, ready, now);
+        }, ct);
+    }
+
     // Invoked only after the existing gateway token + hardware UID validation.
     public async Task<object> PollAsync(Guid connectionId, FlightControllerEvidence evidence, FlightControlReport? report, CancellationToken ct)
     {
@@ -161,11 +208,17 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                 state.Stage = "AwaitingFcProfile";
                 state.Message = evidence.FcProfileError ?? "Waiting for the gateway to apply and read back this exact FC operating envelope.";
             }
-            if (mission.Status == "Approved" && Enabled && now < ready.EndsAt && compatible && EnvelopeVerified(state) && !state.UploadVerified && state.Pending == null && state.OnGround(now)
+            if (mission.Status == "Approved" && Enabled && now >= ready.ScheduledAt && now < ready.EndsAt && compatible && EnvelopeVerified(state) && !state.UploadVerified && state.Pending == null && state.OnGround(now)
                 && evidence.Armed == false && state.Stage is "AwaitingGateway" or "AwaitingFcProfile" or "NeedsPlan" or "Cancelled")
                 state.Queue("Upload", now);
-            if (mission.Status == "Approved" && state.DispatchAttemptedAt == null && now >= ready.ScheduledAt)
-                Dispatch(mission, state, ready, now);
+            else if (mission.Status == "Approved" && Enabled && now < ready.ScheduledAt && compatible && EnvelopeVerified(state) && !state.UploadVerified && state.Pending == null && state.OnGround(now)
+                && evidence.Armed == false && state.Stage is "AwaitingGateway" or "AwaitingFcProfile" or "NeedsPlan")
+            {
+                state.Message = "FC flight limits verified. Click START MISSION to upload and start early, or wait for scheduled start time.";
+            }
+            if (mission.Status == "Approved" && state.DispatchAttemptedAt == null
+                && (state.StartRequestedAt != null || now >= ready.ScheduledAt))
+                Dispatch(mission, state, ready, now, state.StartOperationId);
             if (state.Stage == "Countdown" && now < state.DispatchDeadline && authorized && compatible && state.UploadVerified
                 && state.LaunchAt is { } launch && now >= launch && state.Pending == null)
             {
@@ -393,6 +446,18 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         }
     }
 
+    private bool CanStart(Mission mission, FlightControlState state, FlightPreparation ready, DateTimeOffset now) => Enabled
+        && mission.Status == "Approved" && now < ready.EndsAt
+        && ready.DroneConnected && ready.OperatorOnline
+        && state.Fresh(now) && state.OnGround(now) && state.PilotPresent(now)
+        && state.DispatchAttemptedAt == null && state.Pending == null
+        && state.Options != null && state.CompiledHash != null && state.PlanHash == ready.PlanHash
+        && EnvelopeVerified(state)
+        && state.Evidence is { Armed: false, NavigationReady: true, PreArmReady: true }
+        && state.Evidence.Firmware == "ArduPilot" && state.Options.FirmwareTarget == "ArduPilot"
+        && (!state.UploadVerified || state.Evidence.UploadedHash == state.CompiledHash)
+        && state.Stage is "AwaitingGateway" or "AwaitingFcProfile" or "NeedsPlan" or "Ready" or "Cancelled" or "Failed";
+
     private bool CanUpload(Mission mission, FlightControlState state, FlightPreparation ready, DateTimeOffset now) => Enabled
         && mission.Status == "Approved" && now < ready.EndsAt
         && state.Fresh(now) && state.OnGround(now) && state.Evidence?.Armed == false
@@ -432,7 +497,8 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         homeLatitudeDegrees = state.Fresh(now) ? state.Evidence?.HomeLatitudeDegrees : null,
         homeLongitudeDegrees = state.Fresh(now) ? state.Evidence?.HomeLongitudeDegrees : null,
         homeAltitudeMslMeters = state.Fresh(now) ? state.Evidence?.HomeAltitudeMslMeters : null,
-        onGround = state.OnGround(now), canUpload = CanUpload(mission, state, ready, now), canArm = CanArm(state, ready, now),
+        onGround = state.OnGround(now), canStart = CanStart(mission, state, ready, now), startRequested = state.StartRequestedAt != null,
+        canUpload = CanUpload(mission, state, ready, now), canArm = CanArm(state, ready, now),
         canDisarm = Enabled && state.OnGround(now) && state.Evidence?.Armed == true && state.Stage is not ("Starting" or "Running" or "Disarming"),
         reason = Enabled ? null : "Aircraft commands are disabled. Enable FlightExecution:Enabled on the backend and --enable-flight-control on the gateway."
     };
