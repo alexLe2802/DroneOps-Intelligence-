@@ -118,10 +118,43 @@ public sealed class MissionWeatherService(
                     x.DistanceFromStartMeters);
 
         var fetched =
-            new Dictionary<
+            new System.Collections.Concurrent.ConcurrentDictionary<
                 string,
                 (CachedHours? Data, bool Stale)>();
 
+        var uniquePoints = routePoints
+            .GroupBy(p => $"{Math.Round(p.Latitude, 2).ToString("F2", CultureInfo.InvariantCulture)}:{Math.Round(p.Longitude, 2).ToString("F2", CultureInfo.InvariantCulture)}")
+            .Select(g => g.First())
+            .ToList();
+
+        using (var gate = new SemaphoreSlim(4))
+        {
+            await Task.WhenAll(uniquePoints.Select(async point =>
+            {
+                await gate.WaitAsync(cancellationToken);
+                try
+                {
+                    var local = new Dictionary<string, (CachedHours? Data, bool Stale)>();
+                    var data = await GetForecastAsync(
+                        point,
+                        mission.StartTime,
+                        mission.EndTime,
+                        local,
+                        force,
+                        policy,
+                        budget.Token,
+                        cancellationToken);
+                    var key = $"open-meteo-v3:{Math.Round(point.Latitude, 2).ToString("F2", CultureInfo.InvariantCulture)}:{Math.Round(point.Longitude, 2).ToString("F2", CultureInfo.InvariantCulture)}";
+                    fetched[key] = data;
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }));
+        }
+
+        var fetchedMap = new Dictionary<string, (CachedHours? Data, bool Stale)>(fetched);
         var providersUsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var usedPartialFallback = false;
 
@@ -131,7 +164,7 @@ public sealed class MissionWeatherService(
                 routePoint,
                 mission.StartTime,
                 mission.EndTime,
-                fetched,
+                fetchedMap,
                 force,
                 policy,
                 budget.Token,
