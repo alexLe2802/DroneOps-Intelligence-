@@ -915,9 +915,34 @@ public sealed class MissionValidationService(
         // Weather validation
         // -----------------------------------------------------
 
+        var weatherMission = mission;
+        if (stage == "Preflight" && mission.StartTime is { } plannedStart && plannedStart > DateTime.UtcNow.AddMinutes(5))
+        {
+            var nowUtc = DateTime.UtcNow;
+            var duration = mission.EndTime is { } plannedEnd && plannedEnd > plannedStart
+                ? plannedEnd - plannedStart
+                : TimeSpan.FromMinutes(30);
+            weatherMission = new Mission
+            {
+                Id = mission.Id,
+                Name = mission.Name,
+                UAVId = mission.UAVId,
+                CreatedBy = mission.CreatedBy,
+                Status = mission.Status,
+                StartTime = nowUtc,
+                EndTime = nowUtc + duration,
+                AverageSpeedMetersPerSecond = mission.AverageSpeedMetersPerSecond,
+                MaxSpeedMetersPerSecond = mission.MaxSpeedMetersPerSecond,
+                AutomaticFlightRequested = mission.AutomaticFlightRequested,
+                AutomaticFlightLimits = mission.AutomaticFlightLimits,
+                AltitudeReference = mission.AltitudeReference,
+                Waypoints = mission.Waypoints
+            };
+        }
+
         result.Weather =
         await weather.GetAsync(
-            mission,
+            weatherMission,
             cancellationToken);
 
         result.Warnings.AddRange(
