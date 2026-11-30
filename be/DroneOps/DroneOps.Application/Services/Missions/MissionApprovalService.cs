@@ -47,7 +47,8 @@ public sealed class MissionApprovalService(
             where request.Status == "Pending" &&
                   (mission.Status == "Awaiting Permit" || mission.Status == "Permit Review" || mission.Status == "Draft" || mission.Status == "Rejected" || mission.Status == "Approved" ||
                    mission.Status == "Pending Confirm" || mission.Status == "Pending Review" || mission.Status == "Pending" ||
-                   mission.Status == "PendingApproval" || mission.Status == "Submitted")
+                   mission.Status == "PendingApproval" || mission.Status == "Submitted") &&
+                  (mission.Status != "Rejected" || !request.IsInitial)
             select new { Request = request, Mission = mission };
 
         if (!string.IsNullOrWhiteSpace(filter.Search))
@@ -58,6 +59,44 @@ public sealed class MissionApprovalService(
         if (filter.UavId.HasValue) query = query.Where(x => x.Mission.UAVId == filter.UavId);
         if (filter.FromDate.HasValue) query = query.Where(x => x.Request.CreatedAt >= filter.FromDate.Value);
         if (filter.ToDate.HasValue) query = query.Where(x => x.Request.CreatedAt <= filter.ToDate.Value);
+
+        var rejectedPending = await query
+            .Where(x => x.Mission.Status == "Rejected")
+            .Select(x => new { x.Request.Id, x.Request.MissionId, x.Request.ProposedPlanJson })
+            .ToListAsync(ct);
+        if (rejectedPending.Count > 0)
+        {
+            var rejectedMissionIds = rejectedPending.Select(x => x.MissionId).Distinct().ToArray();
+            var rejectedMissions = await db.Missions.AsNoTracking()
+                .Include(x => x.Waypoints)
+                .Where(x => rejectedMissionIds.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, ct);
+            var unrevisedRequestIds = new HashSet<Guid>();
+            foreach (var item in rejectedPending)
+            {
+                if (!rejectedMissions.TryGetValue(item.MissionId, out var rejectedMission)) continue;
+                try
+                {
+                    var dto = System.Text.Json.JsonSerializer.Deserialize<CreateMissionRequest>(
+                        item.ProposedPlanJson,
+                        DroneOps.Application.Validators.Missions.MissionValidationService.JsonOptions);
+                    if (dto is null ||
+                        MissionValidationService.Hash(MissionPlans.Propose(rejectedMission, dto)) ==
+                        MissionValidationService.Hash(rejectedMission))
+                    {
+                        unrevisedRequestIds.Add(item.Id);
+                    }
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    unrevisedRequestIds.Add(item.Id);
+                }
+            }
+            if (unrevisedRequestIds.Count > 0)
+            {
+                query = query.Where(x => !unrevisedRequestIds.Contains(x.Request.Id));
+            }
+        }
 
         var totalCount = await query.CountAsync(ct);
         var rows = await query.OrderBy(x => x.Request.CreatedAt)
@@ -307,9 +346,7 @@ public sealed class MissionApprovalService(
                             Manufacturer = effectiveUav.Manufacturer,
                             Model = effectiveUav.Model,
                             SerialNumber = effectiveUav.SerialNumber,
-                            EmptyWeightKg = effectiveUav.EmptyWeightKg,
-                            MaxTakeoffWeightKg = effectiveUav.MaxTakeoffWeightKg,
-                            MaxPayloadKg = effectiveUav.MaxPayloadKg,
+                            WeightKg = effectiveUav.WeightKg,
                             BatteryType = effectiveUav.BatteryType,
                             BatteryCapacityMah = effectiveUav.BatteryCapacityMah,
                             BatteryVoltage = effectiveUav.BatteryVoltage,

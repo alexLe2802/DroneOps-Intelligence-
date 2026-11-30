@@ -113,7 +113,7 @@ export type MissionBatteryRisk = {
 export type DraftAnalysisRequest = {
   uavId: string; name: string; startTime: string; endTime: string | null; waypoints: MissionWaypoint[];
   automatic: boolean | null; limits: AutomaticFlightLimits | null; altitudeReference: string | null;
-  cruise: number | null; ceiling: number | null; payloadKg: number | null;
+  cruise: number | null; ceiling: number | null;
 };
 export type DraftAnalysis = {
   cruiseBasis: string | null; cruise: number | null; ceiling: number | null; estimatedEnd: string | null;
@@ -280,9 +280,7 @@ export type ApprovalUavSummary = {
   manufacturer: string | null;
   model: string | null;
   serialNumber: string | null;
-  emptyWeightKg: number | null;
-  maxTakeoffWeightKg: number | null;
-  maxPayloadKg: number | null;
+  weightKg: number | null;
   batteryType: string | null;
   batteryCapacityMah: number | null;
   batteryVoltage: number | null;
@@ -361,9 +359,7 @@ export type AssignedUav = {
   status: UavStatus;
   pilotId: string;
   pilotName: string;
-  emptyWeightKg: number | null;
-  maxTakeoffWeightKg: number | null;
-  maxPayloadKg: number | null;
+  weightKg: number | null;
   batteryType: string | null;
   batteryCapacityMah: number | null;
   batteryVoltage: number | null;
@@ -394,9 +390,7 @@ export type CreateUavRequest = {
   manufacturer: string | null;
   model: string | null;
   serialNumber: string | null;
-  emptyWeightKg: number | null;
-  maxTakeoffWeightKg: number | null;
-  maxPayloadKg: number | null;
+  weightKg: number | null;
   batteryType: string | null;
   batteryCapacityMah: number | null;
   batteryVoltage: number | null;

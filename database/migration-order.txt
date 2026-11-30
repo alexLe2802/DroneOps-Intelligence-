@@ -34,3 +34,4 @@
 20261126000100_optional_connection_mission.sql
 20261128000100_registry_documents.sql
 20261129000100_mission_flight_purpose.sql
+20261130000100_uav_weight.sql

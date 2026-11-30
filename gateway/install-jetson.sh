@@ -22,7 +22,8 @@ system_id=${DRONEOPS_INSTALL_SYSTEM_ID:-}
 system_id=${system_id:-1}
 [[ "$system_id" =~ ^[1-9][0-9]{0,2}$ ]] && (( system_id <= 255 )) || { echo 'Invalid system ID'; exit 1; }
 server=${DRONEOPS_INSTALL_SERVER:-}
-[[ -n "$server" ]] || read -r -p 'Backend origin (https://api.example.com): ' server
+[[ -n "$server" ]] || read -r -p 'Backend origin [https://api.droneops.click]: ' server
+server=${server:-https://api.droneops.click}
 [[ "$server" =~ ^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || { echo 'Use an HTTP(S) origin without path, credentials or spaces.'; exit 1; }
 transport_flag=''
 if [[ "$server" == http://* ]]; then

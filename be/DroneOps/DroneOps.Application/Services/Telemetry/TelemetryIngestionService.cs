@@ -266,6 +266,9 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 m.Status,
                 m.UAVId,
                 m.CreatedBy,
+                CanViewAssignedUav = (m.Status == "Approved" || m.Status == "InProgress" || m.Status == "In Progress")
+                    && (m.EndTime == null || m.EndTime > DateTime.UtcNow)
+                    && m.UAV != null && m.UAV.Status == "Active" && m.UAV.Pilot.UserId == m.CreatedBy,
                 UavCode = m.UAV != null ? m.UAV.Code : null,
                 UavName = m.UAV != null ? m.UAV.Name : null,
                 WaypointTotal = m.Waypoints.Count
@@ -290,6 +293,31 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             .FirstOrDefaultAsync(cancellationToken);
 
         await LoadRuleSettingsAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        var freshSince = now.AddSeconds(-StaleAfterSeconds);
+        if (mission.CanViewAssignedUav && (latestRecord == null || latestRecord.SourceTimestamp < freshSince))
+        {
+            var connectionId = await _context.DroneConnections.AsNoTracking()
+                .Where(c => c.UavId == mission.UAVId && c.OwnerId == mission.CreatedBy && c.MissionId == null
+                    && c.PairedAt != null && c.RevokedAt == null && c.ExpiresAt > now)
+                .OrderByDescending(c => c.CreatedAt)
+                .Select(c => (Guid?)c.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (connectionId.HasValue)
+            {
+                var source = $"gateway-{connectionId.Value:N}";
+                var oldest = now.AddSeconds(-OfflineAfterSeconds);
+                var newerThan = latestRecord?.SourceTimestamp;
+                var aircraftSample = await _context.TelemetryRecords.AsNoTracking()
+                    .Where(t => t.UAVId == mission.UAVId && t.MissionId == null && t.SourceId == source && t.IsValid
+                        && t.SourceTimestamp >= oldest && t.SourceTimestamp <= now && t.ReceivedAt >= oldest
+                        && (newerThan == null || t.SourceTimestamp > newerThan))
+                    .OrderByDescending(t => t.SourceTimestamp).ThenByDescending(t => t.ReceivedAt)
+                    .FirstOrDefaultAsync(cancellationToken);
+                latestRecord = aircraftSample ?? latestRecord;
+            }
+        }
+
         var response = new MissionLatestTelemetryResponse
         {
             MissionId = mission.Id, MissionStatus = mission.Status, StaleAfterSeconds = StaleAfterSeconds, OfflineAfterSeconds = OfflineAfterSeconds,
@@ -326,10 +354,15 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         response.BoardTemperatureCelsius = latestRecord.BoardTemperatureCelsius;
         response.FlightMode = latestRecord.FlightMode;
         response.Armed = latestRecord.Armed;
-        response.MissionSequence = latestRecord.MissionSequence;
+        response.MissionSequence = latestRecord.MissionId.HasValue ? latestRecord.MissionSequence : null;
         response.SourceTimestamp = latestRecord.SourceTimestamp;
         response.ReceivedAt = latestRecord.ReceivedAt;
         response.IsValid = latestRecord.IsValid;
+        if (latestRecord.MissionId == null)
+        {
+            response.SnapshotKind = response.IsStale ? "Assigned UAV (stale)" : "Assigned UAV";
+            return response;
+        }
         var execution = await _context.MissionFlightExecutions.AsNoTracking().SingleOrDefaultAsync(e => e.MissionId == missionId, cancellationToken);
         response.ProgressPercent = ExecutionProgress(execution);
         if (execution != null)

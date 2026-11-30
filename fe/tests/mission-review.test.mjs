@@ -56,10 +56,10 @@ test("history sorts newest requests first without rewriting the server evidence"
   assert.equal(history[0].id, "old");
 });
 
-test("recreational exemption uses a strict maximum takeoff weight threshold and declared purpose", () => {
+test("recreational exemption requires verification for a light registered aircraft", () => {
   const light = recreationalPermitContext("Recreational", 0.249);
   assert.equal(light.weight, "249 g");
-  assert.match(light.hint, /Confirm visual line of sight/);
+  assert.match(light.hint, /Confirm the aircraft’s maximum takeoff mass/);
   for (const kg of [0.25, 0.251]) assert.match(recreationalPermitContext("Recreational", kg).hint, /does not qualify/);
   assert.match(recreationalPermitContext("Other", 0.249).hint, /does not qualify/);
   assert.match(recreationalPermitContext(null, 0.249).hint, /Insufficient data/);

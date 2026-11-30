@@ -152,6 +152,6 @@ test('basemap supports custom control position and live/history maps keep Return
  addBasemap(fakeL, fakeMap, () => {}, () => {}, 'bottomright');
  assert.deepEqual(controlPositions, ['topleft', 'bottomright']);
  assert.match(liveMapSource, /if \(validWaypoints\.at\(-1\)\?\.actionType === "Return"\) positions\.push\(\[validWaypoints\[0\]\.latitude, validWaypoints\[0\]\.longitude\]\);/);
- assert.match(liveMapSource, /addBasemap\([^\n]*,\s*"bottomright"\)/);
+ assert.match(liveMapSource, /addBasemap\([^\n]*,\s*"topright"\)/);
  assert.match(flightPathMapSource, /addBasemap\([^\n]*,\s*"bottomright"\)/);
 });

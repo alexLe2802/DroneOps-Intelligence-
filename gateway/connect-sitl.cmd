@@ -1,32 +1,70 @@
 @echo off
 setlocal
-REM Quick telemetry-only gateway launcher for Mission Planner SITL (Windows)
-REM Usage:
-REM   connect-sitl.cmd [server_url] [device] [--new-pairing]
+REM One-command DroneOps gateway launcher for Mission Planner / ArduCopter SITL (Windows).
 REM Defaults:
-REM   server_url = https://api.droneops.click  (or pass http://localhost:5159 for local backend)
-REM   device     = tcp:127.0.0.1:5762          (or pass udpin:127.0.0.1:14551 — tránh cổng 14550 của drone thật)
+REM   server_url = https://api.droneops.click
+REM   device     = udpin:127.0.0.1:14551  (UDP port 14551, avoids real-drone QGC port 14550)
+REM   flight-control = enabled (--enable-flight-control)
+REM
+REM Usage:
+REM   gateway\connect-sitl.cmd
+REM   gateway\connect-sitl.cmd --new-pairing
+REM   gateway\connect-sitl.cmd [server_url] [device] [extra gateway.py flags...]
 
-set "SERVER=%~1"
-if "%SERVER%"=="" set "SERVER=https://api.droneops.click"
+set "SERVER=https://api.droneops.click"
+set "DEVICE=udpin:127.0.0.1:14551"
+set "EXTRA="
 
-set "DEVICE=%~2"
-if "%DEVICE%"=="" set "DEVICE=tcp:127.0.0.1:5762"
+if "%~1"=="" goto :args_done
+echo(%~1| findstr /b "-" >nul
+if errorlevel 1 (
+  set "SERVER=%~1"
+  shift
+)
 
-set "EXTRA=%~3 %~4 %~5"
+if "%~1"=="" goto :args_done
+echo(%~1| findstr /b "-" >nul
+if errorlevel 1 (
+  set "DEVICE=%~1"
+  shift
+)
+
+:collect_extra
+if "%~1"=="" goto :args_done
+set "EXTRA=%EXTRA% %~1"
+shift
+goto :collect_extra
+
+:args_done
 set "SCRIPT_DIR=%~dp0"
 set "SESSION_FILE=%SCRIPT_DIR%.sessions\sitl.private.json"
 
-echo DroneOps SITL Gateway (flight-control enabled)
+if not exist "%SCRIPT_DIR%.venv\Scripts\python.exe" (
+  py -3 -m venv "%SCRIPT_DIR%.venv" 2>nul
+  if errorlevel 1 python -m venv "%SCRIPT_DIR%.venv"
+  if not exist "%SCRIPT_DIR%.venv\Scripts\python.exe" (
+    echo Install Python 3.9 or later, then run this command again.
+    pause
+    exit /b 1
+  )
+  "%SCRIPT_DIR%.venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r "%SCRIPT_DIR%requirements.txt"
+  if errorlevel 1 (
+    pause
+    exit /b 1
+  )
+)
+
+echo DroneOps SITL Gateway (Production · UDP · flight-control enabled)
 echo   Server : %SERVER%
 echo   Device : %DEVICE%
 echo   Session: %SESSION_FILE%
 echo.
 
-where py >nul 2>nul
-if %errorlevel%==0 (
-  py -3 "%SCRIPT_DIR%gateway.py" --server "%SERVER%" --device "%DEVICE%" --system-id 1 --session-file "%SESSION_FILE%" --remember-device --enable-flight-control %EXTRA%
-) else (
-  python "%SCRIPT_DIR%gateway.py" --server "%SERVER%" --device "%DEVICE%" --system-id 1 --session-file "%SESSION_FILE%" --remember-device --enable-flight-control %EXTRA%
-)
+"%SCRIPT_DIR%.venv\Scripts\python.exe" "%SCRIPT_DIR%gateway.py" ^
+  --server "%SERVER%" ^
+  --device "%DEVICE%" ^
+  --system-id 1 ^
+  --session-file "%SESSION_FILE%" ^
+  --remember-device ^
+  --enable-flight-control %EXTRA%
 pause

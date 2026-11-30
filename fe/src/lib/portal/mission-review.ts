@@ -7,7 +7,7 @@ export function recreationalPermitContext(purpose?: string | null, weightKg?: nu
   if (purpose === "Other" || (hasWeight && weightKg >= 0.25)) {
     hint = "This plan does not qualify for the under-250 g recreational exemption.";
   } else if (purpose === "Recreational" && hasWeight) {
-    hint = "Weight and purpose qualify. Confirm visual line of sight and a route outside prohibited and restricted airspace before recording an exemption.";
+    hint = "Confirm the aircraft’s maximum takeoff mass from its documentation, visual line of sight and a route outside prohibited and restricted airspace before recording an exemption.";
   }
   return {
     purpose: purpose === "Recreational" ? "Recreational" : purpose === "Other" ? "Other (non-recreational)" : "Not recorded",
@@ -44,7 +44,7 @@ export function missionActions(mission: MissionDetail, role: AccountRole, actorI
   const preflight = ["awaitingpermit", "permitreview", "draft", "rejected", "pending", "pendingreview", "submitted", "approved", "pendingconfirm"].includes(status);
   return {
     edit: authorized && preflight,
-    submit: authorized && role === "uav_operator" && ["draft", "rejected"].includes(status) && !mission.pendingUpdate,
+    submit: authorized && role === "uav_operator" && status === "draft" && !mission.pendingUpdate,
     validate: authorized && preflight && status !== "pendingconfirm",
     cancel: authorized && preflight,
     start: false,

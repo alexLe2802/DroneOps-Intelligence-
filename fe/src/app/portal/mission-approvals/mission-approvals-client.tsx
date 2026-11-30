@@ -4,10 +4,12 @@ import { apiInstant } from "@/lib/portal/vietnam-time";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { Download, FileWarning } from "lucide-react";
 import type { Account } from "@/lib/auth/types";
 import { approveMission, getPendingMissionApprovals, rejectMission, validateMission } from "@/lib/portal/client";
 import type { PendingMissionApproval } from "@/lib/portal/types";
 import { approvalBlockReason, recreationalPermitContext, validationState } from "@/lib/portal/mission-review";
+import { planFieldChanges, waypointReviewRows } from "@/lib/portal/plan-review";
 import { ModuleEmpty, ModuleError, ModuleLoading } from "../module-state";
 
 import MissionPlanComparison from "../missions/mission-plan-comparison";
@@ -22,6 +24,15 @@ const formatDate = (value: string | null) => value
   : "Not scheduled";
 
 const missionCode = (id: string) => `#MS-${id.slice(0, 4).toUpperCase()}`;
+
+function isUnrevisedRejected(item: PendingMissionApproval) {
+  if (item.status.trim().toLowerCase() !== "rejected") return false;
+  if (item.isInitial) return true;
+  if (!item.currentPlan || !item.proposedPlan) return false;
+  return planFieldChanges(item.currentPlan, item.proposedPlan).length === 0
+    && (item.currentPlan.flightPurpose ?? "") === (item.proposedPlan.flightPurpose ?? "")
+    && !waypointReviewRows(item.currentPlan.waypoints, item.proposedPlan.waypoints).some(row => row.changed);
+}
 
 export default function MissionApprovalsClient({ account }: { account: Account }) {
   const searchParams = useSearchParams();
@@ -45,12 +56,14 @@ export default function MissionApprovalsClient({ account }: { account: Account }
     if (!silent) { setError(null); setConfirmedFor(null); }
     try {
       const result = await getPendingMissionApprovals();
-      setItems(result.items);
-      setTotalCount(result.totalCount);
+      const visibleItems = result.items.filter(item => !isUnrevisedRejected(item));
+      const hiddenCount = result.items.length - visibleItems.length;
+      setItems(visibleItems);
+      setTotalCount(Math.max(0, result.totalCount - hiddenCount));
       setSelectedId(current => {
-        if (result.items.some(item => item.missionId === current)) return current;
-        if (requestedMissionId && result.items.some(item => item.missionId === requestedMissionId)) return requestedMissionId;
-        return result.items[0]?.missionId ?? null;
+        if (visibleItems.some(item => item.missionId === current)) return current;
+        if (requestedMissionId && visibleItems.some(item => item.missionId === requestedMissionId)) return requestedMissionId;
+        return visibleItems[0]?.missionId ?? null;
       });
     } catch (reason) {
       setError(reason);
@@ -63,11 +76,13 @@ export default function MissionApprovalsClient({ account }: { account: Account }
     let active = true;
     void getPendingMissionApprovals().then(result => {
       if (!active) return;
-      setItems(result.items);
-      setTotalCount(result.totalCount);
-      setSelectedId(requestedMissionId && result.items.some(item => item.missionId === requestedMissionId)
+      const visibleItems = result.items.filter(item => !isUnrevisedRejected(item));
+      const hiddenCount = result.items.length - visibleItems.length;
+      setItems(visibleItems);
+      setTotalCount(Math.max(0, result.totalCount - hiddenCount));
+      setSelectedId(requestedMissionId && visibleItems.some(item => item.missionId === requestedMissionId)
         ? requestedMissionId
-        : result.items[0]?.missionId ?? null);
+        : visibleItems[0]?.missionId ?? null);
     }).catch(reason => { if (active) setError(reason); });
     return () => { active = false; };
   }, [requestedMissionId]);
@@ -93,10 +108,10 @@ export default function MissionApprovalsClient({ account }: { account: Account }
   }, [items, query]);
 
   const selected = filtered.find(item => item.missionId === selectedId) ?? filtered[0] ?? null;
-  const reviewIdentity = JSON.stringify([selected?.missionId, selected?.updateRequestId, selected?.validation?.id, selected?.permitDocumentId]);
-  const aiReviewCacheKey = JSON.stringify([selected?.missionId, selected?.updateRequestId, selected?.validation?.id, selected?.validation?.weather?.fetchedAt, selected?.validation?.weather?.expiresAt]);
+  const reviewIdentity = JSON.stringify([selected?.missionId, selected?.updateRequestId, selected?.assignedUav?.weightKg, selected?.validation?.id, selected?.permitDocumentId]);
+  const aiReviewCacheKey = JSON.stringify([selected?.missionId, selected?.updateRequestId, selected?.assignedUav?.weightKg, selected?.validation?.id, selected?.validation?.weather?.fetchedAt, selected?.validation?.weather?.expiresAt]);
   const permit = permitChoice.review === reviewIdentity ? permitChoice.value : "";
-  const permitContext = recreationalPermitContext(selected?.proposedPlan?.flightPurpose, selected?.assignedUav?.maxTakeoffWeightKg);
+  const permitContext = recreationalPermitContext(selected?.proposedPlan?.flightPurpose, selected?.assignedUav?.weightKg);
   const permitReady = !!permit && (permit === "Valid" ? !!selected?.permitDocumentId : !!comment.trim());
   const confirmed = confirmedFor === reviewIdentity;
   const groupedWarnings = Array.from((selected?.validation?.warnings ?? []).reduce((groups, warning) => {
@@ -111,19 +126,19 @@ export default function MissionApprovalsClient({ account }: { account: Account }
   const missingPlans = !Array.isArray(selected?.proposedPlan?.waypoints) || (!selected?.isInitial && !Array.isArray(selected?.currentPlan?.waypoints));
   const validationBlock = !selected ? "Select a mission."
     : selected.proposalAuthorId === account.id ? "Another Manager must approve your proposed update."
-    : selected.requiresPilotConfirmation ? "The pilot must confirm the High Risk evidence for this proposal."
-    : approvalBlockReason(selected.validation, selected.missionId, selected.updateRequestId);
+      : selected.requiresPilotConfirmation ? "The pilot must confirm the High Risk evidence for this proposal."
+        : approvalBlockReason(selected.validation, selected.missionId, selected.updateRequestId);
   const validationPassed = !validationBlock;
   const decisionHint = busy ? "Saving your decision…"
     : refreshing ? "Refreshing review details…"
-    : missingReview ? "Review details are missing. Refresh the queue. If this persists, the running backend must be updated to the mission review version."
-    : decision === "approve" && missingPlans ? "The current plan and proposal must be available before approval. Refresh the queue."
-    : decision === "approve" && validationBlock ? `${validationBlock} You can still reject with a reason.`
-    : decision === "approve" && !permitReady ? "Review the permit and record the correction or exemption basis if applicable."
-    : decision === "reject" && !comment.trim() ? "Enter rejection findings, then confirm that you have reviewed the mission."
-    : !confirmed ? "Tick the review confirmation checkbox to enable your selected decision."
-    : decision === "approve" ? "Ready to approve. The system will validate the proposal again before saving."
-    : "Ready to reject. The reason will be recorded in the review history.";
+      : missingReview ? "Review details are missing. Refresh the queue. If this persists, the running backend must be updated to the mission review version."
+        : decision === "approve" && missingPlans ? "The current plan and proposal must be available before approval. Refresh the queue."
+          : decision === "approve" && validationBlock ? `${validationBlock} You can still reject with a reason.`
+            : decision === "approve" && !permitReady ? "Review the permit and record the correction or exemption basis if applicable."
+              : decision === "reject" && !comment.trim() ? "Enter rejection findings, then confirm that you have reviewed the mission."
+                : !confirmed ? "Tick the review confirmation checkbox to enable your selected decision."
+                  : decision === "approve" ? "Ready to approve. The system will validate the proposal again before saving."
+                    : "Ready to reject. The reason will be recorded in the review history.";
   const selectedIndex = selected ? filtered.findIndex(item => item.missionId === selected.missionId) : -1;
 
   function moveSelection(direction: -1 | 1) {
@@ -228,15 +243,45 @@ export default function MissionApprovalsClient({ account }: { account: Account }
           <section className="approval-authorization-panel">
             <header><div><span className="approval-panel-code">DA</span><h2>Decision Authorization</h2></div><b>MANAGER</b></header>
             <div className="approval-authorizer"><span>{account.displayName.slice(0, 1).toUpperCase()}</span><div><b>{account.displayName}</b><small>{account.email}</small></div><em>SESSION ACTIVE</em></div>
-            <fieldset disabled={busy || refreshing}><legend>Flight permit validation</legend>
-              {selected.permitDocumentId ? <a href={`/api/documents/${selected.permitDocumentId}`} download>Download submitted permit</a> : <p>No flight permit attached.</p>}
-              <label>Permit outcome<select value={permit} onChange={e => { setPermitChoice({ review: reviewIdentity, value: e.target.value }); setConfirmedFor(null); }}>
-                <option value="">Select an outcome</option><option value="Valid" disabled={!selected.permitDocumentId}>Permit checked and valid</option>
-                <option value="Supplement">Request a missing or corrected permit</option><option value="Exempt">Exempt — record basis below</option>
-              </select></label>
-              <p>Maximum takeoff weight: <strong>{permitContext.weight}</strong></p>
-              <p>Flight purpose: <strong>{permitContext.purpose}</strong></p>
-              <p>{permitContext.hint}</p>
+            <fieldset className="approval-permit-section" disabled={busy || refreshing}>
+              <legend>FLIGHT PERMIT VALIDATION</legend>
+              {selected.permitDocumentId ? (
+                <a className="approval-permit-download" href={`/api/documents/${selected.permitDocumentId}`} download>
+                  <Download size={16} aria-hidden="true" />
+                  <span>Download submitted permit</span>
+                </a>
+              ) : (
+                <p className="approval-permit-missing">
+                  <FileWarning size={16} aria-hidden="true" />
+                  <span>No flight permit attached.</span>
+                </p>
+              )}
+              <label className="approval-permit-field" htmlFor="permit-outcome-select">
+                <span>Permit outcome</span>
+                <select
+                  id="permit-outcome-select"
+                  name="permitOutcome"
+                  className="approval-permit-select"
+                  value={permit}
+                  onChange={e => { setPermitChoice({ review: reviewIdentity, value: e.target.value }); setConfirmedFor(null); }}
+                >
+                  <option value="">Select an outcome</option>
+                  <option value="Valid" disabled={!selected.permitDocumentId}>Permit checked and valid</option>
+                  <option value="Supplement">Request a missing or corrected permit</option>
+                  <option value="Exempt">Exempt — record basis below</option>
+                </select>
+              </label>
+              <dl className="approval-permit-meta">
+                <div>
+                  <dt>Registered weight</dt>
+                  <dd>{permitContext.weight}</dd>
+                </div>
+                <div>
+                  <dt>Flight purpose</dt>
+                  <dd>{permitContext.purpose}</dd>
+                </div>
+              </dl>
+              <p className="approval-permit-hint">{permitContext.hint}</p>
             </fieldset>
             <fieldset disabled={busy || refreshing}><legend>DECISION DIRECTIVE</legend><div className="approval-choice"><label><input type="radio" name="decision" checked={decision === "approve"} onChange={() => setDecision("approve")} /> Approve plan</label><label><input type="radio" name="decision" checked={decision === "reject"} onChange={() => setDecision("reject")} /> Reject with Findings</label></div><label className="approval-comment">{decision === "reject" ? "REJECTION FINDINGS" : "REVIEW COMMENT"}<textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={1000} rows={4} placeholder={decision === "reject" ? "Required: explain why the mission cannot be authorized" : permit === "Exempt" ? "Required: basis for exemption" : permit === "Supplement" ? "Required: tell the pilot what to provide" : "Optional manager comment"} /></label><label className="approval-confirm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmedFor(event.target.checked ? reviewIdentity : null)} /> I have reviewed this mission and confirm my selected decision.</label></fieldset>
             <div className="approval-decision-guidance" id="decision-guidance" role="status"><strong>{missingReview ? "Review data required" : decision === "approve" ? "Before approving" : "Before rejecting"}</strong><p>{decisionHint}</p>{missingReview && <button type="button" className="module-secondary" disabled={busy || refreshing} onClick={() => void load()}>REFRESH REVIEW DETAILS</button>}</div>

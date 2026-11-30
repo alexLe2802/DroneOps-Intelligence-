@@ -98,6 +98,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     db.Users.Add(new User { Id = pilotId, FullName = "Fixture Pilot", Email = "pilot@fixture.test", PasswordHash = "fixture", CreatedAt = DateTimeOffset.UtcNow });
+    db.Pilots.Add(new Pilot { Id = pilotId, UserId = pilotId });
     db.UAVs.AddRange(
         new UAV { Id = fixtureUavId, PilotId = pilotId, Code = "SIM-001", Name = "Single drone fixture", MaxSpeedKmh = 90, Status = "Active", CreatedAt = DateTimeOffset.UtcNow },
         new UAV { Id = otherUavId, PilotId = pilotId, Code = "SIM-002", Name = "Wrong mapping fixture", Status = "Active", CreatedAt = DateTimeOffset.UtcNow });
@@ -431,6 +432,23 @@ try
         var accepted = await service.SampleAsync(credential.ConnectionId, credential.Token, credential.HardwareIdentity, "standalone", sample, default);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Check(accepted.Accepted && await db.TelemetryRecords.AnyAsync(t => t.SourceId == credential.SourceId && t.MissionId == null), "standalone telemetry persists without a mission");
+        var previewMission = new Mission { Id = Guid.NewGuid(), CreatedBy = pilotId, UAVId = otherUavId, Name = "Live preview", Status = "Approved" };
+        db.Missions.Add(previewMission);
+        // The fixture repository stores connections separately from the EF read model.
+        var fixtureConnections = await scope.ServiceProvider.GetRequiredService<IDroneConnectionRepository>().ListAsync(pilotId, default);
+        var fixtureConnection = fixtureConnections.Single(c => c.Id == credential.ConnectionId);
+        db.DroneConnections.Add(fixtureConnection);
+        await db.SaveChangesAsync();
+        var telemetryReader = scope.ServiceProvider.GetRequiredService<ITelemetryIngestionService>();
+        var preview = await telemetryReader.GetLatestMissionTelemetryAsync(previewMission.Id, pilotId, false);
+        Check(preview?.SnapshotKind == "Assigned UAV" && preview.SourceId == credential.SourceId
+            && preview.BatteryPercent == 75 && preview.Latitude == null && preview.SourceTimestamp == sample.SourceTimestamp
+            && preview.MissionSequence == null && !await db.TelemetryRecords.AnyAsync(t => t.MissionId == previewMission.Id),
+            "approved mission displays assigned UAV telemetry without attributing it to flight history");
+        fixtureConnection.RevokedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        Check((await telemetryReader.GetLatestMissionTelemetryAsync(previewMission.Id, pilotId, false))?.SnapshotKind == "Missing",
+            "revoked standalone gateway cannot supply mission preview");
         sample.MissionId = missionId;
         try {
             await service.SampleAsync(credential.ConnectionId, credential.Token, credential.HardwareIdentity, "wrong-scope", sample, default);
