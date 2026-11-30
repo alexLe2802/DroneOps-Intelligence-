@@ -236,12 +236,19 @@ public class PostFlightRepository : IPostFlightRepository
     /// <summary>
     /// Lấy toàn bộ dữ liệu viễn trắc thực tế theo trình tự thời gian
     /// </summary>
-    public async Task<List<TelemetryRecord>> GetTelemetryByMissionIdAsync(Guid missionId, CancellationToken cancellationToken = default)
+    public Task<List<TelemetryRecord>> GetTelemetryByMissionIdAsync(
+        Guid missionId, CancellationToken cancellationToken = default,
+        DateTimeOffset? from = null, DateTimeOffset? through = null)
     {
-        return await _context.TelemetryRecords
+        var query = _context.TelemetryRecords
             .AsNoTracking()
-            .Where(t => t.MissionId == missionId && t.IsValid)
-            .OrderBy(t => t.SourceTimestamp)
+            .Where(t => t.MissionId == missionId && t.IsValid);
+        if (from.HasValue)
+            query = query.Where(t => t.SourceTimestamp >= from.Value);
+        if (through.HasValue)
+            query = query.Where(t => t.SourceTimestamp <= through.Value);
+
+        return query.OrderBy(t => t.SourceTimestamp)
             .ThenBy(t => t.ReceivedAt)
             .ToListAsync(cancellationToken);
     }

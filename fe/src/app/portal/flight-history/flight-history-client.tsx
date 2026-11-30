@@ -13,7 +13,18 @@ import { ModuleEmpty, ModuleError, ModuleLoading } from "../module-state";
 import styles from "./flight-history.module.css";
 
 const PAGE_SIZE = 8;
+const REPORT_REFRESH_MS = 5_000;
 const terminalStatuses = ["", "Completed", "Aborted", "Failed", "Cancelled"];
+function shouldRefreshReports(items: FlightHistoryItem[]) {
+  const now = Date.now();
+  return items.some(item => {
+    if (item.reportStatus === "Queued" || item.reportStatus === "Generating") return true;
+    const status = item.status?.trim().toLowerCase().replaceAll(" ", "");
+    if (["inprogress", "active", "flying", "executing"].includes(status ?? "")) return true;
+    return status === "approved" && !!item.startTime && !!item.endTime &&
+      apiInstant(item.startTime).getTime() <= now && now <= apiInstant(item.endTime).getTime();
+  });
+}
 const dateTime = (value: string | null) => {
   if (!value) return "Not recorded";
   const parsed = apiInstant(value);
@@ -35,20 +46,45 @@ export default function FlightHistoryClient({ initialQuery = "", role = "uav_ope
   const page = /^[1-9][0-9]{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
   const scope = archiveQuery(params);
   const [result, setResult] = useState<PagedResponse<FlightHistoryItem> | null>(null);
-  const [analytics, setAnalytics] = useState<OperationalAnalytics | null>(null);
+  const [analytics, setAnalytics] = useState<{ scope: string; data: OperationalAnalytics } | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [analyticsError, setAnalyticsError] = useState<{ scope: string; reason: unknown } | null>(null);
   const [aircraft, setAircraft] = useState<Array<{ id: string; code: string; name: string }>>([]);
   const [aircraftError, setAircraftError] = useState("");
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let active = true;
+    let timer: number | undefined;
+    let watching = false;
     const query = new URLSearchParams(scope);
     const filters = { pageNumber: page, pageSize: PAGE_SIZE, search: query.get("search") || undefined, status: query.get("status") || undefined, uavId: query.get("uavId") || undefined, missionId: query.get("missionId") || undefined, fromDate: query.get("fromDate") || undefined, toDate: query.get("toDate") || undefined };
-    void Promise.all([getFlightHistory(filters), getOperationalAnalytics(filters)]).then(([history, summary]) => {
-      if (active) { setResult(history); setAnalytics(summary); setError(null); }
-    }).catch(reason => { if (active) setError(reason); });
-    return () => { active = false; };
-  }, [page, scope, refresh]);
+    async function loadRegistry() {
+      try {
+        const history = await getFlightHistory(filters);
+        if (!active) return;
+        setResult(history);
+        setError(null);
+        watching = shouldRefreshReports(history.items);
+      } catch (reason) {
+        if (!active) return;
+        if (!watching) setError(reason);
+      }
+      if (active && watching) timer = window.setTimeout(() => void loadRegistry(), REPORT_REFRESH_MS);
+    }
+
+    void loadRegistry();
+    if (!sourceView) {
+      void getOperationalAnalytics(filters).then(summary => {
+        if (!active) return;
+        setAnalytics({ scope, data: summary });
+        setAnalyticsError(null);
+      }).catch(reason => { if (active) setAnalyticsError({ scope, reason }); });
+    }
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [page, scope, refresh, sourceView]);
   useEffect(() => {
     let active = true;
     async function readAircraft() {
@@ -67,7 +103,7 @@ export default function FlightHistoryClient({ initialQuery = "", role = "uav_ope
   const base = sourceView ? "/portal/flight-history/sources" : "/portal/flight-history";
   function pageHref(value: number) { const p = new URLSearchParams(scope); p.set("page",String(value)); return archiveHref(p,base); }
   if (error) return <ModuleError error={error} retry={() => setRefresh(v=>v+1)} />;
-  if (!result || !analytics) return <ModuleLoading label="Loading flight archive" />;
+  if (!result) return <ModuleLoading label="Loading flight archive" />;
   return <div className={styles.archive}>
     <header className={styles.heading}><div><p>FLIGHTS / RECORDED EVIDENCE</p><h1>{sourceView ? "Analytics source flights" : "Flight History & Reports"}</h1><span>Inspect recorded flights, report coverage and their source evidence.</span></div><button type="button" onClick={()=>setRefresh(v=>v+1)}>Refresh records</button></header>
     <form className={styles.filters} method="get">
@@ -82,7 +118,8 @@ export default function FlightHistoryClient({ initialQuery = "", role = "uav_ope
       </div><footer><button type="submit" className="module-primary">Apply filters</button><span>{result.totalItems} matching records. Search/status filter the registry; analytics includes all started flights in the selected date/UAV/mission scope.</span></footer>
       {aircraftError && <p role="status">{aircraftError}</p>}
     </form>
-    {!sourceView && <AnalyticsDetails data={analytics} scope={scope} />}
+    {!sourceView && (analyticsError?.scope === scope ? <ModuleError error={analyticsError.reason} retry={() => setRefresh(v => v + 1)} />
+      : analytics?.scope === scope ? <AnalyticsDetails data={analytics.data} scope={scope} /> : <p role="status">Loading analytics…</p>)}
     {sourceView && <p><Link href={archiveHref(params)}>Back to scoped analytics</Link> · Select a flight to inspect its immutable route, telemetry and incidents. The registry may include unstarted mission records; only started flights enter the analytics denominator.</p>}
     {result.items.length === 0 ? <ModuleEmpty title="No records found" message="No mission matches the current filters." /> : <section className={styles.records} aria-label="Flight records">
       <header><h2>Flight registry</h2><small>{result.totalItems} matching records</small></header>
@@ -98,6 +135,9 @@ function FlightRecord({ item, scope, sourceView }: { item: FlightHistoryItem; sc
   const reportAvailable = reportStatus !== "NotQueued";
   const statusKey = missionStatus.toLowerCase().replaceAll(" ", "");
   const isFailure = ["aborted", "failed", "cancelled"].includes(statusKey);
+  const noReportMessage = statusKey === "cancelled" ? "Mission cancelled before a report was queued."
+    : statusKey === "approved" ? "Waiting for confirmed flight completion."
+    : "No report has been queued for this mission.";
   const shortMissionId = item.missionId.slice(0, 8).toUpperCase();
   return <article className={`${styles.record} ${isFailure ? styles.recordDanger : ""}`}>
     <header><div><b>FLT-{shortMissionId}</b><code>MS-{item.missionId.slice(0, 4).toUpperCase()}</code><span className={`${styles.outcome} ${isFailure ? styles.danger : ""}`}>{missionStatus}</span></div><time>{dateTime(item.startTime)} GMT+7</time></header>
@@ -105,6 +145,6 @@ function FlightRecord({ item, scope, sourceView }: { item: FlightHistoryItem; sc
       <div className={styles.recordIdentity}><h3>{item.missionName}</h3><dl><div><dt>AIRFRAME</dt><dd>{item.uavCode || "N/A"}<small>{item.uavName || "Aircraft unavailable"}</small></dd></div><div><dt>PIC / OPERATOR</dt><dd>{item.pilotName || "N/A"}<small>ASSIGNED OPERATOR</small></dd></div><div><dt>DURATION</dt><dd>{duration(item.durationMinutes)}<small>{item.hasReport ? "REPORT DURATION" : "SCHEDULED DURATION"}</small></dd></div><div><dt>INCIDENTS</dt><dd className={item.totalIncidents ? styles.alertText : ""}>{item.totalIncidents}<small>{item.totalIncidents ? "REVIEW REQUIRED" : "NO LINKED INCIDENTS"}</small></dd></div><div><dt>REPORT REV.</dt><dd>{item.reportRevision ?? "--"}<small>{reportLabel(reportStatus)}</small></dd></div></dl></div>
       <div className={styles.reportState}><span className={`${styles.reportBadge} ${styles[reportStatus.toLowerCase()] ?? ""}`}>{reportLabel(reportStatus)}</span><small>{item.reportRevision ? `REVISION ${item.reportRevision}` : "NO REVISION"}{" · "}{item.telemetryCoverageComplete ? "TELEMETRY COVERED" : "COVERAGE INCOMPLETE"}</small>{reportAvailable ? <Link href={archiveHref(new URLSearchParams(scope), `/portal/flight-history/${encodeURIComponent(item.missionId)}`)}>VIEW REPORT <ArrowRight size={14} strokeWidth={2} aria-hidden="true" /></Link> : <Link href={archiveHref(new URLSearchParams(scope), `/portal/missions/${encodeURIComponent(item.missionId)}`)}>VIEW MISSION</Link>}</div>
     </div>
-    <footer className={styles.recordTelemetry}>{sourceView && <Link href={archiveHref(new URLSearchParams(scope), item.hasReport ? `/portal/flight-history/${encodeURIComponent(item.missionId)}` : `/portal/missions/${encodeURIComponent(item.missionId)}`)}>{item.hasReport ? "Inspect source evidence" : "Inspect mission record (report unavailable)"}</Link>}<span><i className={item.telemetryCoverageComplete ? styles.nominalDot : styles.mutedDot} /> TELEMETRY: {item.telemetryCoverageComplete ? "COMPLETE" : "INCOMPLETE"}</span><span>END: {dateTime(item.endTime)}</span><span>INCIDENT LEDGER: {item.totalIncidents ? `${item.totalIncidents} LINKED` : "CLEAR"}</span><b>{reportAvailable ? "REPORT STATE RECORDED" : "NO QUEUED REPORT"}</b></footer>
+    <footer className={styles.recordTelemetry}>{sourceView && <Link href={archiveHref(new URLSearchParams(scope), item.hasReport ? `/portal/flight-history/${encodeURIComponent(item.missionId)}` : `/portal/missions/${encodeURIComponent(item.missionId)}`)}>{item.hasReport ? "Inspect source evidence" : "Inspect mission record (report unavailable)"}</Link>}<span><i className={item.telemetryCoverageComplete ? styles.nominalDot : styles.mutedDot} /> TELEMETRY: {item.telemetryCoverageComplete ? "COMPLETE" : "INCOMPLETE"}</span><span>END: {dateTime(item.endTime)}</span><span>INCIDENT LEDGER: {item.totalIncidents ? `${item.totalIncidents} LINKED` : "CLEAR"}</span><b>{reportAvailable ? "REPORT STATE RECORDED" : noReportMessage}</b></footer>
   </article>;
 }

@@ -60,8 +60,10 @@ db.Missions.AddRange(
     OverdueMission(overdueNoTelemetryMissionId, "Overdue flight without telemetry", "Approved"),
     OverdueMission(overdueDraftMissionId, "Expired draft", "Draft"));
 db.TelemetryRecords.AddRange(
+    Sample(missionId, now.AddMinutes(-30), armed: false, 0m, 0m, 100),
     Sample(missionId, now.AddMinutes(-10), armed: true, 80m, 12m, 90),
     Sample(missionId, now, armed: false, 20m, 0m, 60),
+    Sample(missionId, now.AddMinutes(1), armed: false, 0m, 0m, 55),
     Sample(overdueActiveMissionId, now.AddMinutes(-20), armed: true, 40m, 8m, 90),
     Sample(overdueActiveMissionId, now.AddMinutes(-11), armed: false, 5m, 1m, 70),
     Sample(overdueApprovedMissionId, now.AddMinutes(-20), armed: true, 30m, 7m, 85),
@@ -142,6 +144,8 @@ Check(await service.ProcessQueuedReportsAsync() == 1, "queued report is processe
 var report = await service.GetReportByMissionIdAsync(missionId, pilotId, false);
 Check(report.GenerationStatus == "Available" && report.Revision == 1, "report becomes available");
 Check(report.TotalTelemetryRecords == 2 && report.TotalIncidents == 1, "report consolidates evidence");
+Check((await service.GetTelemetryPlaybackAsync(missionId, pilotId, false)).Count == 4,
+    "generation filters the report window without reducing the existing playback evidence");
 Check(report.TotalFlightDurationMinutes == 10 && report.BatteryConsumedPercentage == 30,
     "report metrics use covered telemetry window");
 Check(report.ExecutionRoute is null, "legacy flight without execution snapshot does not borrow the current mission route");

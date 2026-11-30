@@ -9,8 +9,8 @@ using DroneOps.Application.Interfaces.Notifications;
 
 public sealed class CommunicationLossMonitor : BackgroundService
 {
-    private static readonly string[] ActiveMissionStatuses =
-        ["Approved", "In Progress", "InProgress", "Active", "Flying", "Executing"];
+    private static readonly string[] ExecutingMissionStatuses =
+        ["In Progress", "InProgress", "Active", "Flying", "Executing"];
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IOptionsMonitor<TelemetryMonitoringOptions> _options;
@@ -69,7 +69,7 @@ public sealed class CommunicationLossMonitor : BackgroundService
         var cutoff = DateTimeOffset.UtcNow.AddSeconds(-Math.Max(1, options.CommunicationLossSeconds));
 
         var candidates = await context.Missions
-            .Where(m => ActiveMissionStatuses.Contains(m.Status))
+            .Where(m => ExecutingMissionStatuses.Contains(m.Status))
             .Select(m => new
             {
                 Mission = m,

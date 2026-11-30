@@ -1,4 +1,3 @@
-using DroneOps.API;
 using DroneOps.Application.Interfaces.PostFlight;
 using DroneOps.Application.Settings;
 using Microsoft.Extensions.Options;
@@ -25,14 +24,11 @@ public sealed class PostFlightCompletionMonitor : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var interval = TimeSpan.FromSeconds(Math.Max(1, _options.CurrentValue.CompletionScanIntervalSeconds));
-        var idleDelay = new IdlePollDelay(interval, TimeSpan.FromSeconds(60));
         while (!stoppingToken.IsCancellationRequested)
         {
-            var hadWork = true;
             try
             {
-                hadWork = await ProcessPostFlightReportsAsync(stoppingToken);
+                await ProcessPostFlightReportsAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -44,26 +40,20 @@ public sealed class PostFlightCompletionMonitor : BackgroundService
                 _logger.LogError(exception, "Post-flight completion monitoring cycle failed.");
             }
 
-            var delaySeconds = Math.Max(1, _options.CurrentValue.CompletionScanIntervalSeconds);
-            if (interval != TimeSpan.FromSeconds(delaySeconds))
-            {
-                interval = TimeSpan.FromSeconds(delaySeconds);
-                idleDelay = new IdlePollDelay(interval, TimeSpan.FromSeconds(60));
-            }
-            await Task.Delay(idleDelay.Next(hadWork), stoppingToken);
+            var interval = TimeSpan.FromSeconds(Math.Max(1, _options.CurrentValue.CompletionScanIntervalSeconds));
+            await Task.Delay(interval, stoppingToken);
         }
     }
 
-    private async Task<bool> ProcessPostFlightReportsAsync(CancellationToken cancellationToken)
+    private async Task ProcessPostFlightReportsAsync(CancellationToken cancellationToken)
     {
         using var scope = _scopeFactory.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<IPostFlightService>();
-        var synchronized = await service.SynchronizeOverdueMissionsAsync(cancellationToken);
         var processed = await service.ProcessQueuedReportsAsync(10, cancellationToken);
-        if (synchronized > 0)
-            _logger.LogInformation("Synchronized {MissionCount} overdue mission(s).", synchronized);
         if (processed > 0)
             _logger.LogInformation("Processed {ReportCount} queued post-flight report(s).", processed);
-        return synchronized > 0 || processed > 0;
+        var synchronized = await service.SynchronizeOverdueMissionsAsync(cancellationToken);
+        if (synchronized > 0)
+            _logger.LogInformation("Synchronized {MissionCount} overdue mission(s).", synchronized);
     }
 }
