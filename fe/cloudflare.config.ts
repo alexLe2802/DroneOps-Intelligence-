@@ -10,7 +10,11 @@ export default defineConfig({
     compatibilityDate: "2026-11-04",
     compatibilityFlags: ["nodejs_compat"],
     domains: isolatedCi ? [] : ["droneops.click", "www.droneops.click"],
-    observability: { enabled: true, traces: { enabled: true } },
+    observability: {
+      enabled: true,
+      logs: { enabled: true, headSamplingRate: 0.1 },
+      traces: { enabled: true, headSamplingRate: 0.01 },
+    },
     assets: {
       htmlHandling: "none",
       notFoundHandling: "none",
