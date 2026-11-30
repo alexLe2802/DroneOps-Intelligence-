@@ -71,10 +71,11 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         }
         if (action == "Arm")
         {
-            if (state.DispatchAttemptedAt != null && !CanRetryDisarmedArmFailure(state, now))
-                throw new InvalidOperationException("Dispatch has already been attempted for this mission.");
-            if (CanRetryDisarmedArmFailure(state, now))
+            if (state.DispatchAttemptedAt != null)
             {
+                if (!state.OnGround(now) || state.Evidence?.Armed != false || state.Pending != null
+                    || state.Stage is "Arming" or "Countdown" or "Starting" or "AwaitingFlight" or "Running" or "Completed" or "Aborted")
+                    throw new InvalidOperationException("Dispatch has already been attempted for this mission.");
                 state.DispatchAttemptedAt = null;
                 state.DispatchDeadline = null;
                 state.DispatchId = null;
@@ -116,10 +117,11 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             state.Tick(now, Authorized(ready, now) && Enabled && EnvelopeVerified(state));
             if (hash != state.CompiledHash)
                 throw new InvalidOperationException("The FC plan changed. Refresh and review again.");
-            if (state.DispatchAttemptedAt != null && !CanRetryDisarmedArmFailure(state, now))
-                throw new InvalidOperationException("Dispatch has already been attempted for this mission.");
-            if (CanRetryDisarmedArmFailure(state, now))
+            if (state.DispatchAttemptedAt != null)
             {
+                if (!state.OnGround(now) || state.Evidence?.Armed != false || state.Pending != null
+                    || state.Stage is "Arming" or "Countdown" or "Starting" or "AwaitingFlight" or "Running" or "Completed" or "Aborted")
+                    throw new InvalidOperationException("Dispatch has already been attempted for this mission.");
                 state.DispatchAttemptedAt = null;
                 state.DispatchDeadline = null;
                 state.DispatchId = null;
@@ -477,18 +479,11 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         }
     }
 
-    private static bool CanRetryDisarmedArmFailure(FlightControlState state, DateTimeOffset now) =>
-        state.DispatchAttemptedAt != null
-        && state.Stage is not ("Unknown" or "Arming" or "Countdown" or "Starting" or "AwaitingFlight" or "Running" or "Completed" or "Aborted")
-        && state.Pending == null
-        && state.OnGround(now) && state.Evidence?.Armed == false
-        && state.Commands.LastOrDefault(c => c.Action == "Arm")?.Result == "Failed";
-
     private bool CanStart(Mission mission, FlightControlState state, FlightPreparation ready, DateTimeOffset now) => Enabled
         && mission.Status == "Approved" && now < ready.EndsAt
         && ready.DroneConnected && ready.OperatorOnline
         && state.Fresh(now) && state.OnGround(now) && state.PilotPresent(now)
-        && (state.DispatchAttemptedAt == null || CanRetryDisarmedArmFailure(state, now)) && state.Pending == null
+        && state.Pending == null
         && state.Options != null && state.CompiledHash != null && state.PlanHash == ready.PlanHash
         && EnvelopeVerified(state)
         && state.Evidence is { Armed: false, NavigationReady: true, PreArmReady: true }
