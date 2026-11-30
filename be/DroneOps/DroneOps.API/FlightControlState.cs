@@ -20,6 +20,8 @@ public sealed class FlightControlState
     public Guid? DispatchId { get; set; }
     public DateTimeOffset? DispatchAttemptedAt { get; set; }
     public DateTimeOffset? DispatchDeadline { get; set; }
+    public DateTimeOffset? StartRequestedAt { get; set; }
+    public Guid? StartOperationId { get; set; }
     public DateTimeOffset? FlightObservedAt { get; set; }
     public int LandedSamples { get; set; }
     public DateTimeOffset? LastTerminalObservationAt { get; set; }
@@ -38,12 +40,19 @@ public sealed class FlightControlState
         if (Stage is "Starting" or "AwaitingFlight" or "Running" or "Completed" or "Aborted") return; // No promise to undo an already-issued start.
         if (Pending is { } command) command.Result = command.DeliveredAt == null ? "Cancelled" : "Unknown";
         LaunchAt = null;
+        StartRequestedAt = null;
+        StartOperationId = null;
         Stage = "Cancelled";
         Message = reason + " Motors are not automatically disarmed.";
     }
 
     public void Tick(DateTimeOffset now, bool authorized)
     {
+        if (Stage == "Uploading" && StartRequestedAt != null)
+        {
+            if (!Fresh(now) || !OnGround(now) || !PilotPresent(now) || Evidence?.NavigationReady != true || Evidence?.Armed != false)
+                Cancel("Start mission cancelled because readiness, pilot presence or the connection changed.");
+        }
         if (Stage is "Arming" or "Countdown")
         {
             if (!authorized || !Fresh(now) || !OnGround(now) || !PilotPresent(now) || Evidence?.NavigationReady != true)
@@ -78,6 +87,7 @@ public sealed class FlightControlState
         if (!succeeded)
         {
             command.Result = "Failed"; Stage = "Failed"; LaunchAt = null;
+            StartRequestedAt = null; StartOperationId = null;
             Message = "FC rejected the command or verification failed. Review the aircraft before trying again.";
             return;
         }

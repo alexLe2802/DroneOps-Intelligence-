@@ -16,6 +16,7 @@ public sealed class MissionAutomationController(MissionAutomationService service
     [HttpPost("plan")] public Task<IActionResult> Configure(Guid id, ConfigureFlight request, CancellationToken ct) => Run(() => controls.ConfigureAsync(id, Actor, request.PlanHash, request.Options, ct));
     [HttpGet("execution")] public Task<IActionResult> Execution(Guid id, CancellationToken ct) => Run(() => controls.ReadAsync(id, Actor, false, ct));
     [HttpPost("execution")] public Task<IActionResult> ExecutionPresence(Guid id, CancellationToken ct) => Run(() => controls.ReadAsync(id, Actor, true, ct));
+    [HttpPost("start")] public Task<IActionResult> Start(Guid id, AircraftAction request, CancellationToken ct) => Run(() => controls.StartMissionAsync(id, Actor, request.OperationId, request.CompiledHash, ct));
     [HttpPost("upload")] public Task<IActionResult> Upload(Guid id, AircraftAction request, CancellationToken ct) => Run(() => controls.ActAsync(id, Actor, "Upload", request.OperationId, request.CompiledHash, ct));
     [HttpPost("arm")] public Task<IActionResult> Arm(Guid id, AircraftAction request, CancellationToken ct) => Run(() => controls.ActAsync(id, Actor, "Arm", request.OperationId, request.CompiledHash, ct));
     [HttpPost("disarm")] public Task<IActionResult> Disarm(Guid id, AircraftAction request, CancellationToken ct) => Run(() => controls.ActAsync(id, Actor, "Disarm", request.OperationId, request.CompiledHash, ct));

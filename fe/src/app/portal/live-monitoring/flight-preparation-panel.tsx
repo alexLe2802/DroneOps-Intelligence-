@@ -44,8 +44,8 @@ export default function FlightPreparationPanel({ missionId, uavId }: { missionId
     void poll();
     const timer = window.setInterval(refresh, 10_000);
     const clock = window.setInterval(() => setElapsed(performance.now() - receivedAt.current), 1000);
-    document.addEventListener("visibilitychange", refresh); window.addEventListener("online", refresh);
-    return () => { active = false; clearInterval(timer); clearInterval(clock); document.removeEventListener("visibilitychange", refresh); window.removeEventListener("online", refresh); };
+    document.addEventListener("visibilitychange", refresh); window.addEventListener("online", refresh); window.addEventListener("droneops:automation-refresh", refresh);
+    return () => { active = false; clearInterval(timer); clearInterval(clock); document.removeEventListener("visibilitychange", refresh); window.removeEventListener("online", refresh); window.removeEventListener("droneops:automation-refresh", refresh); };
   }, [missionId]);
   const windowOpen = elapsed < 15000 && state?.confirmationOpen && new Date(state.serverNow).getTime() + elapsed < new Date(state.endsAt).getTime();
   const ended = state && new Date(state.serverNow).getTime() + elapsed >= new Date(state.endsAt).getTime();

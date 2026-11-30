@@ -140,6 +140,9 @@ public sealed class MissionAutomationService(AppDbContext db, IMissionValidation
         return await ReadAsync(id, actor, ct);
     }
 
+    public Task<DroneOps.Application.DTOs.Response.Missions.MissionValidationResult> RevalidatePreflightAsync(Guid id, Guid actor, CancellationToken ct) =>
+        validation.RevalidateAsync(id, actor, false, "Preflight", ct);
+
     public async Task<FlightPreparation> ConfirmAsync(Guid id, Guid actor, string expectedHash, CancellationToken ct)
     {
         var before = await ReadAsync(id, actor, ct);

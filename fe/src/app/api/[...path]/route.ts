@@ -14,7 +14,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
   const uavReviewPath = request.method === "GET" && /^uavs\/[0-9a-f-]{36}\/reviews$/.test(path);
   const uavImageReviewPath = request.method === "POST" && /^admin\/uavs\/[0-9a-f-]{36}\/image\/reject$/.test(path);
   const validationRunPath = /^missions\/[0-9a-f-]{36}\/validation\/runs\/[0-9a-f-]{36}$/;
-  const automationPath = /^missions\/[0-9a-f-]{36}\/automation(?:\/(?:presence|confirm|cancel|plan|execution|upload|arm|disarm))?$/.test(path);
+  const automationPath = /^missions\/[0-9a-f-]{36}\/automation(?:\/(?:presence|confirm|cancel|plan|execution|start|upload|arm|disarm))?$/.test(path);
   const gatewayForgetPath = /^drone-connections\/aircraft\/[0-9a-f-]{36}\/gateway$/.test(path);
   const automationDuePath = path === "missions/automation/due";
   if (!allowed.test(path) && !documentPath && !uavReviewPath && !uavImageReviewPath && !validationRunPath.test(path) && !automationPath && !gatewayForgetPath && !automationDuePath) return NextResponse.json({ message: "Not found." }, { status: 404 });
