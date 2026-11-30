@@ -240,16 +240,16 @@ jobs:
       group: backend-gcp-production
       cancel-in-progress: false
     steps:
-      - name: Check SSH deploy secrets
+      - name: Check GCP IAP deploy secret
         id: secrets
         env:
-          HAS_KEY: ${{ secrets.GCP_VM_SSH_KEY != '' }}
+          HAS_SA: ${{ secrets.GCP_SA_KEY != '' }}
         run: |
-          if [ "$HAS_KEY" = "true" ]; then
+          if [ "$HAS_SA" = "true" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Skipped GCP VM backend deploy: set repository secret GCP_VM_SSH_KEY (and optional GCP_VM_HOST / GCP_VM_USER) to enable automatic backend deployment." >> "$GITHUB_STEP_SUMMARY"
+            echo "Skipped GCP VM backend deploy: set repository secret GCP_SA_KEY (service account JSON with IAP-secured Tunnel User + Compute Instance Admin) to enable automatic backend deployment over IAP without opening port 22." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Skip superseded commits
         id: latest
@@ -269,20 +269,37 @@ jobs:
             echo 'deploy=false' >> "$GITHUB_OUTPUT"
             echo "Skipped superseded commit $RELEASE_SHA; main is now $main_sha." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Deploy backend container to GCP VM
+      - name: Authenticate to Google Cloud
+        if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - name: Set up Cloud SDK
+        if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+      - name: Deploy backend container to GCP VM via IAP
         if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
         env:
-          SSH_KEY: ${{ secrets.GCP_VM_SSH_KEY }}
-          VM_HOST: ${{ secrets.GCP_VM_HOST || '34.172.158.118' }}
-          VM_USER: ${{ secrets.GCP_VM_USER || 'impro2003' }}
+          GCP_PROJECT: ${{ secrets.GCP_PROJECT_ID || 'droneops-intelligence' }}
+          VM_NAME: ${{ secrets.GCP_VM_NAME || 'droneops-api' }}
+          VM_ZONE: ${{ secrets.GCP_VM_ZONE || '' }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/gcp_vm_key
-          chmod 600 ~/.ssh/gcp_vm_key
-          ssh-keyscan -H "$VM_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -i ~/.ssh/gcp_vm_key -o BatchMode=yes -o ConnectTimeout=15 "${VM_USER}@${VM_HOST}" bash -s "$RELEASE_SHA" <<'REMOTE'
+          ZONE="$VM_ZONE"
+          if [ -z "$ZONE" ]; then
+            ZONE=$(gcloud compute instances list --project="$GCP_PROJECT" --filter="name=$VM_NAME" --format="value(zone)" | head -n 1)
+          fi
+          if [ -z "$ZONE" ]; then
+            echo "::error::Could not locate VM '$VM_NAME' in project '$GCP_PROJECT'."
+            exit 1
+          fi
+          gcloud compute ssh "$VM_NAME" \
+            --project="$GCP_PROJECT" \
+            --zone="$ZONE" \
+            --tunnel-through-iap \
+            --quiet \
+            --command "bash -s $RELEASE_SHA" <<'REMOTE'
           set -euo pipefail
           SHA="$1"
           IMAGE="us-central1-docker.pkg.dev/droneops-intelligence/droneops/api:latest"
@@ -310,4 +327,4 @@ jobs:
           sleep 3
           docker ps --filter name=droneops-api-weight --filter status=running --format '{{.Names}} {{.Status}}' | grep -q '^droneops-api-weight '
           REMOTE
-          echo "Deployed backend commit $RELEASE_SHA to GCP VM ($VM_HOST)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployed backend commit $RELEASE_SHA to GCP VM $VM_NAME ($ZONE) via IAP." >> "$GITHUB_STEP_SUMMARY"
