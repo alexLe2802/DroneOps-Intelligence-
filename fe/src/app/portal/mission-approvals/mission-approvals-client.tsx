@@ -243,49 +243,49 @@ export default function MissionApprovalsClient({ account }: { account: Account }
           <section className="approval-authorization-panel">
             <header><div><span className="approval-panel-code">DA</span><h2>Decision Authorization</h2></div><b>MANAGER</b></header>
             <div className="approval-authorizer"><span>{account.displayName.slice(0, 1).toUpperCase()}</span><div><b>{account.displayName}</b><small>{account.email}</small></div><em>SESSION ACTIVE</em></div>
-              <fieldset className="approval-permit-section" disabled={busy || refreshing}>
-                <legend>FLIGHT PERMIT VALIDATION</legend>
-                {selected.permitDocumentId ? (
-                  <a className="approval-permit-download" href={`/api/documents/${selected.permitDocumentId}`} download>
-                    <Download size={16} aria-hidden="true" />
-                    <span>Download submitted permit</span>
-                  </a>
-                ) : (
-                  <p className="approval-permit-missing">
-                    <FileWarning size={16} aria-hidden="true" />
-                    <span>No flight permit attached.</span>
-                  </p>
-                )}
-                <label className="approval-permit-field" htmlFor="permit-outcome-select">
-                  <span>Permit outcome</span>
-                  <select
-                    id="permit-outcome-select"
-                    name="permitOutcome"
-                    className="approval-permit-select"
-                    value={permit}
-                    onChange={e => { setPermitChoice({ review: reviewIdentity, value: e.target.value }); setConfirmedFor(null); }}
-                  >
-                    <option value="">Select an outcome</option>
-                    <option value="Valid" disabled={!selected.permitDocumentId}>Permit checked and valid</option>
-                    <option value="Supplement">Request a missing or corrected permit</option>
-                    <option value="Exempt">Exempt — record basis below</option>
-                  </select>
-                </label>
-                <dl className="approval-permit-meta">
-                  <div>
-                    <dt>Registered weight</dt>
-                    <dd>{permitContext.weight}</dd>
-                  </div>
-                  <div>
-                    <dt>Flight purpose</dt>
-                    <dd>{permitContext.purpose}</dd>
-                  </div>
-                </dl>
-                <p className="approval-permit-hint">{permitContext.hint}</p>
-              </fieldset>
-              <fieldset disabled={busy || refreshing}><legend>DECISION DIRECTIVE</legend><div className="approval-choice"><label><input type="radio" name="decision" checked={decision === "approve"} onChange={() => setDecision("approve")} /> Approve plan</label><label><input type="radio" name="decision" checked={decision === "reject"} onChange={() => setDecision("reject")} /> Reject with Findings</label></div><label className="approval-comment">{decision === "reject" ? "REJECTION FINDINGS" : "REVIEW COMMENT"}<textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={1000} rows={4} placeholder={decision === "reject" ? "Required: explain why the mission cannot be authorized" : permit === "Exempt" ? "Required: basis for exemption" : permit === "Supplement" ? "Required: tell the pilot what to provide" : "Optional manager comment"} /></label><label className="approval-confirm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmedFor(event.target.checked ? reviewIdentity : null)} /> I have reviewed this mission and confirm my selected decision.</label></fieldset>
-              <div className="approval-decision-guidance" id="decision-guidance" role="status"><strong>{missingReview ? "Review data required" : decision === "approve" ? "Before approving" : "Before rejecting"}</strong><p>{decisionHint}</p>{missingReview && <button type="button" className="module-secondary" disabled={busy || refreshing} onClick={() => void load()}>REFRESH REVIEW DETAILS</button>}</div>
-              <div className="approval-decision-actions" aria-describedby="decision-guidance"><button type="button" className="reject" disabled={busy || refreshing || missingReview || !confirmed || decision !== "reject" || !comment.trim()} onClick={() => void submitDecision("reject")}>{busy && decision === "reject" ? "REJECTING..." : "REJECT PLAN"}</button><button type="button" className="approve" disabled={busy || refreshing || missingReview || missingPlans || !confirmed || decision !== "approve" || !validationPassed || !permitReady} onClick={() => void submitDecision("approve")}>{busy && decision === "approve" ? "APPROVING..." : "APPROVE PLAN"}</button></div>
+            <fieldset className="approval-permit-section" disabled={busy || refreshing}>
+              <legend>FLIGHT PERMIT VALIDATION</legend>
+              {selected.permitDocumentId ? (
+                <a className="approval-permit-download" href={`/api/documents/${selected.permitDocumentId}`} download>
+                  <Download size={16} aria-hidden="true" />
+                  <span>Download submitted permit</span>
+                </a>
+              ) : (
+                <p className="approval-permit-missing">
+                  <FileWarning size={16} aria-hidden="true" />
+                  <span>No flight permit attached.</span>
+                </p>
+              )}
+              <label className="approval-permit-field" htmlFor="permit-outcome-select">
+                <span>Permit outcome</span>
+                <select
+                  id="permit-outcome-select"
+                  name="permitOutcome"
+                  className="approval-permit-select"
+                  value={permit}
+                  onChange={e => { setPermitChoice({ review: reviewIdentity, value: e.target.value }); setConfirmedFor(null); }}
+                >
+                  <option value="">Select an outcome</option>
+                  <option value="Valid" disabled={!selected.permitDocumentId}>Permit checked and valid</option>
+                  <option value="Supplement">Request a missing or corrected permit</option>
+                  <option value="Exempt">Exempt — record basis below</option>
+                </select>
+              </label>
+              <dl className="approval-permit-meta">
+                <div>
+                  <dt>Registered weight</dt>
+                  <dd>{permitContext.weight}</dd>
+                </div>
+                <div>
+                  <dt>Flight purpose</dt>
+                  <dd>{permitContext.purpose}</dd>
+                </div>
+              </dl>
+              <p className="approval-permit-hint">{permitContext.hint}</p>
+            </fieldset>
+            <fieldset disabled={busy || refreshing}><legend>DECISION DIRECTIVE</legend><div className="approval-choice"><label><input type="radio" name="decision" checked={decision === "approve"} onChange={() => setDecision("approve")} /> Approve plan</label><label><input type="radio" name="decision" checked={decision === "reject"} onChange={() => setDecision("reject")} /> Reject with Findings</label></div><label className="approval-comment">{decision === "reject" ? "REJECTION FINDINGS" : "REVIEW COMMENT"}<textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={1000} rows={4} placeholder={decision === "reject" ? "Required: explain why the mission cannot be authorized" : permit === "Exempt" ? "Required: basis for exemption" : permit === "Supplement" ? "Required: tell the pilot what to provide" : "Optional manager comment"} /></label><label className="approval-confirm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmedFor(event.target.checked ? reviewIdentity : null)} /> I have reviewed this mission and confirm my selected decision.</label></fieldset>
+            <div className="approval-decision-guidance" id="decision-guidance" role="status"><strong>{missingReview ? "Review data required" : decision === "approve" ? "Before approving" : "Before rejecting"}</strong><p>{decisionHint}</p>{missingReview && <button type="button" className="module-secondary" disabled={busy || refreshing} onClick={() => void load()}>REFRESH REVIEW DETAILS</button>}</div>
+            <div className="approval-decision-actions" aria-describedby="decision-guidance"><button type="button" className="reject" disabled={busy || refreshing || missingReview || !confirmed || decision !== "reject" || !comment.trim()} onClick={() => void submitDecision("reject")}>{busy && decision === "reject" ? "REJECTING..." : "REJECT PLAN"}</button><button type="button" className="approve" disabled={busy || refreshing || missingReview || missingPlans || !confirmed || decision !== "approve" || !validationPassed || !permitReady} onClick={() => void submitDecision("approve")}>{busy && decision === "approve" ? "APPROVING..." : "APPROVE PLAN"}</button></div>
           </section>
 
 
