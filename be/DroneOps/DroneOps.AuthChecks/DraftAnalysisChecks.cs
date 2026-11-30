@@ -72,7 +72,7 @@ internal static class DraftAnalysisChecks
             Calls++;
             using var context = JsonDocument.Parse(evidence);
             if (context.RootElement.GetProperty("WeightKg").GetDecimal() != 1m) throw new Exception("Missing registry weight");
-            return Task.FromResult("Kiểm tra hồ sơ trước khi bay.");
+            return Task.FromResult("Review the aircraft profile before flight.");
         }
         public Task<WeatherAdvisory> ReadAsync(Guid id, Guid actor, bool manager, bool refresh, CancellationToken ct, Guid? updateRequestId = null) =>
             throw new NotSupportedException();

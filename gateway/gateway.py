@@ -338,6 +338,11 @@ def forward(endpoint, session, pending, stop, failures, controls=None):
                 connection.close()
 
 
+def is_local_sitl_device(device):
+    match = re.fullmatch(r'(?:tcp|udpin):(127\.0\.0\.1|localhost):([0-9]{1,5})', device, re.IGNORECASE)
+    return bool(match and 1 <= int(match.group(2)) <= 65535)
+
+
 def validate_device(device):
     if device.startswith('udpin:'):
         return device
@@ -363,6 +368,7 @@ def main():
     parser.add_argument('--pair-only', action='store_true', help='Save a paired session and exit without forwarding')
     parser.add_argument('--service', action='store_true', help='Never prompt interactively; wait for a saved session')
     parser.add_argument('--enable-flight-control', action='store_true', help='Experimental: enable FC mission upload and pilot-authorized commands after SITL/failsafe validation')
+    parser.add_argument('--allow-sitl-firmware', action='store_true', help='Local SITL only (127.0.0.1/localhost tcp/udpin): allow ArduCopter 4.7.x/4.8.x SITL firmware; real FC remains locked to 4.7.1')
     parser.add_argument('--pair-code-stdin', action='store_true', help='Read pairing code from stdin for automated integration tests')
     parser.add_argument('--allow-insecure-websocket', '--allow-insecure-http', dest='allow_insecure_websocket', action='store_true')
     args = parser.parse_args()
@@ -375,6 +381,8 @@ def main():
     if not 1 <= args.system_id <= 255 or not 1 <= args.component_id <= 255 or args.baud <= 0:
         raise GatewayError('Use valid MAVLink system/component IDs and baud rate.')
     validate_device(args.device)
+    if args.allow_sitl_firmware and not is_local_sitl_device(args.device):
+        raise GatewayError('--allow-sitl-firmware is restricted to local SITL endpoints (127.0.0.1/localhost). Real flight controllers require ArduCopter 4.7.1.')
     os.environ.setdefault('MAVLINK20', '1')
     from pymavlink import mavutil
     link = mavutil.mavlink_connection(args.device, baud=args.baud, autoreconnect=True, source_system=250, source_component=190)
@@ -409,7 +417,7 @@ def main():
     print('Gateway paired. Listening for autopilot %s/%s on %s. Flight control: %s.' % (args.system_id, args.component_id, args.device, 'EXPERIMENTAL OPT-IN' if args.enable_flight_control else 'disabled'))
     stop, pending, failures = threading.Event(), queue.Queue(maxsize=1), []
     controls = ControlBridge()
-    flight = FlightControl(args.system_id, args.component_id, controls, args.enable_flight_control)
+    flight = FlightControl(args.system_id, args.component_id, controls, args.enable_flight_control, allow_sitl_firmware=args.allow_sitl_firmware)
     worker = threading.Thread(target=forward, args=(endpoint, session, pending, stop, failures, controls), daemon=True)
     worker.start()
     streams_requested = False
@@ -426,7 +434,7 @@ def main():
                     if read_identity(link, args.system_id, args.component_id, mavutil) != identity:
                         raise GatewayError('A different physical drone was connected. Telemetry forwarding stopped.')
                     identity_seen = time.monotonic()
-                    flight = FlightControl(args.system_id, args.component_id, controls, args.enable_flight_control)
+                    flight = FlightControl(args.system_id, args.component_id, controls, args.enable_flight_control, allow_sitl_firmware=args.allow_sitl_firmware)
                     controls.reconnect()
                 message = link.recv_match(blocking=True, timeout=.5)
                 if message:

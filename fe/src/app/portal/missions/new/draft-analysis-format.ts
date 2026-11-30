@@ -9,10 +9,10 @@ export type ExplanationBlock =
   | { type: "paragraph"; text: string };
 
 const INTRO_LINE_PATTERN =
-  /^(?:dưới đây là|sau đây là)\s+(?:bản\s+)?(?:tóm tắt|phân tích|tổng hợp|đánh giá)[^\n]*?(?::\*\*|\*\*:|:)(?:\s+|$)/i;
+  /^(?:(?:dưới đây là|sau đây là)\s+(?:bản\s+)?(?:tóm tắt|phân tích|tổng hợp|đánh giá)|(?:here is|here's|below is)\s+(?:a\s+|an\s+|the\s+)?(?:brief\s+|concise\s+)?(?:summary|analysis|overview|review|breakdown))[^\n]*?(?::\*\*|\*\*:|:)(?:\s+|$)/i;
 
 const FULL_INTRO_LINE_PATTERN =
-  /^(?:dưới đây là|sau đây là)\s+(?:bản\s+)?(?:tóm tắt|phân tích|tổng hợp|đánh giá)[^\n]*$/i;
+  /^(?:(?:dưới đây là|sau đây là)\s+(?:bản\s+)?(?:tóm tắt|phân tích|tổng hợp|đánh giá)|(?:here is|here's|below is)\s+(?:a\s+|an\s+|the\s+)?(?:brief\s+|concise\s+)?(?:summary|analysis|overview|review|breakdown))[^\n]*$/i;
 
 function stripIntro(raw: string): string {
   const trimmed = raw.trim();
