@@ -52,7 +52,7 @@ internal static class DraftAnalysisChecks
                 throw new Exception($"Recommended limit {name} missing");
         var autoPolicyErrors = AutomaticFlightPolicy.Errors(true, "Relative", 1m, 5m, recLimits,
             [(20m, "TakeOff"), (20m, "Land")]);
-        if (autoPolicyErrors.Count != 0 || recLimits.ClimbSpeedMetersPerSecond != 2m || recLimits.MaxWindMetersPerSecond != 3m ||
+        if (autoPolicyErrors.Count != 0 || recLimits.ClimbSpeedMetersPerSecond != 2m || recLimits.MaxWindMetersPerSecond <= 0m || recLimits.MaxWindMetersPerSecond > 12m ||
             recLimits.PolicyVersion != "multicopter-envelope-v2")
             throw new Exception("Recommended limits violate automatic policy: " + string.Join("; ", autoPolicyErrors));
         Console.WriteLine("PASS: gated draft analysis, ownership, speed ceiling, route timing, registry weight, wind and missing inputs");

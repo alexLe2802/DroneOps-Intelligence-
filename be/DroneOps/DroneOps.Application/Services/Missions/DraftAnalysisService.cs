@@ -133,8 +133,12 @@ public sealed class DraftAnalysisService(AppDbContext db, IMissionWeatherQuerySe
             : AutomaticFlightPolicy.MaximumAltitude;
         var highest = r.Waypoints.Max(w => w.Altitude ?? 0m);
         var altitude = Math.Clamp(Round(Math.Clamp(Math.Ceiling(highest + 5m), 10.1m, altitudeCap)), 10.1m, altitudeCap);
-        var wind = Math.Clamp(Round(Math.Min(3m, uav.MaxWindSpeedMps is > 0 ? uav.MaxWindSpeedMps.Value : 3m)), 0.1m, 3m);
-        var gust = uav.MaxWindSpeedMps is > 0 and < 3m ? Math.Clamp(Round(wind * 1.5m), wind, 5m) : 5m;
+        var windCap = v2 ? 12m : 3m;
+        var gustCap = v2 ? 15m : 5m;
+        var defaultWind = v2 ? 8m : 3m;
+        var defaultGust = v2 ? 12m : 5m;
+        var wind = Math.Clamp(Round(Math.Min(windCap, uav.MaxWindSpeedMps is > 0 ? uav.MaxWindSpeedMps.Value : defaultWind)), 0.1m, windCap);
+        var gust = uav.MaxWindSpeedMps is > 0 && uav.MaxWindSpeedMps.Value < windCap ? Math.Clamp(Round(wind * 1.5m), wind, gustCap) : Math.Max(wind, defaultGust);
         return new AutomaticFlightLimits(takeoff, climb, descent, landing, altitude, wind, gust, limits.PolicyVersion);
     }
 }
