@@ -16,7 +16,13 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     const validationMessage = problem?.errors && typeof problem.errors === "object"
       ? Object.values(problem.errors).flat().find((value): value is string => typeof value === "string")
       : undefined;
-    throw new ApiError(problem?.message ?? problem?.Message ?? validationMessage ?? (response.status === 429 ? "Too many sign-in attempts. Please wait a minute." : "Request failed. Please try again."), response.status);
+    const fallbackMessage =
+      response.status === 401
+        ? "Your session has expired. Please sign in again."
+        : response.status === 429
+          ? "Too many sign-in attempts. Please wait a minute."
+          : "Request failed. Please try again.";
+    throw new ApiError(problem?.message ?? problem?.Message ?? validationMessage ?? fallbackMessage, response.status);
   }
   return response.status === 204 ? undefined as T : response.json();
 }

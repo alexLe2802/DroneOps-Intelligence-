@@ -75,7 +75,7 @@ internal static class AnalyticsPostgresChecks
             Check(analytics.TotalDistanceKilometers>0&&analytics.TotalDistanceKilometers<0.1m
                   && analytics.Contract.CommunicationLossThresholdSeconds==30,
                 "recorded distance and communication-loss threshold use the documented units");
-            Check(analytics.Contract.WindowBasis=="Mission.StartTime"&&analytics.Contract.WindowTimeZone=="UTC"
+            Check(analytics.Contract.WindowBasis=="MissionFlightExecution.StartedAt (fallback: Mission.StartTime)"&&analytics.Contract.WindowTimeZone=="UTC"
                   && analytics.Contract.Units["totalDistanceKilometers"]=="kilometers"
                   && analytics.Contract.SourceLinks.ContainsKey("missions"),
                 "analytics contract exposes window, units and source links");

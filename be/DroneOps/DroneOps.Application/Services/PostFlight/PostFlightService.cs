@@ -38,9 +38,9 @@ public sealed class PostFlightService : IPostFlightService
     {
         var synchronized = await _repository.SynchronizeOverdueMissionsAsync(
             DateTimeOffset.UtcNow, cancellationToken);
-        if (synchronized.CompletedMissions > 0)
+        if (synchronized.FinalizedMissions > 0)
             await ProcessQueuedReportsAsync(100, cancellationToken);
-        return synchronized.CompletedMissions + synchronized.CancelledMissions;
+        return synchronized.FinalizedMissions + synchronized.CancelledMissions;
     }
 
     public async Task<PagedResponse<FlightHistoryItemResponse>> GetFlightHistoryAsync(
@@ -52,18 +52,20 @@ public sealed class PostFlightService : IPostFlightService
         var inclusiveToDate = NormalizeInclusiveToDate(request.ToDate);
         var pageNumber = Math.Max(1, request.PageNumber);
         var pageSize = Math.Clamp(request.PageSize, 1, 100);
-        var (missions, totalCount) = await _repository.GetFlightHistoryAsync(
+        var (records, totalCount) = await _repository.GetFlightHistoryAsync(
             pageNumber, pageSize, request.Search, request.Status, request.UavId,
             request.FromDate, inclusiveToDate, pilotUserId, cancellationToken, request.MissionId);
 
-        var items = new List<FlightHistoryItemResponse>(missions.Count);
-        var missionIds = missions.Select(mission => mission.Id).ToArray();
+        var items = new List<FlightHistoryItemResponse>(records.Count);
+        var missionIds = records.Select(row => row.Mission.Id).ToArray();
         var reports = (await _repository.GetCurrentReportsAsync(missionIds, cancellationToken))
             .ToDictionary(report => report.MissionId);
         var incidentCounts = await _repository.GetIncidentCountsAsync(missionIds, cancellationToken);
-        foreach (var mission in missions)
+        foreach (var row in records)
         {
+            var mission = row.Mission;
             reports.TryGetValue(mission.Id, out var report);
+            var cancelledWithoutFlight = !row.IsStarted && IsCancelled(mission);
             items.Add(new FlightHistoryItemResponse
             {
                 MissionId = mission.Id,
@@ -73,12 +75,14 @@ public sealed class PostFlightService : IPostFlightService
                 UavName = mission.UAV?.Name ?? "N/A",
                 UavCode = mission.UAV?.Code ?? "N/A",
                 PilotName = mission.Creator?.FullName ?? "N/A",
-                StartTime = mission.StartTime,
+                StartTime = row.FlightStartedAt ?? mission.StartTime,
                 EndTime = mission.EndTime,
-                DurationMinutes = report?.TotalFlightDurationMinutes ?? CalculateScheduledDuration(mission),
+                FlightStartedAt = row.FlightStartedAt,
+                DurationMinutes = report?.TotalFlightDurationMinutes ??
+                    (cancelledWithoutFlight || row.FlightStartedAt.HasValue ? 0 : CalculateScheduledDuration(mission)),
                 TotalIncidents = incidentCounts.GetValueOrDefault(mission.Id),
                 HasReport = report?.GenerationStatus is "Available" or "Outdated",
-                ReportStatus = report?.GenerationStatus ?? "NotQueued",
+                ReportStatus = report?.GenerationStatus ?? (cancelledWithoutFlight ? "NotApplicable" : "NotQueued"),
                 ReportRevision = report?.Revision,
                 TelemetryCoverageComplete = report?.GenerationStatus == "Available"
             });
@@ -381,9 +385,11 @@ public sealed class PostFlightService : IPostFlightService
     {
         ValidateDateRange(request.FromDate, request.ToDate);
         var inclusiveToDate = NormalizeInclusiveToDate(request.ToDate);
-        var missions = await _repository.GetStartedMissionsAsync(
+        var records = await _repository.GetOperationalMissionsAsync(
             request.FromDate, inclusiveToDate, request.UavId, request.MissionId,
             pilotUserId, cancellationToken);
+        var flights = records.Where(row => row.IsStarted).ToList();
+        var missions = flights.Select(row => row.Mission).ToList();
         var missionIds = missions.Select(mission => mission.Id).ToArray();
         var reports = await _repository.GetCurrentReportsAsync(missionIds, cancellationToken);
         var incidents = await _repository.GetIncidentsForMissionsAsync(missionIds, cancellationToken);
@@ -411,7 +417,7 @@ public sealed class PostFlightService : IPostFlightService
         }
 
         var eligibleReports = reports.Where(x => x.GenerationStatus == "Available").ToList();
-        var completed = missions.Count(x => x.Status.Equals("Completed", StringComparison.OrdinalIgnoreCase));
+        var completed = missions.Count(IsCompleted);
         var distinctIncidents = incidents.DistinctBy(x => x.Id).ToList();
         var exclusions = missions
             .Select(mission => reports.FirstOrDefault(report => report.MissionId == mission.Id)?.GenerationStatus ?? "NoReport")
@@ -424,6 +430,7 @@ public sealed class PostFlightService : IPostFlightService
             TotalFlights = missions.Count,
             CompletedFlights = completed,
             AbortedOrFailedFlights = missions.Count - completed,
+            CancelledMissions = records.Count(row => IsCancelled(row.Mission)),
             TotalFlightHours = Math.Round(eligibleReports.Sum(x => x.TotalFlightDurationMinutes) / 60.0, 2),
             TotalDistanceKilometers = Math.Round(recordedDistanceMeters / 1000m, 2),
             TotalIncidentsRecorded = distinctIncidents.Count,
@@ -436,15 +443,15 @@ public sealed class PostFlightService : IPostFlightService
             ToDate = request.ToDate,
             UavId = request.UavId,
             MissionId = request.MissionId,
-            CompletionTrend = missions
-                .GroupBy(x => DateOnly.FromDateTime(x.StartTime!.Value))
+            CompletionTrend = flights
+                .GroupBy(row => DateOnly.FromDateTime((row.FlightStartedAt ?? row.Mission.StartTime)!.Value))
                 .OrderBy(x => x.Key)
                 .Select(group => new AnalyticsTrendPointResponse
                 {
                     Date = group.Key,
                     TotalFlights = group.Count(),
-                    CompletedFlights = group.Count(x => x.Status.Equals("Completed", StringComparison.OrdinalIgnoreCase)),
-                    FailedOrAbortedFlights = group.Count(x => !x.Status.Equals("Completed", StringComparison.OrdinalIgnoreCase))
+                    CompletedFlights = group.Count(row => IsCompleted(row.Mission)),
+                    FailedOrAbortedFlights = group.Count(row => !IsCompleted(row.Mission))
                 }).ToList(),
             IncidentTypeBreakdown = distinctIncidents
                 .GroupBy(x => string.IsNullOrWhiteSpace(x.Type) ? "Unknown" : x.Type.Trim())
@@ -639,6 +646,12 @@ public sealed class PostFlightService : IPostFlightService
         return (decimal)(radius * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a)));
     }
 
+    private static bool IsCancelled(Mission mission) =>
+        mission.Status.Trim().Equals("Cancelled", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsCompleted(Mission mission) =>
+        mission.Status.Trim().Equals("Completed", StringComparison.OrdinalIgnoreCase);
+
     private static double CalculateScheduledDuration(Mission mission) =>
         mission.StartTime.HasValue && mission.EndTime.HasValue
             ? Math.Round(Math.Max(0, (mission.EndTime.Value - mission.StartTime.Value).TotalMinutes), 2)
@@ -662,7 +675,7 @@ public sealed class PostFlightService : IPostFlightService
         UavName = mission.UAV?.Name ?? "N/A",
         UavCode = mission.UAV?.Code ?? "N/A",
         PilotName = mission.Creator?.FullName ?? "N/A",
-        StartTime = mission.StartTime,
+        StartTime = report.CoveredTelemetryFrom?.UtcDateTime ?? mission.StartTime,
         EndTime = mission.EndTime,
         TotalFlightDurationMinutes = report.TotalFlightDurationMinutes,
         MaxAltitude = report.MaxAltitude,

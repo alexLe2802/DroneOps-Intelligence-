@@ -59,6 +59,9 @@ public sealed class SimilarFlightResponse
 {
     public Guid MissionId { get; set; }
     public string MissionName { get; set; } = string.Empty;
+    public List<DroneOps.Application.Services.Missions.MissionRouteGeometry.Point> PlannedRoute { get; set; } = [];
+    public List<DroneOps.Application.Services.Missions.MissionRouteGeometry.Point> RecordedRoute { get; set; } = [];
+    public Dictionary<string, double> ComponentScores { get; set; } = [];
     public double SimilarityScore { get; set; }
     public Dictionary<string, double?> Features { get; set; } = [];
     public List<string> UsedFeatures { get; set; } = [];

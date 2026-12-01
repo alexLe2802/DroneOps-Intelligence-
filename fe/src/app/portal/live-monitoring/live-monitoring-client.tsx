@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { api, ApiError } from "@/lib/auth/client";
 import { formatVietnamDateTime, formatVietnamTime } from "@/lib/portal/vietnam-time";
 
@@ -480,6 +481,7 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
         <div className={styles.freshness}>FRESHNESS <b>{packetAge === null ? "--" : packetAge < 1 ? "<1s" : `${Math.round(packetAge)}s`}</b></div>
         <button type="button" onClick={() => setRecenterToken(value => value + 1)} disabled={!selectedId}>CENTER UAV</button>
         <button type="button" onClick={() => { void loadMissions(); void loadSelected(); }}>REFRESH</button>
+        {selectedId && <Link href={`/portal/ai-assessment?missionId=${encodeURIComponent(selectedId)}`}>AI ASSESSMENT</Link>}
       </div>
     </header>
 

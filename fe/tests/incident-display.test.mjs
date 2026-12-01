@@ -9,11 +9,14 @@ const {
   incidentDescription,
   incidentDescriptionFindings,
   parsePreflightEvidence,
-  formatAppliedRuleName,
-  formatRuleThreshold,
+  explainIncidentTrigger,
+  extractIncidentHighlight,
+  formatCoordinatePair,
   formatSupplementaryTelemetryEntries,
   formatTransitionNotes,
+  hasValidCoordinates,
   resolutionNoteTemplatesForType,
+  resolveSpatialIncidentContext,
 } = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
 
 test("missing forecasts show one representative instead of repeating every waypoint", () => {
@@ -91,8 +94,30 @@ test("telemetry evidence formatter omits duplicate snapshot metrics and raw fenc
     ["Detected At", "VN:2026-12-01T03:49:29Z"],
     ["Active Mission Fences", "2 configured boundary zone(s)"],
   ]);
-  assert.equal(formatAppliedRuleName("ConfiguredMslRange"), "Configured MSL Altitude Range");
-  assert.equal(formatRuleThreshold("LowBattery", 0), "0%");
+});
+
+test("speed incident explains the recorded UAV limit with readable precision", () => {
+  const description = "Ground speed reached 17.53725748228611 m/s.";
+  assert.equal(extractIncidentHighlight("SpeedExceeded", description, null).headline, "Ground speed reached 17.54 m/s.");
+  assert.equal(formatTransitionNotes("Raised", description), "Ground speed reached 17.54 m/s.");
+  assert.equal(formatTransitionNotes("Acknowledged", description), description);
+  assert.equal(
+    explainIncidentTrigger("SpeedExceeded", { appliedRule: "UavMaximumGroundSpeed", threshold: 11.111111111111112 }),
+    "Two consecutive ground-speed readings exceeded the UAV's configured limit of 11.11 m/s at detection.",
+  );
+  assert.match(explainIncidentTrigger("SpeedExceeded", { threshold: 11 }, "UavMaximumGroundSpeed", 12), /limit of 12 m\/s/);
+});
+
+test("rule explanations distinguish altitude range, fences and timeouts, and omit unavailable rules", () => {
+  assert.match(explainIncidentTrigger("AltitudeExceeded", { appliedRule: "ConfiguredMslRange", threshold: 120 }), /upper bound was 120 m MSL/);
+  assert.match(explainIncidentTrigger("CommunicationLoss", { appliedRule: "CommunicationLoss", threshold: 25 }), /timeout .* was 25 s/);
+  assert.match(explainIncidentTrigger("LowBattery", { appliedRule: "LowBattery", threshold: 0 }), /below the alert threshold of 0%/);
+  assert.match(explainIncidentTrigger("GeofenceBreach", { appliedRule: "MissionGeofenceKeepIn" }), /areas saved for this mission/);
+  assert.match(explainIncidentTrigger("GeofenceBreach", { appliedRule: "GeofenceKeepIn" }), /configured operating boundaries/);
+  assert.equal(explainIncidentTrigger("SpeedExceeded", { appliedRule: "UavMaximumGroundSpeed" }), null);
+  assert.equal(explainIncidentTrigger("SpeedExceeded", { threshold: 11 }), null);
+  assert.equal(explainIncidentTrigger("SpeedExceeded", { appliedRule: "unknown", threshold: 11 }), null);
+  assert.equal(explainIncidentTrigger("PreflightValidation", { appliedRule: "LowBattery", threshold: 20 }), null);
 });
 
 test("escalation JSON notes format cleanly and templates match incident type", () => {
@@ -105,10 +130,263 @@ test("escalation JSON notes format cleanly and templates match incident type", (
   assert.equal(preflightTemplates.some(item => item.label === "MAVLINK RESTORED"), false);
 });
 
-test("incident detail keeps Pilot acknowledge-only and hides manager-only controls from Pilot", async () => {
+test("incident highlight surfaces weather/flight issues ahead of boilerplate", () => {
+  const preflight = parsePreflightEvidence("PreflightValidation", {
+    stage: "Preflight",
+    isValid: true,
+    issues: [],
+    warnings: [
+      "This remains an uncalibrated endurance estimate; it does not verify emergency-return energy, aircraft power or landing safety.",
+      "WP1: cloud cover 70 % exceeds the review threshold 70 %.",
+      "WP6: cloud cover 70 % exceeds the review threshold 70 %.",
+      "Return to WP1: cloud cover 70 % exceeds the review threshold 70 %.",
+    ],
+  });
+  const highlighted = extractIncidentHighlight("PreflightValidation", null, preflight);
+  assert.equal(highlighted.headline, "WP1: cloud cover 70 % exceeds the review threshold 70 %.");
+  assert.match(highlighted.footnote ?? "", /uncalibrated endurance estimate/);
+
+  const rowHighlight = extractIncidentHighlight(
+    "PreflightValidation",
+    "Mandatory checks passed. WP1: wind gust 12.5 m/s exceeds threshold.",
+    null,
+  );
+  assert.equal(rowHighlight.headline, "WP1: wind gust 12.5 m/s exceeds threshold.");
+
+  const batteryHighlight = extractIncidentHighlight("LowBattery", "Battery dropped to 17%.", null);
+  assert.equal(batteryHighlight.headline, "Battery dropped to 17%.");
+  assert.equal(batteryHighlight.focusMetricKey, "battery");
+});
+
+test("incident detail keeps Pilot acknowledge-only, highlights primary finding and omits redundant footer clutter", async () => {
   const detailSource = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail-client.tsx", import.meta.url), "utf8");
   assert.match(detailSource, /!isManager[\s\S]*Only an Operations Manager may close the incident\.|isManager \? \([\s\S]*\) : \([\s\S]*Only an Operations Manager may close the incident\./);
-  assert.match(detailSource, /DUTY AUTHORITY/);
+  assert.match(detailSource, /PRIMARY FINDING/);
+  assert.match(detailSource, /PRIMARY FINDING[\s\S]*triggerExplanation[\s\S]*TELEMETRY FREEZE-FRAME/);
+  assert.doesNotMatch(detailSource, /APPLIED MONITORING RULE/);
+  assert.match(detailSource, /RefreshCw/);
+  assert.doesNotMatch(detailSource, /DUTY AUTHORITY|AUDIT INTEGRITY|Open Full Validation Results/);
   assert.doesNotMatch(detailSource, /Read-only Access/);
   assert.doesNotMatch(detailSource, /FR-16\.1/);
+});
+
+test("spatial context case 1: SpeedExceeded with GPS uses Recorded UAV position and sample time", () => {
+  const ctx = resolveSpatialIncidentContext({
+    type: "SpeedExceeded",
+    description: "Ground speed reached 17.5 m/s.",
+    latitude: 10.776912,
+    longitude: 106.700945,
+    sourceTimestamp: "2026-12-01T03:49:29Z",
+    receivedAt: "2026-12-01T03:49:31Z",
+    evidence: {
+      latitude: 10.776912,
+      longitude: 106.700945,
+      speed: 17.5,
+      sourceId: "sitl-1",
+      sourceTimestamp: "2026-12-01T03:49:29Z",
+    },
+  });
+  assert.equal(ctx.kind, "telemetry");
+  assert.equal(ctx.isCommunicationLoss, false);
+  assert.equal(ctx.label, "Recorded UAV position");
+  assert.equal(ctx.latitude, 10.776912);
+  assert.equal(ctx.longitude, 106.700945);
+  assert.equal(ctx.sampleTimestamp, "2026-12-01T03:49:29Z");
+});
+
+test("spatial context case 2: CommunicationLoss with GPS uses Last known UAV position", () => {
+  const ctx = resolveSpatialIncidentContext({
+    type: "CommunicationLoss",
+    description: "Telemetry link lost for 28 seconds.",
+    latitude: 10.781234,
+    longitude: 106.705678,
+    sourceTimestamp: "2026-12-01T03:45:10Z",
+    receivedAt: "2026-12-01T03:45:38Z",
+    evidence: {
+      sourceId: "sitl-2",
+    },
+  });
+  assert.equal(ctx.kind, "telemetry");
+  assert.equal(ctx.isCommunicationLoss, true);
+  assert.equal(ctx.label, "Last known UAV position");
+  assert.equal(ctx.latitude, 10.781234);
+  assert.equal(ctx.longitude, 106.705678);
+  assert.equal(ctx.sampleTimestamp, "2026-12-01T03:45:10Z");
+});
+
+test("spatial context case 3: Preflight matches historical waypoints and samples without defaulting to WP1", () => {
+  const waypoints = [
+    { sequenceOrder: 1, isRouteSample: false, isReturnLeg: false, latitude: 21.028511, longitude: 105.804817, altitudeMeters: 30, warnings: [] },
+    { sequenceOrder: 2, isRouteSample: false, isReturnLeg: false, latitude: 21.029511, longitude: 105.805817, altitudeMeters: 35, forecastTime: "2026-12-01T05:00:00Z", warnings: ["WP2: wind gust 9.5 m/s exceeds threshold."] },
+    { sequenceOrder: 1, isRouteSample: true, isReturnLeg: false, sampleOrder: 2, segmentFrom: 1, segmentTo: 2, latitude: 21.029011, longitude: 105.805317, altitudeMeters: 32, warnings: [] },
+    { sequenceOrder: 3, isRouteSample: false, isReturnLeg: true, segmentFrom: 2, segmentTo: 1, latitude: 21.028611, longitude: 105.804917, altitudeMeters: 40, warnings: [] },
+  ];
+
+  // Matches WP2 (not WP1)
+  const wp2Ctx = resolveSpatialIncidentContext({
+    type: "PreflightValidation",
+    description: "Mandatory checks passed. WP2: wind gust 9.5 m/s exceeds threshold.",
+    evidence: {
+      stage: "Preflight",
+      isValid: true,
+      warnings: ["WP2: wind gust 9.5 m/s exceeds threshold."],
+      weather: { status: "Available", overallRisk: "Medium", waypoints },
+    },
+  });
+  assert.equal(wp2Ctx.kind, "planned");
+  assert.equal(wp2Ctx.label, "Planned location · WP2");
+  assert.equal(wp2Ctx.markerBadge, "WP2");
+  assert.equal(wp2Ctx.latitude, 21.029511);
+  assert.equal(wp2Ctx.longitude, 105.805817);
+
+  // Matches route sample on segment 1-2
+  const sampleCtx = resolveSpatialIncidentContext({
+    type: "PreflightValidation",
+    description: "Route sample 2 on segment 1-2: wind gust 10.1 m/s exceeds threshold.",
+    evidence: {
+      stage: "Preflight",
+      isValid: true,
+      warnings: ["Route sample 2 on segment 1-2: wind gust 10.1 m/s exceeds threshold."],
+      weather: { status: "Available", overallRisk: "Medium", waypoints },
+    },
+  });
+  assert.equal(sampleCtx.kind, "planned");
+  assert.equal(sampleCtx.label, "Planned location · Route sample 2 on segment 1-2");
+  assert.equal(sampleCtx.markerBadge, "S2");
+  assert.equal(sampleCtx.latitude, 21.029011);
+
+  // Matches Return to WP1 (isReturnLeg: true, NOT outbound WP1)
+  const returnCtx = resolveSpatialIncidentContext({
+    type: "PreflightValidation",
+    description: "Return to WP1: cloud cover 85 % exceeds review threshold.",
+    evidence: {
+      stage: "Preflight",
+      isValid: true,
+      warnings: ["Return to WP1: cloud cover 85 % exceeds review threshold."],
+      weather: { status: "Available", overallRisk: "Medium", waypoints },
+    },
+  });
+  assert.equal(returnCtx.kind, "planned");
+  assert.equal(returnCtx.label, "Planned location · Return to WP1");
+  assert.equal(returnCtx.markerBadge, "RTL");
+  assert.equal(returnCtx.latitude, 21.028611);
+
+  // Restriction finding matching WP2 via findings[].waypointSequence
+  const restrictionCtx = resolveSpatialIncidentContext({
+    type: "PreflightValidation",
+    description: "Preflight blocked.",
+    evidence: {
+      stage: "Preflight",
+      isValid: false,
+      issues: ["Waypoint 2 violates restricted airspace 'NoFly'."],
+      findings: [{ geofenceId: "g1", revision: 1, rule: "RestrictedAirspaceIntersection", waypointSequence: 2, reason: "Waypoint 2 violates restricted airspace 'NoFly'." }],
+      weather: { status: "Available", overallRisk: "Low", waypoints },
+    },
+  });
+  assert.equal(restrictionCtx.kind, "planned");
+  assert.equal(restrictionCtx.label, "Planned location · WP2");
+  assert.equal(restrictionCtx.latitude, 21.029511);
+
+  // Unmatched finding MUST NOT default to WP1 even though waypoints[0] exists
+  const unmatchedCtx = resolveSpatialIncidentContext({
+    type: "PreflightValidation",
+    description: "Battery estimate requires operator confirmation before takeoff.",
+    evidence: {
+      stage: "Preflight",
+      isValid: true,
+      warnings: ["This remains an uncalibrated endurance estimate."],
+      weather: { status: "Available", overallRisk: "Low", waypoints },
+    },
+  });
+  assert.equal(unmatchedCtx.kind, "unavailable");
+  assert.equal(unmatchedCtx.label, "Location unavailable");
+  assert.equal(unmatchedCtx.reason, "No planned location was recorded for this finding.");
+
+  // Return to WP4 referenced when no return leg exists must NOT accidentally pick outbound WP4 or WP1
+  const missingReturnCtx = resolveSpatialIncidentContext({
+    type: "PreflightValidation",
+    description: "Return to WP1: forecast unavailable.",
+    evidence: {
+      stage: "Preflight",
+      isValid: true,
+      warnings: ["Return to WP1: forecast unavailable."],
+      weather: { status: "Available", overallRisk: "Unknown", waypoints: [waypoints[0], waypoints[1]] },
+    },
+  });
+  assert.equal(missingReturnCtx.kind, "unavailable");
+});
+
+test("spatial context case 4: missing or invalid coordinates return Location unavailable cleanly", () => {
+  assert.equal(hasValidCoordinates(null, 106.7), false);
+  assert.equal(hasValidCoordinates(95, 106.7), false);
+  assert.equal(hasValidCoordinates(10.77, 190), false);
+  assert.equal(hasValidCoordinates(10.7769, 106.7009), true);
+
+  const missingTelemetry = resolveSpatialIncidentContext({
+    type: "CommunicationLoss",
+    latitude: null,
+    longitude: null,
+    evidence: {},
+  });
+  assert.equal(missingTelemetry.kind, "unavailable");
+  assert.equal(missingTelemetry.label, "Location unavailable");
+  assert.equal(missingTelemetry.isPreflight, false);
+
+  const invalidRangeTelemetry = resolveSpatialIncidentContext({
+    type: "SpeedExceeded",
+    latitude: 999,
+    longitude: 106.7,
+    evidence: { latitude: 999, longitude: 106.7 },
+  });
+  assert.equal(invalidRangeTelemetry.kind, "unavailable");
+
+  const missingPreflight = resolveSpatialIncidentContext({
+    type: "PreflightValidation",
+    description: "WP1: cloud cover 70 % exceeds review threshold.",
+    latitude: 10.77,
+    longitude: 106.7,
+    evidence: {
+      stage: "Preflight",
+      isValid: true,
+      warnings: ["WP1: cloud cover 70 % exceeds review threshold."],
+      weather: { status: "Available", overallRisk: "Medium", waypoints: [] },
+    },
+  });
+  assert.equal(missingPreflight.kind, "unavailable");
+  assert.equal(missingPreflight.label, "Location unavailable");
+  assert.equal(missingPreflight.reason, "No planned location was recorded for this finding.");
+});
+
+test("spatial incident UI always renders section, keeps planned markers distinct, and avoids default fallback coordinates", async () => {
+  const detailSource = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail-client.tsx", import.meta.url), "utf8");
+  const mapSource = await readFile(new URL("../src/app/portal/incidents/incident-map.tsx", import.meta.url), "utf8");
+  const cssSource = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail.module.css", import.meta.url), "utf8");
+
+  assert.equal(formatCoordinatePair(10.842622, 106.80828), "10.842622° N, 106.808280° E");
+  assert.equal(formatCoordinatePair(-33.86882, -151.209296), "33.868820° S, 151.209296° W");
+
+  assert.doesNotMatch(detailSource, /\{hasFix\s*&&\s*<section/);
+  assert.match(detailSource, /<section className=\{styles\.spatialPanel\} aria-label="Spatial Incident Context">/);
+  assert.match(detailSource, /spatialContext\.kind === "telemetry"/);
+  assert.match(detailSource, /spatialContext\.kind === "planned"/);
+  assert.match(detailSource, /markerKind="planned-waypoint"/);
+  assert.match(detailSource, /showHud=\{false\}/);
+  assert.doesNotMatch(detailSource, /positionReadout|LAST KNOWN FIX|<span>LATITUDE<\/span>|<span>LONGITUDE<\/span>/);
+  assert.match(detailSource, /GPS SAMPLE TIME/);
+  assert.match(detailSource, /RECEIVED BY SYSTEM/);
+  assert.match(detailSource, /Evidence details/);
+  assert.match(detailSource, /Coordinate reference.*WGS84|WGS84/);
+  assert.match(detailSource, /Gateway \/ Source ID/);
+  assert.doesNotMatch(detailSource, /GPS FIX AVAILABLE/);
+  assert.doesNotMatch(detailSource, /getMission\(/);
+
+  assert.doesNotMatch(mapSource, /DEFAULT_CENTER/);
+  assert.match(mapSource, /plannedMarkerShell/);
+  assert.match(mapSource, /uav-last-known/);
+  assert.match(mapSource, /Location unavailable/);
+
+  assert.doesNotMatch(cssSource, /data-has-fix="false"/);
+  assert.match(cssSource, /\.spatialUnavailable/);
+  assert.match(cssSource, /\.legendPlanned/);
+  assert.match(cssSource, /\.spatialTimestamps b[\s\S]*white-space:\s*normal/);
 });

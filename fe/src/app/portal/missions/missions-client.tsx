@@ -65,7 +65,10 @@ export default function MissionsClient() {
       setMissions(current => current?.filter(item => item.id !== mission.id) ?? null);
       setDeleteFeedback({ failed: false, message: `Deleted “${mission.name}”.` });
     } catch (reason) {
-      setDeleteFeedback({ failed: true, message: reason instanceof Error ? reason.message : "Unable to delete mission." });
+      const message = reason instanceof Error && reason.message && reason.message !== "Request failed. Please try again."
+        ? reason.message
+        : "Unable to delete mission due to related data.";
+      setDeleteFeedback({ failed: true, message });
     } finally {
       setDeletingId(null);
     }

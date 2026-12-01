@@ -28,7 +28,7 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
         var entity = new AiAssessment
         {
             Id = Guid.NewGuid(), MissionRef = saved.Id.ToString(), MissionVersion = request.MissionVersion, RequestedBy = userId,
-            Provider = "historical-evidence", Model = "normalized-euclidean-v2", ContextHash = HashContext(context.Json),
+            Provider = "historical-evidence", Model = "ordered-route-vector-v3", ContextHash = HashContext(context.Json),
             ContextSnapshot = context.Json, Status = "Available", Result = JsonSerializer.Serialize(context.Result, JsonOptions),
             CreatedAt = now, CompletedAt = now
         };
@@ -61,49 +61,71 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
         var candidates = await AuthorizedMissions(userId, isManager)
             .Where(x => x.Id != missionId && x.Status == "Completed")
             .OrderBy(x => x.Id).ToListAsync(cancellationToken);
-        var ids = candidates.Select(x => x.Id).Append(missionId).ToList();
-        var telemetry = await db.TelemetryRecords.AsNoTracking().Where(x => x.MissionId.HasValue && ids.Contains(x.MissionId.Value) && x.IsValid).ToListAsync(cancellationToken);
-        var executions = await db.Set<MissionFlightExecution>().AsNoTracking()
-            .Where(x => ids.Contains(x.MissionId)).ToDictionaryAsync(x => x.MissionId, cancellationToken);
-        var incidents = await db.Incidents.AsNoTracking().Where(x => ids.Contains(x.MissionId)).ToListAsync(cancellationToken);
+        var candidateIds = candidates.Select(x => x.Id).ToList();
+        var historyTelemetry = candidateIds.Count == 0
+            ? new List<HistoryTelemetryPoint>()
+            : await db.TelemetryRecords.AsNoTracking()
+                .Where(x => x.MissionId.HasValue && candidateIds.Contains(x.MissionId.Value) && x.IsValid)
+                .Select(x => new HistoryTelemetryPoint(
+                    x.MissionId!.Value,
+                    x.UAVId,
+                    x.SourceTimestamp,
+                    x.Id,
+                    x.Latitude,
+                    x.Longitude,
+                    x.Altitude))
+                .ToListAsync(cancellationToken);
+        var executions = candidateIds.Count == 0
+            ? new Dictionary<Guid, MissionFlightExecution>()
+            : await db.Set<MissionFlightExecution>().AsNoTracking()
+                .Where(x => candidateIds.Contains(x.MissionId)).ToDictionaryAsync(x => x.MissionId, cancellationToken);
+        var incidents = candidateIds.Count == 0
+            ? new List<Incident>()
+            : await db.Incidents.AsNoTracking().Where(x => candidateIds.Contains(x.MissionId)).ToListAsync(cancellationToken);
 
         FlightFeature Feature(Mission value)
         {
             executions.TryGetValue(value.Id, out var execution);
             var uavId = execution?.UavId ?? value.UAVId;
-            var points = telemetry.Where(x => x.MissionId == value.Id && x.UAVId == uavId
+            var points = historyTelemetry.Where(x => x.MissionId == value.Id && x.UAVId == uavId
                 && (execution == null || (x.SourceTimestamp >= execution.StartedAt && x.SourceTimestamp <= execution.CompletedAt)))
-                .OrderBy(x => x.Id).ToList();
+                .OrderBy(x => x.SourceTimestamp).ThenBy(x => x.Id).ToList();
             var eventIds = incidents.Where(x => x.MissionId == value.Id).Select(x => x.Id).Order().ToList();
-            double? Average(Func<TelemetryRecord, decimal?> selector)
+            double? Average(Func<decimal?, decimal?> selector, IEnumerable<decimal?> source)
             {
-                var values = points.Select(selector).Where(x => x.HasValue).Select(x => (double)x!.Value).ToList();
+                var values = source.Select(selector).Where(x => x.HasValue).Select(x => (double)x!.Value).ToList();
                 return values.Count == 0 ? null : values.Average();
             }
             var duration = execution != null
                 ? (execution.CompletedAt - execution.StartedAt)?.TotalMinutes
                 : (value.EndTime - value.StartTime)?.TotalMinutes;
-            return new(value.Id, value.Name, Average(x => x.Latitude is >= -90 and <= 90 && x.Longitude is >= -180 and <= 180 ? x.Latitude : null),
-                Average(x => x.Latitude is >= -90 and <= 90 && x.Longitude is >= -180 and <= 180 ? x.Longitude : null), duration,
-                Average(x => x.Altitude), uavId, eventIds.Count, eventIds);
+            return new(value.Id, value.Name,
+                Average(v => v, points.Select(x => x.Latitude is >= -90 and <= 90 && x.Longitude is >= -180 and <= 180 ? x.Latitude : null)),
+                Average(v => v, points.Select(x => x.Latitude is >= -90 and <= 90 && x.Longitude is >= -180 and <= 180 ? x.Longitude : null)),
+                duration,
+                Average(v => v, points.Select(x => x.Altitude)), uavId, eventIds.Count, eventIds,
+                points.Where(x => x.Latitude is >= -90 and <= 90 && x.Longitude is >= -180 and <= 180)
+                    .Select(x => new MissionRouteGeometry.Point((double)x.Latitude!.Value, (double)x.Longitude!.Value)).ToList());
         }
 
         var target = new FlightFeature(mission.Id, mission.Name,
             (double)mission.Waypoints.Average(x => x.Latitude), (double)mission.Waypoints.Average(x => x.Longitude),
             (mission.EndTime!.Value - mission.StartTime!.Value).TotalMinutes,
-            (double)mission.Waypoints.Average(x => x.Altitude!.Value), mission.UAVId, null, []);
+            (double)mission.Waypoints.Average(x => x.Altitude!.Value), mission.UAVId, null, [],
+            MissionRouteGeometry.PlanningWaypoints(mission).Select(w => new MissionRouteGeometry.Point((double)w.Latitude, (double)w.Longitude)).ToList());
         var ranked = HistoricalSimilarity.Rank(target, candidates.Select(Feature));
         var usedFeatures = new List<string>
-            { "centroidLatitude", "centroidLongitude", "durationMinutes", "meanAltitudeMeters" };
+            { "centroidLatitude", "centroidLongitude", "durationMinutes", "meanAltitudeMeters", "orderedRouteShape" };
         var similar = ranked.Select(x => new SimilarFlightResponse
         {
             MissionId = x.Flight.MissionId, MissionName = x.Flight.MissionName, SimilarityScore = x.Score,
+            PlannedRoute = target.Route.ToList(), RecordedRoute = x.Flight.Route.ToList(), ComponentScores = x.ComponentScores,
             IncidentIds = x.Flight.IncidentIds.ToList(), Features = FeatureDictionary(x.Flight),
             UsedFeatures = x.Flight.UavId.HasValue ? [.. usedFeatures, "uavMatch"] : usedFeatures
         }).ToList();
         var missing = new List<string>();
         if (similar.Count == 0)
-            missing.Add("No authorized completed flights have the minimum GPS, duration and altitude evidence for comparison.");
+            missing.Add("No eligible completed flight with sufficient GPS, duration and altitude evidence passes within 10 km of the planned takeoff.");
         var similarIds = similar.Select(x => x.MissionId).ToHashSet();
         var risks = incidents.Where(x => similarIds.Contains(x.MissionId)).GroupBy(x => x.Type).OrderBy(group => group.Key, StringComparer.Ordinal).Select(group => new AiRiskResponse
         {
@@ -114,8 +136,12 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
             Precaution = "Inspect the linked causes and corrective actions for relevance to this route and UAV. These are historical events, not detections on the current mission."
         }).ToList();
         var now = DateTimeOffset.UtcNow;
-        var batteryRecord = telemetry.Where(t => proposal == null && t.MissionId == mission.Id && t.UAVId == mission.UAVId)
-            .OrderByDescending(t => t.SourceTimestamp).ThenByDescending(t => t.ReceivedAt).ThenBy(t => t.Id).FirstOrDefault();
+        var batteryRecord = proposal == null && mission.UAVId.HasValue
+            ? await db.TelemetryRecords.AsNoTracking()
+                .Where(t => t.MissionId == mission.Id && t.UAVId == mission.UAVId && t.IsValid)
+                .OrderByDescending(t => t.SourceTimestamp).ThenByDescending(t => t.ReceivedAt).ThenBy(t => t.Id)
+                .FirstOrDefaultAsync(cancellationToken)
+            : null;
         var planHash = MissionValidationService.Hash(mission);
         var latestValidation = await db.MissionValidationRuns.AsNoTracking().Where(r => r.MissionId == mission.Id && r.UpdateRequestId == updateRequestId && r.PlanHash == planHash)
             .OrderByDescending(r => r.CheckedAt).ThenBy(r => r.Id).FirstOrDefaultAsync(cancellationToken);
@@ -193,7 +219,7 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
             Battery = battery,
             Retrieval = new SimilarityMethodResponse
             {
-                FeatureSchema = "planned-vs-recorded-centroid-duration-altitude-v2",
+                Method = "ordered-route-and-normalized-vector", FeatureSchema = "takeoff-10km-ordered-route-v3",
                 UsedFeatures = similar.SelectMany(x => x.UsedFeatures).Distinct().ToList(),
                 MissingFeatures = ["incidentCount"],
                 TargetFeatures = FeatureDictionary(target)
@@ -205,7 +231,7 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
         };
         var context = new
         {
-            schema = 2, managerEvidence = isManager, targetMissionId = mission.Id, updateRequestId, planHash,
+            schema = 3, managerEvidence = isManager, targetMissionId = mission.Id, updateRequestId, planHash,
             basePlanHash = proposal?.BasePlanHash,
             uav = new { mission.UAVId, mission.UAV?.WeightKg, mission.UAV?.MaxFlightTimeMinutes, mission.UAV?.BatteryCapacityMah, mission.UAV?.BatteryMaxVoltage },
             validationRunId = validation == null ? (Guid?)null : latestValidation?.Id,
@@ -233,7 +259,7 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
             var root = snapshot.RootElement;
             var updateRequestId = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("updateRequestId", out var id)
                 && id.ValueKind == JsonValueKind.String && id.TryGetGuid(out var parsedId) ? parsedId : (Guid?)null;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schema", out var schema) || schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version) || version != 2)
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schema", out var schema) || schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version) || version != 3)
             {
                 responses.Add(Map(report, updateRequestId, "This report predates full context tracking. Run a new assessment."));
                 continue;
@@ -292,6 +318,15 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
         ["durationMinutes"] = value.DurationMinutes, ["meanAltitudeMeters"] = value.AltitudeMeters,
         ["incidentCount"] = value.IncidentCount
     };
+
+    private sealed record HistoryTelemetryPoint(
+        Guid MissionId,
+        Guid UAVId,
+        DateTimeOffset SourceTimestamp,
+        Guid Id,
+        decimal? Latitude,
+        decimal? Longitude,
+        decimal? Altitude);
 
     private static AiAssessmentResponse Map(AiAssessment value, Guid? updateRequestId, string? outdatedReason) => new()
     {

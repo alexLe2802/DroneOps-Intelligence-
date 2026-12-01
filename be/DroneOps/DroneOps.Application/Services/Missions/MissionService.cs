@@ -310,6 +310,27 @@ public sealed class MissionService : IMissionService
                 "You are not allowed to delete this mission.");
         }
 
+        var hasIncident = await _missionRepository.HasIncidentAsync(
+            missionId,
+            cancellationToken);
+
+        if (hasIncident)
+        {
+            throw new InvalidOperationException(
+                "Mission cannot be deleted because it has incident history.");
+        }
+
+        var hasDroneConnection =
+            await _missionRepository.HasDroneConnectionAsync(
+                missionId,
+                cancellationToken);
+
+        if (hasDroneConnection)
+        {
+            throw new InvalidOperationException(
+                "Mission cannot be deleted because a drone is still connected. Disconnect the drone and try again.");
+        }
+
         await _missionRepository.DeleteAsync(
             mission,
             cancellationToken);

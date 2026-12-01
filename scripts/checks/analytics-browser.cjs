@@ -7,15 +7,18 @@ const root = process.cwd();
 const uiPort = 3188, apiPort = 5188;
 const origin = `http://127.0.0.1:${uiPort}`;
 const id = '00000000-0000-0000-0000-000000000001';
+const cancelledId = '00000000-0000-0000-0000-000000000004';
 const uav = '00000000-0000-0000-0000-000000000002';
 const user = '00000000-0000-0000-0000-000000000003';
 const timestamp = '2026-11-14T01:00:00Z';
 const token = `fixture.${Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')}.fixture`;
 const profile = {id:user,fullName:'Fixture Operator',email:'fixture@example.test',role:'uav_operator',createdAt:timestamp,profileVersion:1};
 const mission = {id,name:'Fixture inspection',createdBy:user,createdAt:timestamp,status:'Completed',description:'Synthetic route',uavId:uav,uavCode:'FIX-01',startTime:timestamp,endTime:'2026-11-14T01:10:00Z',waypoints:[],validation:null};
+const cancelledMission = {...mission,id:cancelledId,name:'Fixture cancelled mission',status:'Cancelled'};
 const aircraft = {id:uav,name:'Fixture UAV',code:'FIX-01',status:'Active'};
 const report = {reportId:id,missionId:id,missionName:mission.name,status:'Completed',generationStatus:'Available',revision:1,isCurrent:true,uavName:aircraft.name,uavCode:aircraft.code,pilotName:profile.fullName,startTime:timestamp,endTime:mission.endTime,totalFlightDurationMinutes:10,totalDistanceMeters:100,totalTelemetryRecords:2,totalIncidents:0,summary:'Synthetic report',createdAt:timestamp,generatedAt:timestamp,executionRoute:{planHash:'fixture-immutable-plan',startedAt:timestamp,altitudeReference:'MSL',waypoints:[{sequenceOrder:1,latitude:12,longitude:108,altitude:null},{sequenceOrder:2,latitude:12.001,longitude:108.001,altitude:40}]}};
 const history = {missionId:id,missionName:mission.name,status:'Completed',uavId:uav,uavCode:'FIX-01',uavName:aircraft.name,pilotName:profile.fullName,startTime:timestamp,endTime:mission.endTime,durationMinutes:10,totalIncidents:0,hasReport:true,reportStatus:'Available',reportRevision:1,telemetryCoverageComplete:true};
+const cancellation = {...history,missionId:cancelledId,missionName:cancelledMission.name,status:'Cancelled',durationMinutes:0,hasReport:false,reportStatus:'NotApplicable',reportRevision:null,telemetryCoverageComplete:false};
 const requests = [];
 const paged = items => ({items,totalItems:items.length,totalCount:items.length,totalPages:1,pageNumber:1,pageSize:8});
 const api = http.createServer((req,res)=>{
@@ -26,11 +29,16 @@ const api = http.createServer((req,res)=>{
   else if(url.pathname === '/api/auth/login') data={accessToken:token};
   else if(url.pathname === '/api/missions/my') data=[mission];
   else if(url.pathname === `/api/missions/${id}`) data=mission;
+  else if(url.pathname === `/api/missions/${cancelledId}`) data=cancelledMission;
   else if(url.pathname === '/api/geofences') data=[];
   else if(url.pathname === '/api/notifications') data={unreadCount:0,items:[]};
   else if(url.pathname === '/api/uavs/myUAV') data=paged([aircraft]);
   else if(url.pathname === '/api/flight-history/analytics') data={totalFlights:1,completedFlights:1,abortedOrFailedFlights:0,totalFlightHours:.17,totalDistanceKilometers:.1,totalIncidentsRecorded:0,successRatePercentage:100,completionRateStatus:'Available',reportsAvailable:1,reportsExcluded:0,reportCoveragePercentage:100,fromDate:url.searchParams.get('fromDate'),toDate:url.searchParams.get('toDate'),uavId:url.searchParams.get('uavId'),missionId:url.searchParams.get('missionId'),completionTrend:[{date:'2026-11-14',totalFlights:1,completedFlights:1,failedOrAbortedFlights:0}],incidentTypeBreakdown:{},incidentSeverityBreakdown:{},excludedReportReasons:{},contract:{windowBasis:'Mission.StartTime',windowTimeZone:'UTC',communicationLossThresholdSeconds:30,units:{totalFlightHours:'hours',totalDistanceKilometers:'kilometers'},sourceLinks:{missions:'/api/flight-history'}},missingCoverage:{validDistanceSegments:1,excludedDistanceSegments:0,excludedGapSeconds:0,missingGpsSamples:0,invalidTelemetrySamples:0,missionsWithoutValidGpsCoverage:0,missionsWithoutAvailableReport:0}};
-  else if(url.pathname === '/api/flight-history') data=paged([history]);
+  else if(url.pathname === '/api/flight-history') {
+    const missionId = url.searchParams.get('missionId');
+    const status = url.searchParams.get('status');
+    data=paged([history,cancellation].filter(row=>(!missionId || row.missionId===missionId) && (!status || row.status===status)));
+  }
   else if(url.pathname === `/api/flight-history/${id}/report`) data=report;
   else if(url.pathname === `/api/flight-history/${id}/report/revisions`) data=[report];
   else if(url.pathname === `/api/flight-history/${id}/telemetry`) data=[{latitude:12,longitude:108,recordedAt:timestamp},{latitude:12.0009,longitude:108.0011,recordedAt:'2026-11-14T01:00:05Z'}];
@@ -38,6 +46,7 @@ const api = http.createServer((req,res)=>{
   else if(url.pathname === '/api/users/pilot-profile') data={profileVersion:1,phoneNumber:'0901234567',dateOfBirth:'2000-01-01',experienceYears:2,pilotLicenseNo:'FIX-LICENSE'};
   else if(url.pathname === '/api/users/pilot-update-requests') data=paged([]);
   else {res.writeHead(404,{'content-type':'application/json'});res.end(JSON.stringify({message:'Fixture endpoint not configured'}));return;}
+  if(url.pathname === '/api/flight-history/analytics') data.cancelledMissions=url.searchParams.get('missionId')===id ? 0 : 1;
   res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data));
 });
 let ui, browser;
@@ -72,6 +81,20 @@ async function main(){
     await page.getByRole('link',{name:'Inspect source flights, telemetry and incidents'}).click();
     await page.getByRole('heading',{name:'Analytics source flights'}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('uavId'),uav);
+  });
+  await check('cancelled mission drill-down keeps scope and displays a mission record without a flight report',async()=>{
+    await page.goto(`${origin}/portal/flight-history?uavId=${uav}`);
+    await page.getByRole('link',{name:'Cancelled missions (1)',exact:true}).click();
+    await page.waitForURL(url=>url.pathname==='/portal/flight-history' && url.searchParams.get('status')==='Cancelled');
+    const record=page.getByRole('article').filter({hasText:cancelledMission.name});
+    await record.getByText('Cancellation recorded. No confirmed flight.',{exact:true}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('status'),'Cancelled');
+    assert.equal(new URL(page.url()).searchParams.get('uavId'),uav);
+    assert.equal(await record.getByRole('link',{name:'VIEW REPORT'}).count(),0);
+    await record.getByRole('link',{name:'VIEW MISSION'}).click();
+    await page.getByRole('link',{name:'VIEW IN FLIGHT HISTORY'}).click();
+    await page.waitForURL(url=>url.pathname==='/portal/flight-history' && url.searchParams.get('missionId')===cancelledId);
+    await page.getByRole('heading',{name:cancelledMission.name,exact:true}).waitFor();
   });
   assert.equal(requests.filter(r=>r.method!=='GET'&&r.path!=='/api/auth/login').length,0,'view-only fixture must not mutate missions or flight controls');
   console.log(JSON.stringify({browser:browser.version(),viewportWidths:[1440],checks:evidence.length,syntheticData:true}));
