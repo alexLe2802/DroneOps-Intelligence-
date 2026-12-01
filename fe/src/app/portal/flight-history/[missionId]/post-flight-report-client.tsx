@@ -83,7 +83,7 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
 
   return <div className={styles.reportPage}>
     <header className={styles.reportHeading}>
-      <div><Link className={styles.reportBackButton} href={archiveHref(new URLSearchParams(returnScope))}><ArrowLeft size={15} strokeWidth={2} aria-hidden="true" /> BACK TO FLIGHT HISTORY</Link><p>POST-FLIGHT DEBRIEF · REVISION {report.revision}</p><h1>{report.missionName}</h1><span>{report.missionDescription || "No mission description was recorded."}</span></div>
+      <div><Link className={styles.reportBackButton} href={archiveHref(new URLSearchParams(returnScope))}><ArrowLeft size={15} strokeWidth={2} aria-hidden="true" /> BACK TO FLIGHT HISTORY</Link><p>POST-FLIGHT DEBRIEF · REVISION {report.revision}</p><h1>{report.missionName}</h1></div>
       <div className={styles.reportHeadingActions}><span className={`${styles.generationState} ${styles[report.generationStatus.toLowerCase()] ?? ""}`}>Report {label(report.generationStatus)}</span>{role === "operation_manager" && <button type="button" onClick={() => setDialogOpen(true)} disabled={busy}>REGENERATE REPORT</button>}</div>
     </header>
 

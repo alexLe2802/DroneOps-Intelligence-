@@ -353,6 +353,13 @@ public sealed class MissionsController : ControllerBase
                 message = ex.Message
             });
         }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new
+            {
+                message = ex.Message
+            });
+        }
     }
     private bool TryGetUserId(out Guid userId)
     {

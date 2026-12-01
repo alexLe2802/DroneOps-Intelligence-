@@ -166,4 +166,23 @@ public sealed class MissionRepository : IMissionRepository
 
         await _context.SaveChangesAsync(cancellationToken);
     }
+    public async Task<bool> HasDroneConnectionAsync(
+    Guid missionId,
+    CancellationToken cancellationToken = default)
+    {
+        return await _context.DroneConnections
+            .AnyAsync(
+                x => x.MissionId == missionId,
+                cancellationToken);
+    }
+    public async Task<bool> HasIncidentAsync(
+    Guid missionId,
+    CancellationToken cancellationToken = default)
+    {
+        return await _context.Incidents
+            .AsNoTracking()
+            .AnyAsync(
+                x => x.MissionId == missionId,
+                cancellationToken);
+    }
 }

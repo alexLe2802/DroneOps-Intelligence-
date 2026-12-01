@@ -17,6 +17,7 @@ public class FlightHistoryItemResponse
     public string PilotName { get; set; } = string.Empty;
     public DateTime? StartTime { get; set; }
     public DateTime? EndTime { get; set; }
+    public DateTime? FlightStartedAt { get; set; }
     public double DurationMinutes { get; set; }
     public int TotalIncidents { get; set; }
     public bool HasReport { get; set; }

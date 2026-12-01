@@ -9,8 +9,8 @@ const {
   incidentDescription,
   incidentDescriptionFindings,
   parsePreflightEvidence,
-  formatAppliedRuleName,
-  formatRuleThreshold,
+  explainIncidentTrigger,
+  extractIncidentHighlight,
   formatSupplementaryTelemetryEntries,
   formatTransitionNotes,
   resolutionNoteTemplatesForType,
@@ -91,8 +91,30 @@ test("telemetry evidence formatter omits duplicate snapshot metrics and raw fenc
     ["Detected At", "VN:2026-12-01T03:49:29Z"],
     ["Active Mission Fences", "2 configured boundary zone(s)"],
   ]);
-  assert.equal(formatAppliedRuleName("ConfiguredMslRange"), "Configured MSL Altitude Range");
-  assert.equal(formatRuleThreshold("LowBattery", 0), "0%");
+});
+
+test("speed incident explains the recorded UAV limit with readable precision", () => {
+  const description = "Ground speed reached 17.53725748228611 m/s.";
+  assert.equal(extractIncidentHighlight("SpeedExceeded", description, null).headline, "Ground speed reached 17.54 m/s.");
+  assert.equal(formatTransitionNotes("Raised", description), "Ground speed reached 17.54 m/s.");
+  assert.equal(formatTransitionNotes("Acknowledged", description), description);
+  assert.equal(
+    explainIncidentTrigger("SpeedExceeded", { appliedRule: "UavMaximumGroundSpeed", threshold: 11.111111111111112 }),
+    "Two consecutive ground-speed readings exceeded the UAV's configured limit of 11.11 m/s at detection.",
+  );
+  assert.match(explainIncidentTrigger("SpeedExceeded", { threshold: 11 }, "UavMaximumGroundSpeed", 12), /limit of 12 m\/s/);
+});
+
+test("rule explanations distinguish altitude range, fences and timeouts, and omit unavailable rules", () => {
+  assert.match(explainIncidentTrigger("AltitudeExceeded", { appliedRule: "ConfiguredMslRange", threshold: 120 }), /upper bound was 120 m MSL/);
+  assert.match(explainIncidentTrigger("CommunicationLoss", { appliedRule: "CommunicationLoss", threshold: 25 }), /timeout .* was 25 s/);
+  assert.match(explainIncidentTrigger("LowBattery", { appliedRule: "LowBattery", threshold: 0 }), /below the alert threshold of 0%/);
+  assert.match(explainIncidentTrigger("GeofenceBreach", { appliedRule: "MissionGeofenceKeepIn" }), /areas saved for this mission/);
+  assert.match(explainIncidentTrigger("GeofenceBreach", { appliedRule: "GeofenceKeepIn" }), /configured operating boundaries/);
+  assert.equal(explainIncidentTrigger("SpeedExceeded", { appliedRule: "UavMaximumGroundSpeed" }), null);
+  assert.equal(explainIncidentTrigger("SpeedExceeded", { threshold: 11 }), null);
+  assert.equal(explainIncidentTrigger("SpeedExceeded", { appliedRule: "unknown", threshold: 11 }), null);
+  assert.equal(explainIncidentTrigger("PreflightValidation", { appliedRule: "LowBattery", threshold: 20 }), null);
 });
 
 test("escalation JSON notes format cleanly and templates match incident type", () => {
@@ -105,10 +127,42 @@ test("escalation JSON notes format cleanly and templates match incident type", (
   assert.equal(preflightTemplates.some(item => item.label === "MAVLINK RESTORED"), false);
 });
 
-test("incident detail keeps Pilot acknowledge-only and hides manager-only controls from Pilot", async () => {
+test("incident highlight surfaces weather/flight issues ahead of boilerplate", () => {
+  const preflight = parsePreflightEvidence("PreflightValidation", {
+    stage: "Preflight",
+    isValid: true,
+    issues: [],
+    warnings: [
+      "This remains an uncalibrated endurance estimate; it does not verify emergency-return energy, aircraft power or landing safety.",
+      "WP1: cloud cover 70 % exceeds the review threshold 70 %.",
+      "WP6: cloud cover 70 % exceeds the review threshold 70 %.",
+      "Return to WP1: cloud cover 70 % exceeds the review threshold 70 %.",
+    ],
+  });
+  const highlighted = extractIncidentHighlight("PreflightValidation", null, preflight);
+  assert.equal(highlighted.headline, "WP1: cloud cover 70 % exceeds the review threshold 70 %.");
+  assert.match(highlighted.footnote ?? "", /uncalibrated endurance estimate/);
+
+  const rowHighlight = extractIncidentHighlight(
+    "PreflightValidation",
+    "Mandatory checks passed. WP1: wind gust 12.5 m/s exceeds threshold.",
+    null,
+  );
+  assert.equal(rowHighlight.headline, "WP1: wind gust 12.5 m/s exceeds threshold.");
+
+  const batteryHighlight = extractIncidentHighlight("LowBattery", "Battery dropped to 17%.", null);
+  assert.equal(batteryHighlight.headline, "Battery dropped to 17%.");
+  assert.equal(batteryHighlight.focusMetricKey, "battery");
+});
+
+test("incident detail keeps Pilot acknowledge-only, highlights primary finding and omits redundant footer clutter", async () => {
   const detailSource = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail-client.tsx", import.meta.url), "utf8");
   assert.match(detailSource, /!isManager[\s\S]*Only an Operations Manager may close the incident\.|isManager \? \([\s\S]*\) : \([\s\S]*Only an Operations Manager may close the incident\./);
-  assert.match(detailSource, /DUTY AUTHORITY/);
+  assert.match(detailSource, /PRIMARY FINDING/);
+  assert.match(detailSource, /PRIMARY FINDING[\s\S]*triggerExplanation[\s\S]*TELEMETRY FREEZE-FRAME/);
+  assert.doesNotMatch(detailSource, /APPLIED MONITORING RULE/);
+  assert.match(detailSource, /RefreshCw/);
+  assert.doesNotMatch(detailSource, /DUTY AUTHORITY|AUDIT INTEGRITY|Open Full Validation Results/);
   assert.doesNotMatch(detailSource, /Read-only Access/);
   assert.doesNotMatch(detailSource, /FR-16\.1/);
 });

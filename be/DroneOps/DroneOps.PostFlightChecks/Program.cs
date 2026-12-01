@@ -27,6 +27,12 @@ if (args.Length == 2 && args[0] == "--lifecycle-postgres")
 
 await OperatorAllocationChecks.RunAsync();
 
+var cancellationOptions = new DbContextOptionsBuilder<AppDbContext>()
+    .UseInMemoryDatabase($"cancellation-history-checks-{Guid.NewGuid()}")
+    .Options;
+await using (var cancellationDb = new AppDbContext(cancellationOptions))
+    await CancellationHistoryChecks.RunAsync(cancellationDb);
+
 var options = new DbContextOptionsBuilder<AppDbContext>()
     .UseInMemoryDatabase($"post-flight-checks-{Guid.NewGuid()}")
     .Options;
@@ -302,7 +308,7 @@ var emptyAnalytics = await service.GetOperationalAnalyticsAsync(new GetOperation
 Check(emptyAnalytics.SuccessRatePercentage == null && emptyAnalytics.ReportCoveragePercentage == null,
     "no data is not represented as 100 percent success");
 Check(emptyAnalytics.CompletionRateStatus == "Unavailable" &&
-      emptyAnalytics.Contract.WindowBasis == "Mission.StartTime" &&
+      emptyAnalytics.Contract.WindowBasis == "MissionFlightExecution.StartedAt (fallback: Mission.StartTime)" &&
       emptyAnalytics.Contract.Units["totalDistanceKilometers"] == "kilometers" &&
       emptyAnalytics.Contract.SourceLinks.ContainsKey("telemetry"),
     "empty denominator and analytics metadata are explicit in the response contract");

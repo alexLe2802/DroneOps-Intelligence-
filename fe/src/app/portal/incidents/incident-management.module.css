@@ -41,6 +41,7 @@
 .headingTools b { color: var(--cyan); }
 .headingTools button {
   grid-column: 1 / -1;
+  gap: 8px;
   background: var(--primary, #003d7e);
   border-color: var(--primary, #003d7e);
   color: #ffffff;
@@ -197,6 +198,19 @@
 .focusIncidentTitle > div { min-width: 0; display: flex; align-items: center; gap: 10px; }
 .focusIncidentTitle h2 { margin: 0; overflow: hidden; color: var(--color-ink); font: 650 17px/1.25 var(--font-body); text-overflow: ellipsis; white-space: nowrap; }
 .focusIncidentTitle > span { flex: 0 0 auto; color: var(--danger); font: 700 12px var(--font-mono); }
+.focusHeadline {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--warning-bg);
+  color: var(--amber);
+}
+.focusHeadline svg { flex: 0 0 auto; margin-top: 2px; }
+.focusHeadline > div { min-width: 0; display: grid; gap: 3px; }
+.focusHeadline strong { color: var(--color-ink); font: 600 14px/1.4 var(--font-body); }
+.focusHeadline small { color: var(--muted); font: 400 12.5px/1.4 var(--font-body); }
 
 .focusMetrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); }
 .focusEvidence { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); }

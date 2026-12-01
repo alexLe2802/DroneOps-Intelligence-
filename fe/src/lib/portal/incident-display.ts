@@ -71,21 +71,14 @@ const TELEMETRY_SUMMARY_KEYS = new Set([
   "threshold",
 ]);
 
-const RULE_LABELS: Record<string, string> = {
-  lowbattery: "Low Battery Threshold",
-  configuredmslrange: "Configured MSL Altitude Range",
-  uavmaximumgroundspeed: "UAV Maximum Ground Speed",
-  geofencekeepin: "Operating Geofence Keep-In",
-  missiongeofencekeepin: "Mission Geofence Keep-In",
-  communicationloss: "Telemetry Communication Timeout",
-};
-
 const RULE_UNITS: Record<string, string> = {
   lowbattery: "%",
   configuredmslrange: " m MSL",
   uavmaximumgroundspeed: " m/s",
   communicationloss: " s",
 };
+
+const incidentNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, useGrouping: false });
 
 export function asEvidenceRecord(value: unknown): EvidenceRecord {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as EvidenceRecord : {};
@@ -123,8 +116,8 @@ export function dedupeFindings(items: string[]): string[] {
   for (const raw of items) {
     const cleaned = raw.replace(/\s*Weather warnings are advisory\./gi, "").trim();
     if (!cleaned) continue;
-    const match = /^WP\d+:\s*([\s\S]+)$/.exec(cleaned);
-    if (!match || !/\b(forecast|weather|wind|gust|rain|cloud|visibility|precipitation|snow|temperature|humidity)\b/i.test(match[1])) {
+    const match = /^(?:Return(?:\s+to)?\s+WP\d+|Return\/RTL|WP\d+):\s*([\s\S]+)$/i.exec(cleaned);
+    if (!match || !/\b(forecast|weather|wind|gust|rain|cloud|visibility|precipitation|snow|temperature|humidity|wmo)\b/i.test(match[1])) {
       if (!seen.has(cleaned.toLowerCase())) {
         seen.add(cleaned.toLowerCase());
         output.push(cleaned);
@@ -233,17 +226,40 @@ export function formatIncidentTypeLabel(type: string | null | undefined): string
   return type.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
 }
 
-export function formatAppliedRuleName(rule: string | null | undefined): string {
-  if (!rule) return "Rule unavailable";
-  const key = rule.replace(/\s+/g, "").toLowerCase();
-  return RULE_LABELS[key] ?? rule.replace(/([a-z])([A-Z])/g, "$1 $2");
+export function explainIncidentTrigger(
+  type: string,
+  evidence: EvidenceRecord,
+  appliedRule?: string | null,
+  threshold?: number | null,
+): string | null {
+  if (isPreflightIncidentType(type)) return null;
+  const rule = (appliedRule?.trim() || evidenceText(evidence, "appliedRule") || "").replace(/\s+/g, "").toLowerCase();
+  const value = threshold ?? evidenceNumber(evidence, "threshold");
+  const limit = value !== null && Number.isFinite(value) && RULE_UNITS[rule]
+    ? `${incidentNumber.format(value)}${RULE_UNITS[rule]}`
+    : null;
+
+  switch (rule) {
+    case "uavmaximumgroundspeed":
+      return limit && `Two consecutive ground-speed readings exceeded the UAV's configured limit of ${limit} at detection.`;
+    case "lowbattery":
+      return limit && `Two consecutive battery readings fell below the alert threshold of ${limit} at detection.`;
+    case "configuredmslrange":
+      return limit && `The detector checks the altitude range above mean sea level. The recorded upper bound was ${limit}.`;
+    case "communicationloss":
+      return limit && `The telemetry timeout in effect when the alert was raised was ${limit}.`;
+    case "missiongeofencekeepin":
+      return "The detector uses the permitted areas saved for this mission.";
+    case "geofencekeepin":
+      return "The detector uses the configured operating boundaries.";
+    default:
+      return null;
+  }
 }
 
-export function formatRuleThreshold(rule: string | null | undefined, threshold: number | null | undefined): string | null {
-  if (threshold === null || threshold === undefined || !Number.isFinite(threshold)) return null;
-  const key = (rule ?? "").replace(/\s+/g, "").toLowerCase();
-  const unit = RULE_UNITS[key] ?? "";
-  return `${threshold}${unit}`;
+function formatGroundSpeedObservation(value: string): string {
+  const match = /^Ground speed reached (-?\d+(?:\.\d+)?) m\/s\.$/.exec(value);
+  return match ? `Ground speed reached ${incidentNumber.format(Number(match[1]))} m/s.` : value;
 }
 
 export function formatSupplementaryTelemetryEntries(
@@ -284,6 +300,7 @@ export function formatSupplementaryTelemetryEntries(
 export function formatTransitionNotes(eventType: string | null | undefined, notes: string | null | undefined): string {
   const trimmed = notes?.trim();
   if (!trimmed) return "No notes recorded.";
+  if ((eventType ?? "").toLowerCase() === "raised") return formatGroundSpeedObservation(trimmed);
   if ((eventType ?? "").toLowerCase() === "escalated" && trimmed.startsWith("{")) {
     try {
       const parsed = JSON.parse(trimmed) as { previous?: string; severity?: string };
@@ -301,6 +318,82 @@ export type NoteTemplateOption = {
   label: string;
   text: string;
 };
+
+export type IncidentHighlight = {
+  headline: string;
+  secondaryItems: string[];
+  footnote: string | null;
+  focusMetricKey: "battery" | "speed" | "altitude" | "fix" | "timestamp" | null;
+};
+
+const ENDURANCE_BOILERPLATE_RE = /^this remains an uncalibrated endurance estimate/i;
+
+/**
+ * Extract the primary actionable finding so the UI surfaces the actual problem first
+ * (e.g., wind gust / cloud cover / low battery) instead of burying it below metadata.
+ */
+export function extractIncidentHighlight(
+  type: string | null | undefined,
+  description: string | null | undefined,
+  preflight: PreflightEvidenceSummary | null,
+): IncidentHighlight {
+  if (preflight) {
+    const blocking = [...preflight.issues, ...preflight.findings];
+    const allWarnings = preflight.warnings;
+    const primaryWarnings = allWarnings.filter(item => !ENDURANCE_BOILERPLATE_RE.test(item));
+    const boilerplate = allWarnings.find(item => ENDURANCE_BOILERPLATE_RE.test(item)) ?? null;
+    const prioritized = [...blocking, ...primaryWarnings];
+    if (prioritized.length > 0) {
+      return {
+        headline: prioritized[0],
+        secondaryItems: prioritized.slice(1),
+        footnote: boilerplate,
+        focusMetricKey: null,
+      };
+    }
+    if (boilerplate) {
+      return {
+        headline: boilerplate,
+        secondaryItems: [],
+        footnote: null,
+        focusMetricKey: null,
+      };
+    }
+    return {
+      headline: incidentDescription(description) || preflight.message || "Pre-flight advisory recorded.",
+      secondaryItems: [],
+      footnote: null,
+      focusMetricKey: null,
+    };
+  }
+
+  const normalized = (type ?? "").replace(/\s+/g, "").toLowerCase();
+  const focusMetricKey: IncidentHighlight["focusMetricKey"] = normalized === "lowbattery"
+    ? "battery"
+    : normalized === "speedexceeded"
+      ? "speed"
+      : normalized === "altitudeexceeded"
+        ? "altitude"
+        : normalized === "geofencebreach"
+          ? "fix"
+          : normalized === "communicationloss"
+            ? "timestamp"
+            : null;
+
+  const strippedDescription = description?.replace(/^\s*Mandatory checks passed\.\s*/i, "").trim();
+  const findings = incidentDescriptionFindings(strippedDescription);
+  const cleaned = findings.filter(item => !/^mandatory checks passed\.?$/i.test(item));
+  const primary = cleaned.find(item => !ENDURANCE_BOILERPLATE_RE.test(item)) ?? cleaned[0];
+  const rest = cleaned.filter(item => item !== primary);
+  return {
+    headline: primary && normalized === "speedexceeded"
+      ? formatGroundSpeedObservation(primary)
+      : primary ?? (incidentDescription(strippedDescription) || "Operational anomaly detected."),
+    secondaryItems: rest.filter(item => !ENDURANCE_BOILERPLATE_RE.test(item)),
+    footnote: rest.find(item => ENDURANCE_BOILERPLATE_RE.test(item)) ?? null,
+    focusMetricKey,
+  };
+}
 
 export function resolutionNoteTemplatesForType(type: string | null | undefined): NoteTemplateOption[] {
   const normalized = (type ?? "").replace(/\s+/g, "").toLowerCase();

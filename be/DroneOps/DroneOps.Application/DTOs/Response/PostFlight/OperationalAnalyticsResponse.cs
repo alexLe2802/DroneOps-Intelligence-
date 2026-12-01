@@ -11,6 +11,7 @@ public sealed class OperationalAnalyticsResponse
     public int TotalFlights { get; set; }
     public int CompletedFlights { get; set; }
     public int AbortedOrFailedFlights { get; set; }
+    public int CancelledMissions { get; set; }
     public double TotalFlightHours { get; set; }
     public decimal TotalDistanceKilometers { get; set; }
     public int TotalIncidentsRecorded { get; set; }
@@ -33,7 +34,7 @@ public sealed class OperationalAnalyticsResponse
 
 public sealed class AnalyticsContractResponse
 {
-    public string WindowBasis { get; set; } = "Mission.StartTime";
+    public string WindowBasis { get; set; } = "MissionFlightExecution.StartedAt (fallback: Mission.StartTime)";
     public string WindowTimeZone { get; set; } = "UTC";
     public Dictionary<string, string> Units { get; set; } = new()
     {
