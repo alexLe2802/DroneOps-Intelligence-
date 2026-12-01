@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/auth/client";
 import styles from "../flight-preparation.module.css";
 
@@ -35,11 +35,13 @@ export default function FlightControls({ missionId, planHash, confirmed, onExecu
   const received = useRef(0);
   const acting = useRef(false);
   const version = useRef(0);
+  const onExecutionUpdateRef = useRef(onExecutionUpdate);
+  useEffect(() => { onExecutionUpdateRef.current = onExecutionUpdate; }, [onExecutionUpdate]);
   const base = `/missions/${missionId}/automation`;
-  const apply = (value: Execution) => {
+  const apply = useCallback((value: Execution) => {
     received.current = performance.now(); setElapsed(0); latest.current = value; setState(value);
-    onExecutionUpdate?.(value);
-  };
+    onExecutionUpdateRef.current?.(value);
+  }, []);
   useEffect(() => {
     let active = true, pending = false;
     async function poll() {
@@ -69,7 +71,7 @@ export default function FlightControls({ missionId, planHash, confirmed, onExecu
     window.addEventListener("offline", visibility); window.addEventListener("online", visibility);
     return () => { active = false; leave(); clearInterval(timer); clearInterval(clock);
       document.removeEventListener("visibilitychange", visibility); window.removeEventListener("offline", visibility); window.removeEventListener("online", visibility); };
-  }, [base]);
+  }, [base, apply]);
 
   async function act(action: "start" | "arm" | "disarm" | "end" | "cancel") {
     if (!state || acting.current) return;

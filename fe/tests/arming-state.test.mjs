@@ -30,16 +30,16 @@ test('expired data, a lost stream or packets from another selected mission never
   assert.equal(armingDisplay(packet, 'selected', true, 16).label, 'LAST KNOWN: DISARMED');
 });
 
-test('live monitoring flight controls expose gated Arm & Start Mission, Upload, and Disarm actions via allowed proxy routes', async () => {
+test('live monitoring flight controls expose gated Arm & Start Mission, Arm/Disarm on Ground, and End Mission actions via allowed proxy routes', async () => {
   const controlsSource = await readFile(new URL('../src/app/portal/live-monitoring/flight-controls.tsx', import.meta.url), 'utf8');
   const proxySource = await readFile(new URL('../src/app/api/[...path]/route.ts', import.meta.url), 'utf8');
-  assert.match(proxySource, /automation\(\?:\\\/\(\?:presence\|confirm\|cancel\|plan\|execution\|start\|upload\|arm\|disarm\)\)\?/);
+  assert.match(proxySource, /automation\(\?:\\\/\(\?:presence\|confirm\|cancel\|plan\|execution\|start\|upload\|arm\|disarm\|end\)\)\?/);
   assert.match(controlsSource, /"ARM & START MISSION"/);
   assert.match(controlsSource, /disabled=\{busy \|\| !fresh \|\| !state\.enabled \|\| !state\.canStart \|\| !state\.compiledHash\}/);
-  assert.match(controlsSource, /UPLOAD MISSION TO FC/);
+  assert.match(controlsSource, /ARM ON GROUND/);
   assert.match(controlsSource, /DISARM ON GROUND/);
-  assert.match(controlsSource, /disabled=\{busy \|\| !fresh \|\| !state\.enabled \|\| !state\.canUpload \|\| !state\.compiledHash\}/);
-  assert.doesNotMatch(controlsSource, /act\("arm"\)/);
+  assert.match(controlsSource, /END MISSION \(LAND NEAREST WP\)/);
+  assert.match(controlsSource, /disabled=\{busy \|\| !fresh \|\| !state\.enabled \|\| !state\.canArmTest\}/);
 });
 
 test('live monitoring syncs missionStatus from SSE telemetry snapshots without requiring manual refresh', async () => {

@@ -143,15 +143,24 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
 
   useEffect(() => {
     if (!canPrepare) return;
-    void loadConnections();
-    const timer = window.setInterval(() => void loadConnections(), 5000);
-    return () => window.clearInterval(timer);
-  }, [canPrepare, loadConnections]);
+    let active = true;
+    const refresh = () => {
+      void api<DroneConnectionSummary[]>("/drone-connections")
+        .then(list => { if (active) setConnections(list); })
+        .catch(() => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [canPrepare]);
 
   useEffect(() => {
-    setExecMeta(null);
-    setManualNotice("");
-    setManualError("");
+    const timer = window.setTimeout(() => {
+      setExecMeta(null);
+      setManualNotice("");
+      setManualError("");
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [selectedId]);
 
   useEffect(() => {
