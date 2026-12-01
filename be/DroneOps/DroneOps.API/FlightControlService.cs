@@ -197,20 +197,26 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                 return new { enabled = false, serverNow = now, missionId = mission.Id, connectionId,
                     stage = state.Stage, leaseSeconds = 0 };
             }
-            if (mission.Status is not ("Completed" or "Aborted") && (state.ConnectionId != connectionId || state.GatewayInstance != evidence.GatewayInstance || state.PlanHash != MissionValidationService.Hash(mission)))
+            var currentPlanHash = MissionValidationService.Hash(mission);
+            if (mission.Status is not ("Completed" or "Aborted") && (state.ConnectionId != connectionId || state.GatewayInstance != evidence.GatewayInstance || state.PlanHash != currentPlanHash))
             {
                 state.Cancel("Gateway, connection or mission changed. Confirm again after verification.");
                 state.UploadVerified = false; state.ConnectionId = connectionId; state.GatewayInstance = evidence.GatewayInstance;
+                if (state.PlanHash != currentPlanHash)
+                {
+                    state.PlanHash = null;
+                    state.CompiledHash = null;
+                }
                 row.ConfirmedAt = null; row.ConfirmedPlanHash = null; row.ConnectionId = null;
             }
             state.Evidence = evidence; state.EvidenceAt = now;
             // Resolve optional authoring data after connection, not by asking the
             // pilot to invent autopilot parameters or a remote landing elevation.
             var landingGround = mission.Waypoints.OrderBy(w => w.SequenceOrder).LastOrDefault()?.Navigation?.LandingGroundAltitudeMeters;
-            if (mission.Status == "Approved" && state.Options == null && evidence.Firmware is "ArduPilot" or "PX4" && evidence.Armed == false
+            if (mission.Status == "Approved" && (state.Options == null || state.PlanHash != currentPlanHash) && evidence.Firmware is "ArduPilot" or "PX4" && evidence.Armed == false
                 && evidence.LandedState == 1 && (evidence.Firmware == "ArduPilot" || landingGround != null))
             {
-                var automaticOptions = new MissionCompileOptions(evidence.Firmware, YawPolicy: "Autopilot", LandingGroundAltitudeMeters: landingGround,
+                var automaticOptions = state.Options ?? new MissionCompileOptions(evidence.Firmware, YawPolicy: "Autopilot", LandingGroundAltitudeMeters: landingGround,
                     ConfigureRecovery: configuration.GetValue<bool>("FlightExecution:ConfigureRecovery"));
                 var resolved = MissionCommandCompiler.Compile(mission, automaticOptions, evidence.FirmwareParameters);
                 if (resolved.CanEncode)
