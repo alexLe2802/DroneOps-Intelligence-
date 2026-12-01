@@ -9,6 +9,7 @@ const {
   incidentDescription,
   incidentDescriptionFindings,
   parsePreflightEvidence,
+  extractIncidentHighlight,
   formatAppliedRuleName,
   formatRuleThreshold,
   formatSupplementaryTelemetryEntries,
@@ -105,10 +106,40 @@ test("escalation JSON notes format cleanly and templates match incident type", (
   assert.equal(preflightTemplates.some(item => item.label === "MAVLINK RESTORED"), false);
 });
 
-test("incident detail keeps Pilot acknowledge-only and hides manager-only controls from Pilot", async () => {
+test("incident highlight surfaces weather/flight issues ahead of boilerplate", () => {
+  const preflight = parsePreflightEvidence("PreflightValidation", {
+    stage: "Preflight",
+    isValid: true,
+    issues: [],
+    warnings: [
+      "This remains an uncalibrated endurance estimate; it does not verify emergency-return energy, aircraft power or landing safety.",
+      "WP1: cloud cover 70 % exceeds the review threshold 70 %.",
+      "WP6: cloud cover 70 % exceeds the review threshold 70 %.",
+      "Return to WP1: cloud cover 70 % exceeds the review threshold 70 %.",
+    ],
+  });
+  const highlighted = extractIncidentHighlight("PreflightValidation", null, preflight);
+  assert.equal(highlighted.headline, "WP1: cloud cover 70 % exceeds the review threshold 70 %.");
+  assert.match(highlighted.footnote ?? "", /uncalibrated endurance estimate/);
+
+  const rowHighlight = extractIncidentHighlight(
+    "PreflightValidation",
+    "Mandatory checks passed. WP1: wind gust 12.5 m/s exceeds threshold.",
+    null,
+  );
+  assert.equal(rowHighlight.headline, "WP1: wind gust 12.5 m/s exceeds threshold.");
+
+  const batteryHighlight = extractIncidentHighlight("LowBattery", "Battery dropped to 17%.", null);
+  assert.equal(batteryHighlight.headline, "Battery dropped to 17%.");
+  assert.equal(batteryHighlight.focusMetricKey, "battery");
+});
+
+test("incident detail keeps Pilot acknowledge-only, highlights primary finding and omits redundant footer clutter", async () => {
   const detailSource = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail-client.tsx", import.meta.url), "utf8");
   assert.match(detailSource, /!isManager[\s\S]*Only an Operations Manager may close the incident\.|isManager \? \([\s\S]*\) : \([\s\S]*Only an Operations Manager may close the incident\./);
-  assert.match(detailSource, /DUTY AUTHORITY/);
+  assert.match(detailSource, /PRIMARY FINDING/);
+  assert.match(detailSource, /RefreshCw/);
+  assert.doesNotMatch(detailSource, /DUTY AUTHORITY|AUDIT INTEGRITY|Open Full Validation Results/);
   assert.doesNotMatch(detailSource, /Read-only Access/);
   assert.doesNotMatch(detailSource, /FR-16\.1/);
 });

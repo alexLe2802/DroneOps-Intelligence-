@@ -123,8 +123,8 @@ export function dedupeFindings(items: string[]): string[] {
   for (const raw of items) {
     const cleaned = raw.replace(/\s*Weather warnings are advisory\./gi, "").trim();
     if (!cleaned) continue;
-    const match = /^WP\d+:\s*([\s\S]+)$/.exec(cleaned);
-    if (!match || !/\b(forecast|weather|wind|gust|rain|cloud|visibility|precipitation|snow|temperature|humidity)\b/i.test(match[1])) {
+    const match = /^(?:Return(?:\s+to)?\s+WP\d+|Return\/RTL|WP\d+):\s*([\s\S]+)$/i.exec(cleaned);
+    if (!match || !/\b(forecast|weather|wind|gust|rain|cloud|visibility|precipitation|snow|temperature|humidity|wmo)\b/i.test(match[1])) {
       if (!seen.has(cleaned.toLowerCase())) {
         seen.add(cleaned.toLowerCase());
         output.push(cleaned);
@@ -301,6 +301,80 @@ export type NoteTemplateOption = {
   label: string;
   text: string;
 };
+
+export type IncidentHighlight = {
+  headline: string;
+  secondaryItems: string[];
+  footnote: string | null;
+  focusMetricKey: "battery" | "speed" | "altitude" | "fix" | "timestamp" | null;
+};
+
+const ENDURANCE_BOILERPLATE_RE = /^this remains an uncalibrated endurance estimate/i;
+
+/**
+ * Extract the primary actionable finding so the UI surfaces the actual problem first
+ * (e.g., wind gust / cloud cover / low battery) instead of burying it below metadata.
+ */
+export function extractIncidentHighlight(
+  type: string | null | undefined,
+  description: string | null | undefined,
+  preflight: PreflightEvidenceSummary | null,
+): IncidentHighlight {
+  if (preflight) {
+    const blocking = [...preflight.issues, ...preflight.findings];
+    const allWarnings = preflight.warnings;
+    const primaryWarnings = allWarnings.filter(item => !ENDURANCE_BOILERPLATE_RE.test(item));
+    const boilerplate = allWarnings.find(item => ENDURANCE_BOILERPLATE_RE.test(item)) ?? null;
+    const prioritized = [...blocking, ...primaryWarnings];
+    if (prioritized.length > 0) {
+      return {
+        headline: prioritized[0],
+        secondaryItems: prioritized.slice(1),
+        footnote: boilerplate,
+        focusMetricKey: null,
+      };
+    }
+    if (boilerplate) {
+      return {
+        headline: boilerplate,
+        secondaryItems: [],
+        footnote: null,
+        focusMetricKey: null,
+      };
+    }
+    return {
+      headline: incidentDescription(description) || preflight.message || "Pre-flight advisory recorded.",
+      secondaryItems: [],
+      footnote: null,
+      focusMetricKey: null,
+    };
+  }
+
+  const normalized = (type ?? "").replace(/\s+/g, "").toLowerCase();
+  const focusMetricKey: IncidentHighlight["focusMetricKey"] = normalized === "lowbattery"
+    ? "battery"
+    : normalized === "speedexceeded"
+      ? "speed"
+      : normalized === "altitudeexceeded"
+        ? "altitude"
+        : normalized === "geofencebreach"
+          ? "fix"
+          : normalized === "communicationloss"
+            ? "timestamp"
+            : null;
+
+  const strippedDescription = description?.replace(/^\s*Mandatory checks passed\.\s*/i, "").trim();
+  const findings = incidentDescriptionFindings(strippedDescription);
+  const cleaned = findings.filter(item => !/^mandatory checks passed\.?$/i.test(item));
+  const primary = cleaned.find(item => !ENDURANCE_BOILERPLATE_RE.test(item)) ?? cleaned[0];
+  const rest = cleaned.filter(item => item !== primary);
+  return {
+    headline: primary ?? (incidentDescription(strippedDescription) || "Operational anomaly detected."),
+    secondaryItems: rest.filter(item => !ENDURANCE_BOILERPLATE_RE.test(item)),
+    footnote: rest.find(item => ENDURANCE_BOILERPLATE_RE.test(item)) ?? null,
+    focusMetricKey,
+  };
+}
 
 export function resolutionNoteTemplatesForType(type: string | null | undefined): NoteTemplateOption[] {
   const normalized = (type ?? "").replace(/\s+/g, "").toLowerCase();

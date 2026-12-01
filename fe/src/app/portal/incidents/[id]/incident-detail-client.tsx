@@ -6,6 +6,7 @@ import {
   asEvidenceRecord,
   evidenceNumber,
   evidenceText,
+  extractIncidentHighlight,
   formatAppliedRuleName,
   formatIncidentTypeLabel,
   formatRuleThreshold,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/portal/incident-display";
 
 import Link from "next/link";
+import { ArrowLeft, AlertTriangle, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Account } from "@/lib/auth/types";
 import { acknowledgeIncident, getIncident, getIncidentHistory, resolveIncident, type IncidentTransition } from "@/lib/portal/client";
@@ -110,6 +112,10 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
     () => (incident ? parsePreflightEvidence(incident.type, incident.evidence) : null),
     [incident],
   );
+  const highlight = useMemo(
+    () => (incident ? extractIncidentHighlight(incident.type, incident.description, preflight) : null),
+    [incident, preflight],
+  );
   const supplementaryEntries = useMemo(
     () => (preflight ? [] : formatSupplementaryTelemetryEntries(evidence, formatDate)),
     [evidence, preflight],
@@ -147,10 +153,10 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
   const hasAnyTelemetryMetric = altitude !== null || speed !== null || battery !== null || heading !== null || temperature !== null || flightMode !== null;
 
   const handlingState = status === "open"
-    ? (isManager ? "Awaiting operator or manager acknowledgement" : "Awaiting acknowledgement from you or an operations manager")
+    ? (isManager ? "Awaiting operator or manager acknowledgement" : "Awaiting acknowledgement")
     : status === "acknowledged"
-      ? "Acknowledged and under operational review"
-      : "Resolved and closed; incident history is read-only";
+      ? "Acknowledged and under review"
+      : "Resolved and closed";
 
   const resolvedAtMillis = incident.resolvedAt ? new Date(incident.resolvedAt).getTime() : NaN;
   const elapsedLabel = status === "resolved" && Number.isFinite(resolvedAtMillis) ? "RESOLVED IN" : "ELAPSED";
@@ -182,13 +188,11 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
         ? "amber"
         : "green";
 
-  const preflightSummaryText = preflight
-    ? (!preflight.isValid
-      ? `Pre-flight checks blocked this mission (${preflight.issues.length} blocking issue${preflight.issues.length === 1 ? "" : "s"}). Review the findings below before flight.`
-      : preflight.warnings.length > 0
-        ? `Mandatory pre-flight checks passed with ${preflight.warnings.length} operational advisor${preflight.warnings.length === 1 ? "y" : "ies"} to review before flight.`
-        : "All mandatory pre-flight checks passed.")
-    : null;
+  const spotlightBadge = appliedRule
+    ? `${formatAppliedRuleName(appliedRule)}${formattedThreshold ? ` · ${formattedThreshold}` : ""}`
+    : preflight
+      ? `${preflight.stage} · ${preflightOutcomeLabel}`
+      : typeLabel;
 
   function applyNoteTemplate(template: string) {
     if (!canDraftResolution) return;
@@ -239,9 +243,15 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
 
   return <div className={styles.detailPage}>
     <nav className={styles.detailNavigation} aria-label="Incident detail navigation">
-      <Link href="/portal/incidents"><span aria-hidden="true">&larr;</span> BACK TO INCIDENT LIST</Link>
-      <span>INCIDENT RECORD / {incident.id.toUpperCase()}</span>
+      <Link href="/portal/incidents"><ArrowLeft size={15} aria-hidden="true" /> Back to Incidents</Link>
+      <div className={styles.navActions}>
+        <span className={styles.recordRef} title={incident.id}>#{incident.id.slice(0, 8).toUpperCase()}</span>
+        <button type="button" className={styles.refreshAction} onClick={() => setRefreshToken(value => value + 1)}>
+          <RefreshCw size={15} aria-hidden="true" /> Refresh
+        </button>
+      </div>
     </nav>
+
     <section className={`${styles.alertBand} ${styles[`alert${severity}`] ?? ""}`}>
       <div className={styles.alertIdentity}><i /><strong>{incident.severity.toUpperCase()} ALERT <em>{"//"}</em></strong></div>
       <div className={styles.alertState}><span>STATE:</span><b>{incident.status.toUpperCase()}</b></div>
@@ -252,30 +262,41 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
 
     <header className={styles.titleBlock}>
       <div>
-        <div className={styles.breadcrumb}><Link className={styles.backButton} href="/portal/incidents" aria-label="Back to incident list"><span aria-hidden="true">&larr;</span> INCIDENTS</Link><span>/</span><b>{incident.id.toUpperCase()}</b></div>
         <h1>{incident.title}</h1>
-        {preflightSummaryText
-          ? <p>{preflightSummaryText}</p>
-          : <IncidentDescription value={incident.description} fallback="Immutable telemetry evidence and operational handling record." />}
-      </div>
-      <div className={styles.identityChips}>
-        <span><i aria-hidden="true">MS</i>MISSION <b>{incident.missionName || incident.missionId}</b></span>
-        <span><i aria-hidden="true">UA</i>AIRFRAME <b>{incident.uavCode ?? "UNASSIGNED"}</b></span>
-        <span><i aria-hidden="true">EV</i>TYPE <b>{typeLabel}</b></span>
-        <button type="button" onClick={() => setRefreshToken(value => value + 1)}>REFRESH RECORD</button>
+        <div className={styles.metaInline}>
+          <span>Mission: <b>{incident.missionName || incident.missionId}</b></span>
+          <span>UAV: <b>{incident.uavCode ? `${incident.uavCode}${incident.uavName ? ` (${incident.uavName})` : ""}` : "Unassigned"}</b></span>
+          <span>Type: <b>{typeLabel}</b></span>
+        </div>
       </div>
     </header>
+
+    <section className={`${styles.issueSpotlight} ${styles[`spotlight${severity}`] ?? ""}`} aria-label="Primary incident finding">
+      <header>
+        <div>
+          <AlertTriangle size={17} aria-hidden="true" />
+          <span>PRIMARY FINDING</span>
+        </div>
+        <b>{spotlightBadge}</b>
+      </header>
+      <p className={styles.spotlightHeadline}>{highlight?.headline ?? incident.title}</p>
+      {highlight && highlight.secondaryItems.length > 0 && (
+        <ul className={styles.spotlightList}>
+          {highlight.secondaryItems.map(item => <li key={item}>{item}</li>)}
+        </ul>
+      )}
+      {!highlight && incident.description && (
+        <IncidentDescription value={incident.description} fallback="No additional details recorded." />
+      )}
+      {highlight?.footnote && <small className={styles.spotlightFootnote}>{highlight.footnote}</small>}
+    </section>
 
     <div className={styles.investigationGrid} data-has-fix={hasFix}>
       {preflight ? (
         <section className={styles.telemetryPanel}>
-          <PanelHeader label="PRE-FLIGHT CHECK SNAPSHOT" value={`${preflight.stage.toUpperCase()} VALIDATION`} />
-          <div className={styles.triggerTime}>
-            <span>VALIDATION TIMESTAMP</span>
-            <b>{formatDate(preflight.checkedAt ?? incident.createdAt)}</b>
-          </div>
+          <PanelHeader label="PRE-FLIGHT CHECK DETAILS" value={formatDate(preflight.checkedAt ?? incident.createdAt)} />
           <div className={styles.metricGrid}>
-            <MetricCard label="READINESS OUTCOME" value={preflightOutcomeLabel} tone={preflightOutcomeTone} />
+            <MetricCard label="READINESS" value={preflightOutcomeLabel} tone={preflightOutcomeTone} />
             <MetricCard
               label="BLOCKING ISSUES"
               value={`${preflight.issues.length} issue${preflight.issues.length === 1 ? "" : "s"}`}
@@ -300,40 +321,11 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
               tone={preflight.battery?.riskLevel.toLowerCase() === "high" ? "danger" : "green"}
             />
           </div>
-
-          {preflight.issues.length > 0 && (
-            <div className={`${styles.findingSection} ${styles.findingDanger}`}>
-              <span>BLOCKING ISSUES</span>
-              <ul>{preflight.issues.map(item => <li key={item}>{item}</li>)}</ul>
-            </div>
-          )}
-
-          {preflight.findings.length > 0 && (
-            <div className={`${styles.findingSection} ${styles.findingDanger}`}>
-              <span>AIRSPACE &amp; ROUTE FINDINGS</span>
-              <ul>{preflight.findings.map(item => <li key={item}>{item}</li>)}</ul>
-            </div>
-          )}
-
-          {preflight.warnings.length > 0 && (
-            <div className={`${styles.findingSection} ${styles.findingWarning}`}>
-              <span>ADVISORIES TO REVIEW</span>
-              <ul>{preflight.warnings.map(item => <li key={item}>{item}</li>)}</ul>
-            </div>
-          )}
-
-          <div className={styles.preflightNote}>
-            <span>CONTEXT</span>
-            <p>Pre-flight checks evaluate planned route, weather forecast, and estimated endurance before flight. No live flight telemetry exists for this record.</p>
-            <Link href={`/portal/validation-results?missionId=${encodeURIComponent(incident.missionId)}`}>
-              Open Full Validation Results &rarr;
-            </Link>
-          </div>
         </section>
       ) : (
         <section className={styles.telemetryPanel}>
           <PanelHeader label="TELEMETRY FREEZE-FRAME" value="TRIGGER SNAPSHOT" />
-          <div className={styles.triggerTime}>
+          <div className={`${styles.triggerTime} ${highlight?.focusMetricKey === "timestamp" ? styles.metricSpotlight : ""}`}>
             <span>{sourceTimestamp ? "TRIGGER SAMPLE TIMESTAMP" : "INCIDENT DETECTED TIMESTAMP"}</span>
             <b>{formatDate(sourceTimestamp ?? incident.createdAt)}</b>
             {detectedAt && sourceTimestamp && detectedAt !== sourceTimestamp && (
@@ -342,7 +334,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
           </div>
           {!hasAnyTelemetryMetric && !sourceTimestamp && (
             <div className={styles.emptyTelemetryNotice}>
-              No prior telemetry sample was received from the UAV before this alert was triggered.
+              No telemetry sample was received from the UAV before this alert was triggered.
             </div>
           )}
           <div className={styles.metricGrid}>
@@ -351,19 +343,26 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
               value={metric(altitude, altitudeSuffix(altitudeRef))}
               subValue={altitudeMsl !== null && altitudeRef !== "MSL" ? `${altitudeMsl.toFixed(1)} m MSL` : undefined}
               tone="cyan"
+              highlighted={highlight?.focusMetricKey === "altitude"}
             />
-            <MetricCard label="GROUND SPEED" value={metric(speed, " m/s")} tone="green" />
+            <MetricCard
+              label="GROUND SPEED"
+              value={metric(speed, " m/s")}
+              tone="green"
+              highlighted={highlight?.focusMetricKey === "speed"}
+            />
             <MetricCard
               label="BATTERY STATE"
               value={metric(battery, "%", 0)}
               subValue={voltage === null ? undefined : `${voltage.toFixed(1)}V`}
               tone={battery !== null && battery <= 20 ? "danger" : "green"}
+              highlighted={highlight?.focusMetricKey === "battery"}
             />
             <MetricCard label="HEADING" value={metric(heading, " deg", 0)} tone="violet" />
             <MetricCard label="BOARD TEMPERATURE" value={metric(temperature, " C")} tone="amber" />
             <MetricCard label="FLIGHT MODE" value={flightMode ?? "Not captured"} tone="cyan" />
           </div>
-          <div className={styles.positionReadout}>
+          <div className={`${styles.positionReadout} ${highlight?.focusMetricKey === "fix" ? styles.metricSpotlight : ""}`}>
             <span>LAST KNOWN FIX</span>
             <b>{hasFix ? `${latitude.toFixed(5)} N, ${longitude!.toFixed(5)} E` : "Position not captured"}</b>
             <small>SOURCE: {sourceId ?? "Unavailable"}</small>
@@ -396,13 +395,12 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
           <div><span>SOURCE TIME</span><b>{formatDate(sourceTimestamp)}</b></div>
           <div><span>RECEIVED AT</span><b>{formatDate(receivedAt)}</b></div>
         </div>
-        <div className={styles.integrityStrip}><i /><span>SPATIAL EVIDENCE IS READ-ONLY AND PRESERVED WITH THE INCIDENT RECORD</span></div>
       </section>}
 
       <aside className={styles.actionPanel}>
         <PanelHeader label="RESOLUTION & ACTION LOG" value={status === "resolved" ? "CLOSED" : "ACTION REQUIRED"} />
         <div className={styles.timeline}>
-          <h2>APPEND-ONLY INCIDENT TIMELINE</h2>
+          <h2>INCIDENT TIMELINE</h2>
           {history.length ? history.map(event => (
             <TimelineItem
               key={event.id}
@@ -417,7 +415,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
               time={incident.createdAt}
               label="Created"
               title={`Detected → ${incident.status} · System`}
-              text="Initial alert record created. No subsequent handling transitions have been logged yet."
+              text="Initial alert record created. No handling transitions logged yet."
               done
             />
           )}
@@ -503,16 +501,6 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
         </div> : <div className={styles.readOnlyNotice}>{actionMessage || "INCIDENT CLOSED / HISTORY IS READ-ONLY"}</div>}
       </aside>
     </div>
-
-    <section className={styles.recordFooter}>
-      <RecordCard
-        label="DUTY AUTHORITY"
-        value={account.displayName}
-        detail={isManager ? "Operations Manager / Acknowledge & Resolve" : "UAV Operator / View & Acknowledge"}
-      />
-      <RecordCard label="MISSION & AIRFRAME" value={incident.missionName || incident.missionId} detail={`${incident.uavCode ?? "Unassigned UAV"} / ${incident.uavName ?? "Airframe unavailable"}`} />
-      <RecordCard label="AUDIT INTEGRITY" value="APPEND-ONLY INCIDENT LOG" detail={`Record created ${formatDate(incident.createdAt)}`} />
-    </section>
   </div>;
 }
 
@@ -520,16 +508,18 @@ function PanelHeader({ label, value }: { label: string; value: string }) {
   return <header className={styles.panelHeader}><span>{label}</span><b>{value}</b></header>;
 }
 
-function MetricCard({ label, value, subValue, tone }: { label: string; value: string; subValue?: string; tone: "cyan" | "green" | "danger" | "violet" | "amber" }) {
-  return <article className={styles.metricCard}><span>{label}</span><strong className={styles[tone]}>{value}</strong>{subValue && <small>{subValue}</small>}</article>;
+function MetricCard({ label, value, subValue, tone, highlighted = false }: {
+  label: string; value: string; subValue?: string; tone: "cyan" | "green" | "danger" | "violet" | "amber"; highlighted?: boolean;
+}) {
+  return <article className={`${styles.metricCard} ${highlighted ? styles.metricCardHighlight : ""}`}>
+    <span>{label}</span>
+    <strong className={styles[tone]}>{value}</strong>
+    {subValue && <small>{subValue}</small>}
+  </article>;
 }
 
 function TimelineItem({ time, label, title, text, done }: { time: string | null; label: string; title: string; text: string; done: boolean }) {
   return <article className={`${styles.timelineItem} ${done ? styles.timelineDone : ""}`}><i /><div><header><time>{formatDate(time)}</time><b>{label}</b></header><strong>{title}</strong><p>{text}</p></div></article>;
-}
-
-function RecordCard({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return <article className={styles.recordCard}><span>{label}</span><strong>{value}</strong><small>{detail}</small></article>;
 }
 
 function DetailState({ title, description, loading = false, action }: { title: string; description: string; loading?: boolean; action?: React.ReactNode }) {

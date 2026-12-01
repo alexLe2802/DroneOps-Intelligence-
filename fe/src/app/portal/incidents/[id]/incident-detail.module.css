@@ -14,7 +14,7 @@
   font-family: var(--font-body);
 }
 
-.detailNavigation { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.detailNavigation { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .detailNavigation a {
   min-height: 40px;
   display: inline-flex;
@@ -29,11 +29,29 @@
   text-decoration: none;
 }
 .detailNavigation a:hover { background: var(--primary-container); border-color: var(--cyan); }
-.detailNavigation > span { min-width: 0; overflow: hidden; color: var(--muted); font: 600 12px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
-
-.breadcrumb { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--cyan); font: 700 12px var(--font-mono); }
-.breadcrumb b { overflow: hidden; color: var(--muted); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.backButton { min-height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--cyan); font-weight: 600; font-size: 14px; white-space: nowrap; }
+.navActions { display: flex; align-items: center; gap: 10px; }
+.recordRef {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--muted);
+  font: 600 12px var(--font-mono);
+}
+.refreshAction {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+  background: var(--primary);
+  color: #ffffff;
+  font: 600 13.5px var(--font-body);
+  cursor: pointer;
+}
+.refreshAction:hover { background: var(--primary-hover); }
 
 .alertBand {
   min-height: 56px;
@@ -70,27 +88,42 @@
 .alertlow .alertIdentity strong, .alertlow .elapsed b { color: var(--primary); }
 .alertlow .alertState { background: var(--primary); }
 
-.titleBlock { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 4px 2px 8px; }
-.titleBlock > div:first-child { min-width: 0; }
-.titleBlock h1 { margin: 6px 0; overflow-wrap: anywhere; color: var(--color-ink); font: 700 28px/1.15 var(--font-body); letter-spacing: -0.02em; }
-.titleBlock p { max-width: 680px; margin: 0; color: var(--muted); font: 400 14.5px/1.5 var(--font-body); }
+.titleBlock { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 2px 2px 4px; }
+.titleBlock > div:first-child { min-width: 0; display: grid; gap: 10px; }
+.titleBlock h1 { margin: 0; overflow-wrap: anywhere; color: var(--color-ink); font: 700 28px/1.15 var(--font-body); letter-spacing: -0.02em; }
+.metaInline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; color: var(--muted); font: 500 13.5px/1.4 var(--font-body); }
+.metaInline span { display: inline-flex; align-items: center; gap: 5px; }
+.metaInline b { color: var(--color-ink); font-weight: 650; }
 
-.identityChips { max-width: 620px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.identityChips span, .identityChips button {
-  min-height: 36px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+.issueSpotlight {
+  display: grid;
+  gap: 10px;
+  padding: 16px 20px;
+  border: 1px solid var(--error-border);
+  border-left: 5px solid var(--danger);
+  border-radius: 10px;
   background: #ffffff;
-  color: var(--muted);
-  font: 600 12px var(--font-mono);
+  box-shadow: var(--shadow-card);
 }
-.identityChips i { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--primary-container); color: var(--primary); font-size: 10px; font-style: normal; }
-.identityChips b { color: var(--color-ink); }
-.identityChips button { border-color: #bfd7f5; background: var(--primary-container); color: var(--primary); cursor: pointer; }
+.issueSpotlight header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.issueSpotlight header > div { display: inline-flex; align-items: center; gap: 8px; color: var(--danger); font: 700 12px var(--font-mono); }
+.issueSpotlight header > b {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--error-bg);
+  color: var(--danger);
+  font: 700 11.5px var(--font-mono);
+}
+.spotlightHeadline { margin: 0; color: var(--color-ink); font: 650 18px/1.4 var(--font-body); }
+.spotlightList { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--color-ink); font: 500 14.5px/1.5 var(--font-body); }
+.spotlightFootnote { color: var(--muted); font: 400 12.5px/1.45 var(--font-body); }
+
+.spotlightmedium, .spotlightwarning { border-color: var(--warning-border); border-left-color: #d97706; }
+.spotlightmedium header > div, .spotlightwarning header > div { color: var(--amber); }
+.spotlightmedium header > b, .spotlightwarning header > b { background: var(--warning-bg); color: var(--amber); }
+.spotlightlow { border-color: #bfd7f5; border-left-color: var(--cyan); }
+.spotlightlow header > div { color: var(--primary); }
+.spotlightlow header > b { background: var(--primary-container); color: var(--primary); }
 
 .investigationGrid {
   display: grid;
@@ -167,8 +200,11 @@
 .preflightNote a { color: var(--cyan); font: 600 13px var(--font-body); text-decoration: none; justify-self: start; }
 .preflightNote a:hover { text-decoration: underline; }
 
-.metricGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin: 0 14px 14px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--line); }
+.metricGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin: 14px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--line); }
+.triggerTime + .metricGrid, .emptyTelemetryNotice + .metricGrid { margin-top: 0; }
 .metricCard { min-width: 0; min-height: 84px; display: grid; align-content: center; gap: 6px; padding: 12px; background: #ffffff; }
+.metricCardHighlight { background: var(--warning-bg); box-shadow: inset 3px 0 0 #d97706; }
+.metricSpotlight { border-color: var(--warning-border); background: var(--warning-bg); }
 .metricCard > span { color: var(--muted); font: 700 11px var(--font-mono); }
 .metricCard strong { overflow-wrap: break-word; font: 700 15.5px/1.25 var(--font-mono); color: var(--color-ink); }
 .metricCard small { color: var(--muted); font-size: 12px; }
