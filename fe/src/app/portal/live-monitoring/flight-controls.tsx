@@ -8,7 +8,8 @@ type Options = { configureRecovery?: boolean; firmwareTarget: string; vehicleCla
   yawPolicy: string | null; yawDegrees: number | null; hoverDurationSeconds: number | null; landingGroundAltitudeMeters: number | null };
 type Execution = { enabled: boolean; serverNow: string; scheduledAt: string; endsAt: string; stage: string;
   message: string; options: Options | null; compiledHash: string | null; uploadVerified: boolean; launchAt: string | null;
-  armed: boolean | null; onGround: boolean; canStart?: boolean; startRequested?: boolean; canUpload?: boolean; canArm: boolean; canDisarm: boolean; reason: string | null;
+  armed: boolean | null; onGround: boolean; canStart?: boolean; startRequested?: boolean; canUpload?: boolean; canArm: boolean; canDisarm: boolean;
+  fcProfileError?: string | null; reason: string | null;
   readinessChecks?: {key: string; label: string; satisfied: boolean; detail: string}[];
   recoveryAssessment?: {status: string; availableEnergyWh: number | null; reserveEnergyWh: number | null;
     canAuthorizeRecovery: boolean; missingData: string[]; sites: {siteId: string; distanceMeters: number | null;
@@ -97,10 +98,46 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
   const ended = state && now >= Date.parse(state.endsAt);
   const countdown = state?.stage === "Countdown" && state.launchAt && fresh && !ended;
   const seconds = countdown ? Math.max(0, Math.ceil((Date.parse(state.launchAt!) - now) / 1000)) : null;
+  const defaultFcProfileDetail = "Gateway applies and reads back the supported FC profile before upload";
+  const fcProfileCheckDetail = fresh
+    ? state?.readinessChecks?.find(check => check.key === "fc-profile")?.detail
+    : undefined;
+  const fcBlocker = fresh
+    ? (state?.fcProfileError?.trim()
+      || (fcProfileCheckDetail && fcProfileCheckDetail !== defaultFcProfileDetail ? fcProfileCheckDetail : null))
+    : null;
+  const isFailed = Boolean(fresh && state?.stage === "Failed");
+  const alertDetail = error || fcBlocker || (isFailed ? state?.message ?? null : null);
+  const alertTitle = error
+    ? "Command failed"
+    : isFailed || fcBlocker
+      ? "Action blocked by flight controller check"
+      : "";
+  const pendingChecks = fresh && state?.readinessChecks
+    ? state.readinessChecks.filter(check => !check.satisfied)
+    : [];
   return <div className={styles.controls} aria-label="Pilot aircraft controls">
-    {error && <p role="alert">{error}</p>}
+    {alertDetail && <div className={styles.blockerAlert} role="alert">
+      <div className={styles.blockerIcon} aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+          <line x1="12" y1="9" x2="12" y2="13" />
+          <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
+      </div>
+      <div className={styles.blockerBody}>
+        <div className={styles.blockerHeader}>
+          <span className={styles.blockerBadge}>BLOCKED</span>
+          <strong className={styles.blockerTitle}>{alertTitle}</strong>
+        </div>
+        <p className={styles.blockerMessage}>{alertDetail}</p>
+        {isFailed && fcBlocker && state?.message && state.message !== fcBlocker && (
+          <p className={styles.blockerSubtext}>{state.message}</p>
+        )}
+      </div>
+    </div>}
     {state && <>
-      <div className={countdown ? styles.countdown : styles.status} role="status" aria-live="polite">
+      <div className={countdown ? styles.countdown : isFailed ? styles.statusFailed : styles.status} role="status" aria-live="polite">
         {countdown ? <><strong>{seconds ? `TAKEOFF IN ${seconds}s` : "WAITING FOR FC MISSION START"}</strong><span>FC confirmed ARM. Keep this screen online and the takeoff area clear.</span></>
           : <><strong>{!fresh ? "FC STATUS STALE" : state.armed === true ? "ARMED" : state.armed === false ? "DISARMED" : "ARM STATUS UNKNOWN"}</strong><span>{state.message}</span></>}
       </div>
@@ -108,7 +145,20 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
       <p>FC Home: {fresh && state.homeLatitudeDegrees != null && state.homeLongitudeDegrees != null
         ? `${state.homeLatitudeDegrees.toFixed(7)}, ${state.homeLongitudeDegrees.toFixed(7)} · ${state.homeAltitudeMslMeters ?? "unknown"} m MSL`
         : "Waiting for fresh Home from the bound flight controller"}. This is the FC reference, not a map-click estimate.</p>
-      {state.reason && <p>{state.reason}</p>}
+      {state.reason && <p className={styles.blockerSubtext}>{state.reason}</p>}
+      {!alertDetail && pendingChecks.length > 0 && (
+        <div className={styles.pendingHint} role="status">
+          <div className={styles.pendingHintHeader}>
+            <span className={styles.pendingBadge}>ACTION REQUIRED</span>
+            <strong>{pendingChecks.length} readiness {pendingChecks.length === 1 ? "check" : "checks"} still pending</strong>
+          </div>
+          <ul className={styles.pendingList}>
+            {pendingChecks.map(check => (
+              <li key={check.key}><strong>{check.label}:</strong> {check.detail}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {state.readinessChecks && <details className={styles.readiness}>
         <summary>Flight readiness <span>{state.readinessChecks.filter(check => check.satisfied && fresh).length}/{state.readinessChecks.length} conditions</span></summary>
         <ul>{state.readinessChecks.map(check => <li key={check.key}><strong data-ready={check.satisfied && fresh}>{check.satisfied && fresh ? "Ready" : "Pending"}</strong><div><b>{check.label}</b><small>{!fresh ? "Waiting for a fresh server status" : check.detail}</small></div></li>)}</ul>

@@ -555,6 +555,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         onGround = state.OnGround(now), canStart = CanStart(mission, state, ready, now), startRequested = state.StartRequestedAt != null,
         canUpload = CanUpload(mission, state, ready, now), canArm = CanArm(state, ready, now),
         canDisarm = Enabled && state.OnGround(now) && state.Evidence?.Armed == true && state.Stage is not ("Starting" or "Running" or "Disarming"),
+        fcProfileError = state.Fresh(now) ? state.Evidence?.FcProfileError : null,
         reason = Enabled ? null : "Aircraft commands are disabled. Enable FlightExecution:Enabled on the backend and --enable-flight-control on the gateway."
     };
 
