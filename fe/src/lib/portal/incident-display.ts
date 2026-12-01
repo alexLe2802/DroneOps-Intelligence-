@@ -328,6 +328,328 @@ export type IncidentHighlight = {
 
 const ENDURANCE_BOILERPLATE_RE = /^this remains an uncalibrated endurance estimate/i;
 
+export function hasValidCoordinates(
+  latitude: number | null | undefined,
+  longitude: number | null | undefined,
+): latitude is number {
+  return (
+    typeof latitude === "number" &&
+    typeof longitude === "number" &&
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    Math.abs(latitude) <= 90 &&
+    Math.abs(longitude) <= 180
+  );
+}
+
+export function formatCoordinatePair(latitude: number, longitude: number): string {
+  return `${Math.abs(latitude).toFixed(6)}° ${latitude >= 0 ? "N" : "S"}, ${Math.abs(longitude).toFixed(6)}° ${longitude >= 0 ? "E" : "W"}`;
+}
+
+type PlannedWeatherPoint = {
+  sequenceOrder: number;
+  isRouteSample: boolean;
+  isReturnLeg: boolean;
+  sampleOrder: number | null;
+  segmentFrom: number | null;
+  segmentTo: number | null;
+  latitude: number;
+  longitude: number;
+  altitudeMeters: number | null;
+  forecastTime: string | null;
+  estimatedArrivalTime: string | null;
+  warnings: string[];
+};
+
+export type SpatialIncidentContext =
+  | {
+      kind: "telemetry";
+      label: "Recorded UAV position" | "Last known UAV position";
+      isCommunicationLoss: boolean;
+      latitude: number;
+      longitude: number;
+      sampleTimestamp: string | null;
+      receivedAt: string | null;
+      sourceId: string | null;
+    }
+  | {
+      kind: "planned";
+      label: string;
+      pointLabel: string;
+      markerBadge: string;
+      latitude: number;
+      longitude: number;
+      altitudeMeters: number | null;
+      forecastTime: string | null;
+      estimatedArrivalTime: string | null;
+    }
+  | {
+      kind: "unavailable";
+      label: "Location unavailable";
+      isPreflight: boolean;
+      reason: string;
+    };
+
+function formatPlannedPointLabel(point: PlannedWeatherPoint): string {
+  if (point.isReturnLeg) {
+    if (point.isRouteSample && point.sampleOrder !== null && point.segmentFrom !== null) {
+      return `Route sample ${point.sampleOrder} on return leg WP${point.segmentFrom}-WP${point.segmentTo ?? 1}`;
+    }
+    return `Return to WP${point.segmentTo ?? 1}`;
+  }
+  if (point.isRouteSample && point.sampleOrder !== null && point.segmentFrom !== null && point.segmentTo !== null) {
+    return `Route sample ${point.sampleOrder} on segment ${point.segmentFrom}-${point.segmentTo}`;
+  }
+  if (point.isRouteSample && point.sampleOrder !== null) {
+    return `Route sample ${point.sampleOrder}`;
+  }
+  return `WP${point.sequenceOrder}`;
+}
+
+function formatPlannedMarkerBadge(point: PlannedWeatherPoint): string {
+  if (point.isReturnLeg) {
+    return point.isRouteSample && point.sampleOrder !== null ? `R${point.sampleOrder}` : "RTL";
+  }
+  if (point.isRouteSample && point.sampleOrder !== null) {
+    return `S${point.sampleOrder}`;
+  }
+  return `WP${point.sequenceOrder}`;
+}
+
+function parseEvidenceWeatherWaypoints(evidence: EvidenceRecord): PlannedWeatherPoint[] {
+  const weatherRaw = asEvidenceRecord(evidence.weather);
+  if (!Array.isArray(weatherRaw.waypoints)) return [];
+  const points: PlannedWeatherPoint[] = [];
+  for (const item of weatherRaw.waypoints) {
+    const rec = asEvidenceRecord(item);
+    const latitude = evidenceNumber(rec, "latitude");
+    const longitude = evidenceNumber(rec, "longitude");
+    const sequenceOrder = evidenceNumber(rec, "sequenceOrder");
+    if (latitude === null || longitude === null || !hasValidCoordinates(latitude, longitude) || sequenceOrder === null) continue;
+    points.push({
+      sequenceOrder,
+      isRouteSample: evidenceBoolean(rec, "isRouteSample") ?? false,
+      isReturnLeg: evidenceBoolean(rec, "isReturnLeg") ?? false,
+      sampleOrder: evidenceNumber(rec, "sampleOrder"),
+      segmentFrom: evidenceNumber(rec, "segmentFrom"),
+      segmentTo: evidenceNumber(rec, "segmentTo"),
+      latitude,
+      longitude,
+      altitudeMeters: evidenceNumber(rec, "altitudeMeters"),
+      forecastTime: evidenceText(rec, "forecastTime"),
+      estimatedArrivalTime: evidenceText(rec, "estimatedArrivalTime"),
+      warnings: evidenceStringList(rec, "warnings"),
+    });
+  }
+  return points;
+}
+
+const RETURN_SAMPLE_RE = /\bRoute\s+sample\s+(\d+)\s+on\s+return\s+leg(?:\s+WP(\d+)\s*[-\u2013]\s*WP(\d+))?/i;
+const RETURN_LEG_WP_RE = /\bReturn(?:\s+to)?\s+WP(\d+)\b/i;
+const RETURN_RTL_RE = /\bReturn\/RTL\b/i;
+const SEGMENT_SAMPLE_RE = /\bRoute\s+sample\s+(\d+)\s+on\s+segment\s+(?:WP)?(\d+)\s*[-\u2013]\s*(?:WP)?(\d+)\b/i;
+const WAYPOINT_REF_RE = /\b(?:WP|Waypoint\s+)(\d+)\b/i;
+
+function matchPlannedPointFromText(text: string, points: PlannedWeatherPoint[]): PlannedWeatherPoint | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  const returnSampleMatch = RETURN_SAMPLE_RE.exec(trimmed);
+  if (returnSampleMatch) {
+    const sample = Number(returnSampleMatch[1]);
+    const from = returnSampleMatch[2] ? Number(returnSampleMatch[2]) : null;
+    const to = returnSampleMatch[3] ? Number(returnSampleMatch[3]) : null;
+    return points.find(p => (
+      p.isReturnLeg &&
+      p.isRouteSample &&
+      p.sampleOrder === sample &&
+      (from === null || p.segmentFrom === from) &&
+      (to === null || (p.segmentTo ?? 1) === to)
+    )) ?? null;
+  }
+
+  const returnWpMatch = RETURN_LEG_WP_RE.exec(trimmed);
+  if (returnWpMatch) {
+    const targetWp = Number(returnWpMatch[1]);
+    return points.find(p => p.isReturnLeg && !p.isRouteSample && (p.segmentTo ?? 1) === targetWp) ?? null;
+  }
+
+  const segmentSampleMatch = SEGMENT_SAMPLE_RE.exec(trimmed);
+  if (segmentSampleMatch) {
+    const sample = Number(segmentSampleMatch[1]);
+    const from = Number(segmentSampleMatch[2]);
+    const to = Number(segmentSampleMatch[3]);
+    return points.find(p => (
+      p.isRouteSample &&
+      !p.isReturnLeg &&
+      p.sampleOrder === sample &&
+      p.segmentFrom === from &&
+      p.segmentTo === to
+    )) ?? null;
+  }
+
+  if (RETURN_RTL_RE.test(trimmed)) {
+    const returnPoints = points.filter(p => p.isReturnLeg && !p.isRouteSample);
+    if (returnPoints.length === 1) return returnPoints[0];
+  }
+
+  // Only check explicit WP/Waypoint references outside return-leg or route-sample clauses
+  const sanitizedForWaypoint = trimmed
+    .replace(/\bRoute\s+sample\s+\d+\s+on\s+(?:return\s+leg|segment)\b[^:.;]*/gi, " ")
+    .replace(/\bReturn(?:\s+to)?\s+WP\d+\b/gi, " ");
+  const waypointMatch = WAYPOINT_REF_RE.exec(sanitizedForWaypoint);
+  if (waypointMatch) {
+    const sequence = Number(waypointMatch[1]);
+    return points.find(p => !p.isRouteSample && !p.isReturnLeg && p.sequenceOrder === sequence) ?? null;
+  }
+
+  return null;
+}
+
+function matchPlannedPointFromFindingRecord(record: EvidenceRecord, points: PlannedWeatherPoint[]): PlannedWeatherPoint | null {
+  const seq = evidenceNumber(record, "waypointSequence");
+  if (seq !== null) {
+    return points.find(p => !p.isRouteSample && !p.isReturnLeg && p.sequenceOrder === seq) ?? null;
+  }
+  const from = evidenceNumber(record, "segmentFrom");
+  const to = evidenceNumber(record, "segmentTo");
+  if (from !== null && to !== null) {
+    const segmentSamples = points.filter(p => p.isRouteSample && !p.isReturnLeg && p.segmentFrom === from && p.segmentTo === to);
+    if (segmentSamples.length === 1) return segmentSamples[0];
+  }
+  const reason = evidenceText(record, "reason");
+  return reason ? matchPlannedPointFromText(reason, points) : null;
+}
+
+function matchUniquePointByWarning(text: string, points: PlannedWeatherPoint[]): PlannedWeatherPoint | null {
+  const normalized = text.replace(/\s+/g, " ").trim().toLowerCase();
+  if (!normalized) return null;
+  const matches = points.filter(p => p.warnings.some(w => w.replace(/\s+/g, " ").trim().toLowerCase() === normalized));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function resolvePreflightPlannedPoint(
+  type: string | null | undefined,
+  description: string | null | undefined,
+  evidence: EvidenceRecord,
+  preflight: PreflightEvidenceSummary | null,
+): PlannedWeatherPoint | null {
+  const points = parseEvidenceWeatherWaypoints(evidence);
+  if (points.length === 0) return null;
+
+  const summary = preflight ?? parsePreflightEvidence(type, evidence);
+  const highlight = summary ? extractIncidentHighlight(type, description, summary) : null;
+  const rawFindings = Array.isArray(evidence.findings) ? evidence.findings.map(asEvidenceRecord) : [];
+
+  const candidateTexts: string[] = [];
+  const pushUnique = (value: string | null | undefined) => {
+    const trimmed = value?.trim();
+    if (trimmed && !candidateTexts.includes(trimmed)) candidateTexts.push(trimmed);
+  };
+
+  if (highlight) {
+    pushUnique(highlight.headline);
+    highlight.secondaryItems.forEach(pushUnique);
+  }
+  if (summary) {
+    summary.issues.forEach(pushUnique);
+    summary.findings.forEach(pushUnique);
+    summary.warnings.filter(item => !ENDURANCE_BOILERPLATE_RE.test(item)).forEach(pushUnique);
+  }
+  pushUnique(incidentDescription(description));
+
+  // Prioritize the primary finding before scanning secondary warnings or raw findings
+  if (candidateTexts.length > 0) {
+    const primaryMatch = matchPlannedPointFromText(candidateTexts[0], points) ?? matchUniquePointByWarning(candidateTexts[0], points);
+    if (primaryMatch) return primaryMatch;
+  }
+
+  for (const finding of rawFindings) {
+    const matched = matchPlannedPointFromFindingRecord(finding, points);
+    if (matched) return matched;
+  }
+
+  for (const candidate of candidateTexts.slice(1)) {
+    const matched = matchPlannedPointFromText(candidate, points) ?? matchUniquePointByWarning(candidate, points);
+    if (matched) return matched;
+  }
+
+  return null;
+}
+
+/**
+ * Resolve Spatial Incident Context consistently across telemetry GPS records,
+ * historical preflight planned points in `evidence.weather.waypoints`, and missing-location records.
+ */
+export function resolveSpatialIncidentContext(input: {
+  type: string | null | undefined;
+  description?: string | null;
+  evidence: unknown;
+  preflight?: PreflightEvidenceSummary | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  sourceTimestamp?: string | null;
+  receivedAt?: string | null;
+}): SpatialIncidentContext {
+  const evidence = asEvidenceRecord(input.evidence);
+  const preflight = input.preflight ?? parsePreflightEvidence(input.type, evidence);
+  const isPreflight = isPreflightIncidentType(input.type) || preflight !== null;
+
+  if (isPreflight) {
+    const matchedPoint = resolvePreflightPlannedPoint(input.type, input.description, evidence, preflight);
+    if (!matchedPoint) {
+      return {
+        kind: "unavailable",
+        label: "Location unavailable",
+        isPreflight: true,
+        reason: "No planned location was recorded for this finding.",
+      };
+    }
+    const pointLabel = formatPlannedPointLabel(matchedPoint);
+    return {
+      kind: "planned",
+      label: `Planned location · ${pointLabel}`,
+      pointLabel,
+      markerBadge: formatPlannedMarkerBadge(matchedPoint),
+      latitude: matchedPoint.latitude,
+      longitude: matchedPoint.longitude,
+      altitudeMeters: matchedPoint.altitudeMeters,
+      forecastTime: matchedPoint.forecastTime,
+      estimatedArrivalTime: matchedPoint.estimatedArrivalTime,
+    };
+  }
+
+  const normalizedType = (input.type ?? "").replace(/\s+/g, "").toLowerCase();
+  const isCommunicationLoss = normalizedType === "communicationloss";
+  const evLat = evidenceNumber(evidence, "latitude");
+  const evLon = evidenceNumber(evidence, "longitude");
+  const useEvidencePair = hasValidCoordinates(evLat, evLon);
+  const latitude = useEvidencePair ? evLat : (input.latitude ?? null);
+  const longitude = useEvidencePair ? evLon : (input.longitude ?? null);
+
+  if (latitude === null || longitude === null || !hasValidCoordinates(latitude, longitude)) {
+    return {
+      kind: "unavailable",
+      label: "Location unavailable",
+      isPreflight: false,
+      reason: isCommunicationLoss
+        ? "No last known UAV coordinates were recorded for this incident."
+        : "No valid GPS coordinates were recorded with this incident.",
+    };
+  }
+
+  return {
+    kind: "telemetry",
+    label: isCommunicationLoss ? "Last known UAV position" : "Recorded UAV position",
+    isCommunicationLoss,
+    latitude,
+    longitude,
+    sampleTimestamp: input.sourceTimestamp ?? evidenceText(evidence, "sourceTimestamp"),
+    receivedAt: input.receivedAt ?? evidenceText(evidence, "receivedAt"),
+    sourceId: evidenceText(evidence, "sourceId"),
+  };
+}
+
 /**
  * Extract the primary actionable finding so the UI surfaces the actual problem first
  * (e.g., wind gust / cloud cover / low battery) instead of burying it below metadata.

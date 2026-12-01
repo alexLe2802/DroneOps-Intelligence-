@@ -8,20 +8,22 @@ import {
   evidenceText,
   explainIncidentTrigger,
   extractIncidentHighlight,
+  formatCoordinatePair,
   formatIncidentTypeLabel,
   formatSupplementaryTelemetryEntries,
   formatTransitionNotes,
   parsePreflightEvidence,
   resolutionNoteTemplatesForType,
+  resolveSpatialIncidentContext,
 } from "@/lib/portal/incident-display";
 
 import Link from "next/link";
-import { ArrowLeft, AlertTriangle, RefreshCw } from "lucide-react";
+import { ArrowLeft, AlertTriangle, ChevronDown, MapPinOff, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Account } from "@/lib/auth/types";
 import { acknowledgeIncident, getIncident, getIncidentHistory, resolveIncident, type IncidentTransition } from "@/lib/portal/client";
 import type { IncidentDetail } from "@/lib/portal/types";
-import IncidentMap, { hasCoordinates } from "../incident-map";
+import IncidentMap from "../incident-map";
 import styles from "./incident-detail.module.css";
 
 const NOTE_LIMIT = 500;
@@ -130,9 +132,16 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
   const severity = keyOf(incident.severity);
   const status = keyOf(incident.status);
   const typeLabel = formatIncidentTypeLabel(incident.type);
-  const latitude = evidenceNumber(evidence, "latitude") ?? incident.latitude;
-  const longitude = evidenceNumber(evidence, "longitude") ?? incident.longitude;
-  const hasFix = hasCoordinates(latitude, longitude);
+  const spatialContext = resolveSpatialIncidentContext({
+    type: incident.type,
+    description: incident.description,
+    evidence: incident.evidence,
+    preflight,
+    latitude: incident.latitude,
+    longitude: incident.longitude,
+    sourceTimestamp: incident.sourceTimestamp,
+    receivedAt: incident.receivedAt,
+  });
   const altitude = evidenceNumber(evidence, "altitude");
   const altitudeRef = evidenceText(evidence, "altitudeReference");
   const altitudeMsl = evidenceNumber(evidence, "altitudeMslMeters");
@@ -146,6 +155,16 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
   const detectedAt = evidenceText(evidence, "detectedAt");
   const sourceTimestamp = incident.sourceTimestamp ?? evidenceText(evidence, "sourceTimestamp");
   const receivedAt = incident.receivedAt ?? evidenceText(evidence, "receivedAt");
+  const evidenceSnapshotId = evidenceText(evidence, "id");
+  const evidenceDetails: Array<readonly [string, string]> = [];
+  if (spatialContext.kind === "telemetry" || spatialContext.kind === "planned") {
+    evidenceDetails.push(["Coordinate reference", "WGS84"]);
+  }
+  if (sourceId) evidenceDetails.push(["Gateway / Source ID", sourceId]);
+  if (detectedAt && !preflight) evidenceDetails.push(["Detector timestamp", formatDate(detectedAt)]);
+  if (!preflight && incident.appliedRule) evidenceDetails.push(["Detector rule", incident.appliedRule]);
+  if (preflight?.weather?.provider) evidenceDetails.push(["Weather provider", preflight.weather.provider]);
+  if (evidenceSnapshotId) evidenceDetails.push(["Evidence snapshot ID", evidenceSnapshotId]);
   const triggerExplanation = explainIncidentTrigger(incident.type, evidence, incident.appliedRule, incident.threshold);
   const hasAnyTelemetryMetric = altitude !== null || speed !== null || battery !== null || heading !== null || temperature !== null || flightMode !== null;
 
@@ -285,7 +304,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
       {highlight?.footnote && <small className={styles.spotlightFootnote}>{highlight.footnote}</small>}
     </section>
 
-    <div className={styles.investigationGrid} data-has-fix={hasFix}>
+    <div className={styles.investigationGrid} data-spatial-kind={spatialContext.kind}>
       {preflight ? (
         <section className={styles.telemetryPanel}>
           <PanelHeader label="PRE-FLIGHT CHECK DETAILS" value={formatDate(preflight.checkedAt ?? incident.createdAt)} />
@@ -356,11 +375,6 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
             <MetricCard label="BOARD TEMPERATURE" value={metric(temperature, " C")} tone="amber" />
             <MetricCard label="FLIGHT MODE" value={flightMode ?? "Not captured"} tone="cyan" />
           </div>
-          <div className={`${styles.positionReadout} ${highlight?.focusMetricKey === "fix" ? styles.metricSpotlight : ""}`}>
-            <span>LAST KNOWN FIX</span>
-            <b>{hasFix ? `${latitude.toFixed(5)} N, ${longitude!.toFixed(5)} E` : "Position not captured"}</b>
-            <small>SOURCE: {sourceId ?? "Unavailable"}</small>
-          </div>
           {supplementaryEntries.length > 0 && (
             <div className={styles.streamPanel}>
               <header><span>SUPPLEMENTARY EVIDENCE</span><b>{supplementaryEntries.length} ITEM{supplementaryEntries.length === 1 ? "" : "S"}</b></header>
@@ -372,17 +386,129 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
         </section>
       )}
 
-      {hasFix && <section className={styles.spatialPanel}>
-        <PanelHeader label="SPATIAL INCIDENT CONTEXT" value="GPS FIX AVAILABLE" />
-        <IncidentMap latitude={latitude} longitude={longitude} uavCode={incident.uavCode} />
-        <div className={styles.mapLegend}><span><i />LAST KNOWN FIX</span><span>WGS84 / INCIDENT SNAPSHOT</span></div>
-        <div className={styles.spatialFacts}>
-          <div><span>LATITUDE</span><b>{latitude?.toFixed(6) ?? "Unavailable"}</b></div>
-          <div><span>LONGITUDE</span><b>{longitude?.toFixed(6) ?? "Unavailable"}</b></div>
-          <div><span>SOURCE TIME</span><b>{formatDate(sourceTimestamp)}</b></div>
-          <div><span>RECEIVED AT</span><b>{formatDate(receivedAt)}</b></div>
-        </div>
-      </section>}
+      <section className={styles.spatialPanel} aria-label="Spatial Incident Context">
+        <PanelHeader
+          label="SPATIAL INCIDENT CONTEXT"
+          value={
+            spatialContext.kind === "telemetry"
+              ? (spatialContext.isCommunicationLoss ? "LAST KNOWN UAV POSITION" : "RECORDED UAV POSITION")
+              : spatialContext.kind === "planned"
+                ? "PLANNED LOCATION"
+                : "LOCATION UNAVAILABLE"
+          }
+        />
+        {spatialContext.kind === "telemetry" ? (
+          <>
+            <IncidentMap
+              latitude={spatialContext.latitude}
+              longitude={spatialContext.longitude}
+              uavCode={incident.uavCode}
+              markerKind={spatialContext.isCommunicationLoss ? "uav-last-known" : "uav-recorded"}
+              markerBadge={incident.uavCode ? "UAV" : "!"}
+              positionLabel={spatialContext.label}
+              sampleTimestamp={spatialContext.sampleTimestamp ? formatDate(spatialContext.sampleTimestamp) : null}
+              showHud={false}
+            />
+            <div className={`${styles.coordinateSummary} ${highlight?.focusMetricKey === "fix" ? styles.metricSpotlight : ""}`}>
+              <span className={spatialContext.isCommunicationLoss ? styles.legendLastKnown : styles.legendRecorded}>
+                <i />
+                {spatialContext.label}
+              </span>
+              <code className={styles.singleCoordinateLine}>
+                {formatCoordinatePair(spatialContext.latitude, spatialContext.longitude)}
+              </code>
+            </div>
+            {(spatialContext.sampleTimestamp || spatialContext.receivedAt) && (
+              <div className={styles.spatialTimestamps}>
+                {spatialContext.sampleTimestamp && (
+                  <div>
+                    <span>GPS SAMPLE TIME</span>
+                    <b>{formatDate(spatialContext.sampleTimestamp)}</b>
+                  </div>
+                )}
+                {spatialContext.receivedAt && (
+                  <div>
+                    <span>RECEIVED BY SYSTEM</span>
+                    <b>{formatDate(spatialContext.receivedAt)}</b>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        ) : spatialContext.kind === "planned" ? (
+          <>
+            <IncidentMap
+              latitude={spatialContext.latitude}
+              longitude={spatialContext.longitude}
+              uavCode={incident.uavCode}
+              markerKind="planned-waypoint"
+              markerBadge={spatialContext.markerBadge}
+              positionLabel={spatialContext.label}
+              showHud={false}
+            />
+            <div className={styles.coordinateSummary}>
+              <span className={styles.legendPlanned}>
+                <i />
+                {spatialContext.label}
+              </span>
+              <code className={styles.singleCoordinateLine}>
+                {formatCoordinatePair(spatialContext.latitude, spatialContext.longitude)}
+              </code>
+            </div>
+            <div className={styles.spatialTimestamps}>
+              <div><span>PLANNED POINT</span><b>{spatialContext.pointLabel}</b></div>
+              {(spatialContext.forecastTime || spatialContext.estimatedArrivalTime) ? (
+                <div>
+                  <span>{spatialContext.forecastTime ? "FORECAST TIME" : "ESTIMATED ARRIVAL"}</span>
+                  <b>{formatDate(spatialContext.forecastTime ?? spatialContext.estimatedArrivalTime)}</b>
+                </div>
+              ) : (
+                <div>
+                  <span>PLANNED ALTITUDE</span>
+                  <b>{spatialContext.altitudeMeters !== null ? `${spatialContext.altitudeMeters.toFixed(1)} m` : "Unavailable"}</b>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={styles.spatialUnavailable}>
+              <div className={styles.spatialUnavailableBadge}>
+                <MapPinOff size={18} aria-hidden="true" />
+                <span>{spatialContext.isPreflight ? "PRE-FLIGHT EVIDENCE" : "TELEMETRY POSITION"}</span>
+              </div>
+              <strong>{spatialContext.label}</strong>
+              <p>{spatialContext.reason}</p>
+            </div>
+            {!spatialContext.isPreflight && (sourceTimestamp || receivedAt) && (
+              <div className={styles.spatialTimestamps}>
+                {sourceTimestamp && (
+                  <div><span>GPS SAMPLE TIME</span><b>{formatDate(sourceTimestamp)}</b></div>
+                )}
+                {receivedAt && (
+                  <div><span>RECEIVED BY SYSTEM</span><b>{formatDate(receivedAt)}</b></div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+        {evidenceDetails.length > 0 && (
+          <details className={styles.evidenceDisclosure}>
+            <summary>
+              <span>Evidence details</span>
+              <b>{evidenceDetails.length} FIELD{evidenceDetails.length === 1 ? "" : "S"} <ChevronDown size={14} aria-hidden="true" className={styles.disclosureChevron} /></b>
+            </summary>
+            <dl>
+              {evidenceDetails.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
+      </section>
 
       <aside className={styles.actionPanel}>
         <PanelHeader label="RESOLUTION & ACTION LOG" value={status === "resolved" ? "CLOSED" : "ACTION REQUIRED"} />

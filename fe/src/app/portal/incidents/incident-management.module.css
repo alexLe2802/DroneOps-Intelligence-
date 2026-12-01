@@ -413,10 +413,48 @@
 .mapEmpty span { display: block; margin-top: 6px; color: var(--muted); font-size: 13px; }
 .mapError { position: absolute; z-index: 600; right: 12px; bottom: 12px; max-width: 380px; padding: 10px 14px; border: 1px solid var(--error-border); border-radius: 8px; background: var(--error-bg); color: var(--danger); font-size: 13px; }
 
-.incidentMarkerShell { border: 0; background: transparent; }
-.incidentMarkerPulse, .incidentMarker { position: absolute; inset: 7px; border-radius: 50%; }
+.mapStageUnavailable { background: var(--panel-deep); }
+.incidentMarkerShell, .plannedMarkerShell { border: 0; background: transparent; }
+.incidentMarkerPulse, .incidentMarkerPulseAmber, .incidentMarker { position: absolute; inset: 7px; border-radius: 50%; }
 .incidentMarkerPulse { border: 2px solid #dc2626; animation: markerPulse 1.8s ease-out infinite; }
+.incidentMarkerPulseAmber { border: 2px dashed #d97706; animation: markerPulse 2.2s ease-out infinite; }
 .incidentMarker { display: grid; place-items: center; background: #ba1a1a; border: 2px solid #ffffff; color: #ffffff; font: 700 10px var(--font-mono); box-shadow: 0 4px 12px rgba(13, 28, 46, 0.25); }
+.incidentMarkerAmber { background: #b45309; }
+.plannedMarkerHalo {
+  position: absolute;
+  inset: 4px 8px;
+  border: 2px dashed #1754a1;
+  border-radius: 10px;
+  background: rgba(23, 84, 161, 0.08);
+}
+.plannedMarker {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 38px;
+  height: 28px;
+  margin: 9px auto 0;
+  padding: 0 7px;
+  border: 2px solid #ffffff;
+  border-radius: 7px;
+  background: #1754a1;
+  color: #ffffff;
+  font: 700 10px var(--font-mono);
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 12px rgba(23, 84, 161, 0.3);
+}
+.plannedMarker::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 8px;
+  height: 8px;
+  background: #1754a1;
+  border-right: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: translateX(-50%) rotate(45deg);
+}
 
 .evidencePanel { padding-bottom: 16px; }
 .evidencePanel > header { margin-bottom: 14px; }
