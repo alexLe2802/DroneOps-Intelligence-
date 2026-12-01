@@ -5,7 +5,16 @@ import ts from "typescript";
 
 const source = await readFile(new URL("../src/lib/portal/incident-display.ts", import.meta.url), "utf8");
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { incidentDescription, incidentDescriptionFindings } = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
+const {
+  incidentDescription,
+  incidentDescriptionFindings,
+  parsePreflightEvidence,
+  formatAppliedRuleName,
+  formatRuleThreshold,
+  formatSupplementaryTelemetryEntries,
+  formatTransitionNotes,
+  resolutionNoteTemplatesForType,
+} = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
 
 test("missing forecasts show one representative instead of repeating every waypoint", () => {
   const missing = "forecast unavailable (provider error, missing data or outside forecast horizon).";
@@ -32,4 +41,74 @@ test("empty descriptions and advisory boilerplate do not create duplicate conten
   assert.deepEqual(incidentDescriptionFindings(null), []);
   assert.equal(incidentDescription("Weather warnings are advisory."), "");
   assert.equal(incidentDescription("Communication lost for 30 seconds."), "Communication lost for 30 seconds.");
+});
+
+test("preflight evidence parser extracts weather/battery/findings and collapses duplicate waypoint warnings", () => {
+  const parsed = parsePreflightEvidence("PreflightValidation", {
+    id: "684d84ef-ea0a-4c59-91a1-5965ae68b502",
+    stage: "Preflight",
+    status: "Pass",
+    isValid: true,
+    checkedAt: "2026-12-01T03:49:29Z",
+    issues: [],
+    warnings: [
+      "WP1: cloud cover 70 % exceeds the review threshold 70 %.",
+      "WP6: cloud cover 70 % exceeds the review threshold 70 %.",
+      "This remains an uncalibrated endurance estimate.",
+    ],
+    weather: { status: "Available", overallRisk: "Medium", maxWindMetersPerSecond: 4.2, maxGustMetersPerSecond: 6.1, thunderstormForecast: false },
+    battery: { status: "Available", riskLevel: "Low", requiredBatteryPercent: 31.4, estimatedFlightMinutes: 8.5, warnings: ["This remains an uncalibrated endurance estimate."] },
+  });
+  assert.ok(parsed);
+  assert.equal(parsed.stage, "Preflight");
+  assert.equal(parsed.isValid, true);
+  assert.equal(parsed.weather?.overallRisk, "Medium");
+  assert.equal(parsed.battery?.requiredPercent, 31.4);
+  assert.deepEqual(parsed.warnings, [
+    "WP1: cloud cover 70 % exceeds the review threshold 70 %.",
+    "This remains an uncalibrated endurance estimate.",
+  ]);
+});
+
+test("telemetry evidence formatter omits duplicate snapshot metrics and raw fence JSON", () => {
+  const entries = formatSupplementaryTelemetryEntries({
+    sourceId: "sitl-1",
+    latitude: 10.77,
+    longitude: 106.7,
+    altitude: 30,
+    altitudeReference: "Relative",
+    altitudeMslMeters: 35.5,
+    speed: 5,
+    batteryPercent: 80,
+    appliedRule: "MissionGeofenceKeepIn",
+    threshold: 0,
+    detectedAt: "2026-12-01T03:49:29Z",
+    ruleDetails: { missionFences: [{ id: 1 }, { id: 2 }], planHash: "abc123" },
+  }, value => `VN:${value}`);
+  assert.deepEqual(entries, [
+    ["Altitude Reference", "Relative to Home"],
+    ["Altitude (MSL)", "35.5 m MSL"],
+    ["Detected At", "VN:2026-12-01T03:49:29Z"],
+    ["Active Mission Fences", "2 configured boundary zone(s)"],
+  ]);
+  assert.equal(formatAppliedRuleName("ConfiguredMslRange"), "Configured MSL Altitude Range");
+  assert.equal(formatRuleThreshold("LowBattery", 0), "0%");
+});
+
+test("escalation JSON notes format cleanly and templates match incident type", () => {
+  assert.equal(
+    formatTransitionNotes("Escalated", '{"previous":"Warning","severity":"Critical","evidence":"{}"}'),
+    "Severity escalated from Warning to Critical.",
+  );
+  const preflightTemplates = resolutionNoteTemplatesForType("PreflightValidation");
+  assert.equal(preflightTemplates.some(item => item.label === "WEATHER REVIEWED"), true);
+  assert.equal(preflightTemplates.some(item => item.label === "MAVLINK RESTORED"), false);
+});
+
+test("incident detail keeps Pilot acknowledge-only and hides manager-only controls from Pilot", async () => {
+  const detailSource = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail-client.tsx", import.meta.url), "utf8");
+  assert.match(detailSource, /!isManager[\s\S]*Only an Operations Manager may close the incident\.|isManager \? \([\s\S]*\) : \([\s\S]*Only an Operations Manager may close the incident\./);
+  assert.match(detailSource, /DUTY AUTHORITY/);
+  assert.doesNotMatch(detailSource, /Read-only Access/);
+  assert.doesNotMatch(detailSource, /FR-16\.1/);
 });
