@@ -320,7 +320,11 @@ def forward(endpoint, session, pending, stop, failures, controls=None):
                         response = exchange(connection, {'type': 'controlPoll', 'payload': payload}, 'controlAck')
                         ack_payload = response.get('payload') or {}
                         controls.receive(ack_payload, payload)
-                        control_interval = 5.0 if not ack_payload.get('enabled') else 3.0
+                        stage = ack_payload.get('stage')
+                        if stage in ('Running', 'Landing', 'Arming', 'ArmingTest', 'Disarming'):
+                            control_interval = 1.5
+                        else:
+                            control_interval = 5.0 if not ack_payload.get('enabled') else 3.0
                     last_control = time.monotonic()
         except GatewayWaiting as error:
             print(str(error), flush=True)

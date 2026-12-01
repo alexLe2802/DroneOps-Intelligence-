@@ -23,6 +23,11 @@ public sealed class FlightControlState
     public DateTimeOffset? StartRequestedAt { get; set; }
     public Guid? StartOperationId { get; set; }
     public DateTimeOffset? FlightObservedAt { get; set; }
+    public bool ManualStarted { get; set; }
+    public DateTimeOffset? ManualStartedAt { get; set; }
+    public bool SawArmedAfterStart { get; set; }
+    public DateTimeOffset? FirstLandedObservedAt { get; set; }
+    public LandTarget? LandTarget { get; set; }
     public int MaxMissionCurrent { get; set; }
     public int LandedSamples { get; set; }
     public DateTimeOffset? LastTerminalObservationAt { get; set; }
@@ -38,7 +43,7 @@ public sealed class FlightControlState
 
     public void Cancel(string reason)
     {
-        if (Stage is "Starting" or "AwaitingFlight" or "Running" or "Completed" or "Aborted") return; // No promise to undo an already-issued start.
+        if (Stage is "Starting" or "AwaitingFlight" or "Running" or "Landing" or "Completed" or "Aborted") return; // No promise to undo an already-issued start.
         if (Pending is { } command) command.Result = command.DeliveredAt == null ? "Cancelled" : "Unknown";
         LaunchAt = null;
         StartRequestedAt = null;
@@ -61,11 +66,24 @@ public sealed class FlightControlState
             else if (Stage == "Countdown" && Evidence.Armed != true)
                 Cancel("Launch cancelled because FC is no longer armed.");
         }
+        if (Stage == "ArmedOnGround" && Fresh(now) && Evidence?.Armed == false)
+        {
+            Stage = UploadVerified ? "Ready" : "AwaitingGateway";
+            Message = "FC is disarmed on the ground.";
+        }
         if (Pending is { } pending && now >= pending.ExpiresAt)
         {
             pending.Result = pending.DeliveredAt == null ? "Expired" : "Unknown";
-            Stage = "Unknown"; LaunchAt = null; StartRequestedAt = null; StartOperationId = null;
-            Message = "Command outcome is unknown. Check FC status; commands are never replayed automatically.";
+            if (pending.Action == "LandAtWaypoint")
+            {
+                Stage = "Running";
+                Message = "Nearest-waypoint landing command timed out without confirmation. Check FC status.";
+            }
+            else
+            {
+                Stage = "Unknown"; LaunchAt = null; StartRequestedAt = null; StartOperationId = null;
+                Message = "Command outcome is unknown. Check FC status; commands are never replayed automatically.";
+            }
         }
     }
 
@@ -73,10 +91,19 @@ public sealed class FlightControlState
     {
         if (Pending != null) throw new InvalidOperationException("A flight command is already pending.");
         var command = new FlightControlCommand { Id = operationId ?? Guid.NewGuid(), Action = action, CreatedAt = now,
-            ExpiresAt = now.AddSeconds(action == "Upload" ? 60 : 15) };
+            ExpiresAt = now.AddSeconds(action is "Upload" or "LandAtWaypoint" ? 60 : 15) };
         Commands.Add(command);
         if (Commands.Count > 32) Commands.RemoveAt(0);
-        Stage = action switch { "Upload" => "Uploading", "Arm" => "Arming", "Disarm" => "Disarming", "Start" => "Starting", _ => throw new InvalidOperationException("Unsupported command.") };
+        Stage = action switch
+        {
+            "Upload" => "Uploading",
+            "Arm" => "Arming",
+            "ArmTest" => "ArmingTest",
+            "Disarm" => "Disarming",
+            "Start" => "Starting",
+            "LandAtWaypoint" => "Landing",
+            _ => throw new InvalidOperationException("Unsupported command.")
+        };
         Message = "Waiting for FC: " + action;
         return command;
     }
@@ -87,7 +114,14 @@ public sealed class FlightControlState
         if (command == null || command.Id != commandId || command.DeliveredAt == null || now >= command.ExpiresAt) return;
         if (!succeeded)
         {
-            command.Result = "Failed"; Stage = "Failed"; LaunchAt = null;
+            command.Result = "Failed";
+            if (command.Action == "LandAtWaypoint")
+            {
+                Stage = "Running";
+                Message = "FC rejected nearest-waypoint LAND command. Aircraft remains in flight.";
+                return;
+            }
+            Stage = "Failed"; LaunchAt = null;
             StartRequestedAt = null; StartOperationId = null;
             if (command.Action == "Arm" && OnGround(now) && Evidence?.Armed == false)
             {
@@ -101,18 +135,22 @@ public sealed class FlightControlState
         var verified = command.Action switch {
             "Upload" => OnGround(now) && Evidence?.Armed == false && uploadedHash == CompiledHash,
             "Arm" => OnGround(now) && Evidence?.Armed == true && PilotPresent(now),
+            "ArmTest" => OnGround(now) && Evidence?.Armed == true && PilotPresent(now),
             "Disarm" => OnGround(now) && Evidence?.Armed == false,
             "Start" => Fresh(now) && Evidence?.Armed == true,
+            "LandAtWaypoint" => Fresh(now),
             _ => false
         };
         command.Result = verified ? "Succeeded" : "Unknown";
-        if (!verified) { Stage = "Unknown"; LaunchAt = null; Message = "FC acknowledgement and observed aircraft state do not match."; return; }
+        if (!verified) { Stage = command.Action == "LandAtWaypoint" ? "Running" : "Unknown"; LaunchAt = null; Message = "FC acknowledgement and observed aircraft state do not match."; return; }
         switch (command.Action)
         {
             case "Upload": UploadVerified = true; Stage = "Ready"; Message = "Mission uploaded and read-back verified on FC."; break;
             case "Arm": Stage = "Countdown"; LaunchAt = now; Message = "FC confirmed ARM; scheduled dispatch will start the verified route."; break;
-            case "Disarm": Stage = "Ready"; LaunchAt = null; Message = "FC confirmed DISARM."; break;
+            case "ArmTest": Stage = "ArmedOnGround"; LaunchAt = null; Message = "FC confirmed ARM on ground (test mode). Click DISARM ON GROUND when finished."; break;
+            case "Disarm": Stage = UploadVerified ? "Ready" : "AwaitingGateway"; LaunchAt = null; Message = "FC confirmed DISARM."; break;
             case "Start": Stage = "AwaitingFlight"; LaunchAt = null; Message = "FC accepted START; waiting for observed in-air mission execution."; break;
+            case "LandAtWaypoint": Stage = "Landing"; LaunchAt = null; Message = "FC accepted nearest-waypoint hover & LAND. Waiting for landing and disarm."; break;
         }
     }
 }
@@ -123,6 +161,8 @@ public sealed record FlightControllerEvidence(Guid GatewayInstance, string? Firm
     decimal? HomeLatitudeDegrees = null, decimal? HomeLongitudeDegrees = null, decimal? HomeAltitudeMslMeters = null,
     string? VerifiedEnvelopeHash = null, string? FcProfileError = null,
     int? MissionCurrent = null, bool MissionMode = false, int[]? ReachedCommands = null, DateTimeOffset? LandedObservedAtUtc = null);
+
+public sealed record LandTarget(double Latitude, double Longitude, double AltitudeMeters, int HoverSeconds, int WaypointSequence);
 
 public sealed class FlightControlCommand
 {

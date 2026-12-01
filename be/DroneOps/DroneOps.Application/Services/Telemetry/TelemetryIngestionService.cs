@@ -341,6 +341,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         response.Latitude = latestRecord.Latitude;
         response.Longitude = latestRecord.Longitude;
         response.AltitudeMeters = latestRecord.Altitude;
+        response.AltitudeMslMeters = latestRecord.AltitudeMslMeters;
         response.AltitudeReference = latestRecord.AltitudeReference;
         response.GroundSpeedMetersPerSecond = latestRecord.Speed;
         response.HeadingDegrees = latestRecord.HeadingDegrees;
@@ -365,6 +366,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         }
         var execution = await _context.MissionFlightExecutions.AsNoTracking().SingleOrDefaultAsync(e => e.MissionId == missionId, cancellationToken);
         response.ProgressPercent = ExecutionProgress(execution);
+        response.ExecutionStartedAt = execution?.StartedAt;
         if (execution != null)
         {
             var plannedCount = JsonSerializer.Deserialize<int[]>(execution.WaypointCommandsJson)?.Length ?? 0;

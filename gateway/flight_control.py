@@ -80,6 +80,10 @@ class FlightControl:
         self.parameters = {}
         self.parameters_requested = float('-inf')
         self.return_ceiling = None
+        self.land_target = None
+        self.land_phase = None
+        self.land_phase_started = 0.0
+        self.land_last_sent = 0.0
         self.envelope = EnvelopeVerifier(system, component, clock)
 
     def _supported_firmware_version(self, version_str):
@@ -176,6 +180,7 @@ class FlightControl:
                 self.bridge.report = {'commandId': self.active['id'], 'succeeded': succeeded,
                                       'uploadedHash': self.uploaded_hash}
         self.active, self.phase, self.ack = None, None, False
+        self.land_target, self.land_phase = None, None
 
     def accept(self, message, link):
         if message.get_srcSystem() != self.system or message.get_srcComponent() != self.component:
@@ -251,6 +256,37 @@ class FlightControl:
                     self.finish(True)
                 else:
                     link.mav.mission_request_int_send(self.system, self.component, expected + 1, 0)
+        elif action == 'LandAtWaypoint':
+            if kind == 'COMMAND_ACK' and message.command == 176:
+                print('FC COMMAND_ACK DO_SET_MODE result=%s phase=%s' % (message.result, self.land_phase), flush=True)
+                if message.result == 5:
+                    return
+                if message.result != 0:
+                    self.finish(False)
+                    return
+                if self.land_phase == 'set_guided':
+                    self.land_phase = 'goto_wp'
+                    self.land_phase_started = self.clock()
+                    self.land_last_sent = 0.0
+                elif self.land_phase == 'set_land':
+                    self.finish(True)
+                    return
+            if kind == 'HEARTBEAT' and message.autopilot == 3:
+                armed = bool(message.base_mode & 128)
+                if not armed:
+                    self.finish(True)
+                    return
+                if self.land_phase == 'set_guided' and message.custom_mode == 4:
+                    self.land_phase = 'goto_wp'
+                    self.land_phase_started = self.clock()
+                    self.land_last_sent = 0.0
+                elif self.land_phase in ('goto_wp', 'hover') and message.custom_mode not in (4, 9):
+                    # Pilot took over via RC/GCS; never fight manual takeover.
+                    self.finish(False)
+                    return
+                elif self.land_phase == 'set_land' and message.custom_mode == 9:
+                    self.finish(True)
+                    return
         else:
             command = 300 if action == 'Start' else 400
             if kind == 'COMMAND_ACK' and message.command == command:
@@ -266,6 +302,9 @@ class FlightControl:
                 armed = bool(message.base_mode & 128)
                 if action == 'Arm' and armed and self.grounded():
                     self.arm_at = self.clock()
+                    self.finish(True)
+                elif action == 'ArmTest' and armed and self.grounded():
+                    self.arm_at = None
                     self.finish(True)
                 elif action == 'Disarm' and not armed and self.grounded():
                     self.arm_at = None
@@ -318,9 +357,10 @@ class FlightControl:
             if self.active:
                 continue
             self.active = dict(command, compiledHash=response.get('compiledHash'))
-            self.deadline = now + (60 if command['action'] == 'Upload' else 8)
+            self.deadline = now + (60 if command['action'] in ('Upload', 'LandAtWaypoint') else 8)
             self.ack = False
             self.begin(link, response)
+        self.tick_land_at_waypoint(link, now)
         self.envelope.tick()
         if self.envelope.verified_hash:
             version = self.fresh('AUTOPILOT_VERSION', 15)
@@ -332,7 +372,7 @@ class FlightControl:
             self.envelope.fail('FC must stay disarmed and on ground during parameter application.')
         if now >= self.lease or not self.grounded() or not self.evidence()['navigationReady']:
             self.arm_at = None
-            if self.active and self.active['action'] in ('Arm', 'Start'):
+            if self.active and self.active['action'] in ('Arm', 'ArmTest', 'Start'):
                 self.finish(False)
         if self.active and now >= self.deadline:
             self.finish(False)
@@ -408,18 +448,57 @@ class FlightControl:
                 and isinstance(rtl_alt_m, (int, float))
                 and 0 < rtl_alt_m <= self.return_ceiling)
 
+    def tick_land_at_waypoint(self, link, now):
+        if not self.active or self.active.get('action') != 'LandAtWaypoint' or not self.land_target:
+            return
+        target = self.land_target
+        if self.land_phase == 'goto_wp':
+            pos = self.fresh('GLOBAL_POSITION_INT', 5)
+            arrived = False
+            if pos is not None:
+                lat1, lon1 = pos.lat / 1e7, pos.lon / 1e7
+                lat2, lon2 = target['latitude'], target['longitude']
+                a = (math.sin(math.radians(lat2 - lat1) / 2) ** 2
+                     + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2))
+                     * math.sin(math.radians(lon2 - lon1) / 2) ** 2)
+                dist = 6371000 * 2 * math.asin(math.sqrt(min(1, max(0, a))))
+                arrived = dist <= 5.0
+            if arrived or (now - self.land_phase_started >= 25.0):
+                self.land_phase = 'hover'
+                self.land_phase_started = now
+                print('Nearest waypoint reached/timed out; hovering %ss before LAND.' % target['hoverSeconds'], flush=True)
+            elif now - self.land_last_sent >= 1.0:
+                link.mav.set_position_target_global_int_send(
+                    0, self.system, self.component, 6, 0x0DF8,
+                    int(round(target['latitude'] * 1e7)), int(round(target['longitude'] * 1e7)),
+                    float(target['altitudeMeters']), 0, 0, 0, 0, 0, 0, 0, 0)
+                self.land_last_sent = now
+        elif self.land_phase == 'hover':
+            if now - self.land_phase_started >= target['hoverSeconds']:
+                self.land_phase = 'set_land'
+                self.land_phase_started = now
+                self.land_last_sent = now
+                print('Hover complete; switching ArduCopter to LAND mode.', flush=True)
+                link.mav.command_long_send(self.system, self.component, 176, 0, 1, 9, 0, 0, 0, 0, 0)
+        elif self.land_phase == 'set_land' and now - self.land_last_sent >= 2.0:
+            self.land_last_sent = now
+            link.mav.command_long_send(self.system, self.component, 176, 0, 1, 9, 0, 0, 0, 0, 0)
+
     def begin(self, link, response):
         evidence = self.evidence()
         action = self.active['action']
         print('Executing flight command: %s (stage=%s armed=%s landed=%s preArm=%s envOk=%s)' % (
             action, response.get('stage'), evidence['armed'], evidence['landedState'],
             evidence['preArmReady'], self.envelope.verified_hash == response.get('requiredEnvelopeHash')), flush=True)
-        if action in ('Arm', 'Start'):
+        if action in ('Arm', 'ArmTest', 'Start', 'LandAtWaypoint'):
             version = self.fresh('AUTOPILOT_VERSION', 15)
             uid = int(getattr(version, 'uid', 0)) if version else 0
             uid2 = bytes(getattr(version, 'uid2', [])) if version else b''
             identity = ('UID64-%016X' % uid) if uid else ('UID2-' + uid2.hex().upper() if len(uid2) == 18 and any(uid2) else None)
-            if not response.get('missionId') or not response.get('connectionId') or not response.get('planHash') or identity != response.get('controllerUid'):
+            if not response.get('missionId') or not response.get('connectionId') or identity != response.get('controllerUid'):
+                self.finish(False)
+                return
+            if action in ('Arm', 'Start') and not response.get('planHash'):
                 self.finish(False)
                 return
         if action in ('Arm', 'Start') and any(item['command'] == 20 for item in self.items) and not self.return_landing_ready():
@@ -429,13 +508,14 @@ class FlightControl:
         if action in ('Arm', 'Start') and response.get('requiredEnvelopeHash') and self.envelope.verified_hash != response['requiredEnvelopeHash']:
             self.finish(False)
             return
-        if not self.enabled or not response.get('enabled') or self.clock() >= self.lease or not self.grounded() or not timely_command(response, self.active):
+        requires_ground = action != 'LandAtWaypoint'
+        if not self.enabled or not response.get('enabled') or self.clock() >= self.lease or (requires_ground and not self.grounded()) or not timely_command(response, self.active):
             reasons = []
             if not self.enabled or not response.get('enabled'):
                 reasons.append('flight control disabled')
             if self.clock() >= self.lease:
                 reasons.append('execution lease expired')
-            if not self.grounded():
+            if requires_ground and not self.grounded():
                 reasons.append('FC not on ground')
             if not timely_command(response, self.active):
                 reasons.append('command expired or clock skew')
@@ -516,6 +596,36 @@ class FlightControl:
                 return
             self.envelope.error = None
             link.mav.command_long_send(self.system, self.component, 400, 0, 1, 0, 0, 0, 0, 0, 0)
+        elif action == 'ArmTest':
+            hb = self.fresh('HEARTBEAT')
+            safe_mode = hb and ((hb.autopilot == 3 and hb.custom_mode == 5)
+                                or (hb.autopilot == 12 and (hb.custom_mode >> 16) & 255 == 3))
+            if not safe_mode or evidence['armed'] or not evidence['preArmReady']:
+                if not safe_mode:
+                    self.envelope.error = 'ARM blocked: ArduCopter must be in LOITER mode (PX4 in Hold) before ARM.'
+                elif not evidence['preArmReady']:
+                    self.envelope.error = 'ARM blocked: FC pre-arm checks are not passing.'
+                self.finish(False)
+                return
+            self.envelope.error = None
+            link.mav.command_long_send(self.system, self.component, 400, 0, 1, 0, 0, 0, 0, 0, 0)
+        elif action == 'LandAtWaypoint':
+            target = response.get('landTarget')
+            hb = self.fresh('HEARTBEAT')
+            if not evidence['armed'] or not hb or hb.autopilot != 3 or not isinstance(target, dict):
+                self.finish(False)
+                return
+            lat, lon, alt = target.get('latitude'), target.get('longitude'), target.get('altitudeMeters')
+            hover_s = max(1, min(15, int(target.get('hoverSeconds') or 5)))
+            if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (lat, lon, alt)):
+                self.finish(False)
+                return
+            self.land_target = {'latitude': float(lat), 'longitude': float(lon), 'altitudeMeters': float(alt), 'hoverSeconds': hover_s}
+            self.land_phase = 'set_guided'
+            self.land_phase_started = self.clock()
+            self.land_last_sent = self.clock()
+            print('LandAtWaypoint: switching to GUIDED -> (%.6f, %.6f, %.1fm) -> hover %ss -> LAND' % (lat, lon, alt, hover_s), flush=True)
+            link.mav.command_long_send(self.system, self.component, 176, 0, 1, 4, 0, 0, 0, 0, 0)
         elif action == 'Disarm':
             self.arm_at = None
             if not evidence['armed']:
@@ -567,7 +677,7 @@ def timely_command(response, command):
         expiry = dt.datetime.fromisoformat(command['expiresAt'].replace('Z', '+00:00'))
         age = (now - server).total_seconds()
         remaining = (expiry - now).total_seconds()
-        return -5 <= age < 3 and 0 < remaining <= (62 if command['action'] == 'Upload' else 20)
+        return -5 <= age < 3 and 0 < remaining <= (62 if command['action'] in ('Upload', 'LandAtWaypoint') else 20)
     except (KeyError, ValueError, TypeError, AttributeError):
         return False
 

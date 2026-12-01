@@ -6,9 +6,13 @@ import styles from "../flight-preparation.module.css";
 
 type Options = { configureRecovery?: boolean; firmwareTarget: string; vehicleClass: string; acceptanceRadiusMeters: number | null;
   yawPolicy: string | null; yawDegrees: number | null; hoverDurationSeconds: number | null; landingGroundAltitudeMeters: number | null };
-type Execution = { enabled: boolean; serverNow: string; scheduledAt: string; endsAt: string; stage: string;
+type Execution = { automatic?: boolean; enabled: boolean; missionStatus?: string; droneConnected?: boolean;
+  serverNow: string; scheduledAt: string; endsAt: string; stage: string;
+  actualStartedAt?: string | null; actualEndedAt?: string | null;
   message: string; options: Options | null; compiledHash: string | null; uploadVerified: boolean; launchAt: string | null;
-  armed: boolean | null; onGround: boolean; canStart?: boolean; startRequested?: boolean; canUpload?: boolean; canArm: boolean; canDisarm: boolean;
+  armed: boolean | null; landedState?: number | null; navigationReady?: boolean | null; preArmReady?: boolean | null;
+  onGround: boolean; canStart?: boolean; startRequested?: boolean; canUpload?: boolean; canArm: boolean; canArmTest?: boolean; canDisarm: boolean; canEndMission?: boolean;
+  landTarget?: { latitude: number; longitude: number; altitudeMeters: number; hoverSeconds: number; waypointSequence: number } | null;
   fcProfileError?: string | null; reason: string | null;
   readinessChecks?: {key: string; label: string; satisfied: boolean; detail: string}[];
   recoveryAssessment?: {status: string; availableEnergyWh: number | null; reserveEnergyWh: number | null;
@@ -16,7 +20,12 @@ type Execution = { enabled: boolean; serverNow: string; scheduledAt: string; end
       requiredEnergyWh: number | null; fitsDeclaredEnergyBudget: boolean | null; surveyDeclaredCurrent: boolean; missingData: string[]}[]};
   homeLatitudeDegrees?: number | null; homeLongitudeDegrees?: number | null; homeAltitudeMslMeters?: number | null };
 
-export default function FlightControls({ missionId, planHash, confirmed }: { missionId: string; planHash: string; confirmed: boolean }) {
+export default function FlightControls({ missionId, planHash, confirmed, onExecutionUpdate }: {
+  missionId: string;
+  planHash: string;
+  confirmed: boolean;
+  onExecutionUpdate?: (execution: Execution | null) => void;
+}) {
   const [state, setState] = useState<Execution | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,7 +36,10 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
   const acting = useRef(false);
   const version = useRef(0);
   const base = `/missions/${missionId}/automation`;
-  const apply = (value: Execution) => { received.current = performance.now(); setElapsed(0); latest.current = value; setState(value); };
+  const apply = (value: Execution) => {
+    received.current = performance.now(); setElapsed(0); latest.current = value; setState(value);
+    onExecutionUpdate?.(value);
+  };
   useEffect(() => {
     let active = true, pending = false;
     async function poll() {
@@ -59,16 +71,25 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
       document.removeEventListener("visibilitychange", visibility); window.removeEventListener("offline", visibility); window.removeEventListener("online", visibility); };
   }, [base]);
 
-  async function act(action: "start" | "upload" | "arm" | "disarm" | "cancel") {
+  async function act(action: "start" | "arm" | "disarm" | "end" | "cancel") {
     if (!state || acting.current) return;
+    if (action === "disarm" && !state.onGround) {
+      setError("Drone is not on the ground. In-air DISARM is blocked — land the drone before disarming.");
+      return;
+    }
     acting.current = true; ++version.current; setBusy(true); setError("");
     try {
       if (action === "cancel") {
         await api(`${base}/cancel`, { method: "POST" });
         setState(null); latest.current = null;
+      } else if (action === "end") {
+        apply(await api<Execution>(`${base}/end`, { method: "POST", body: JSON.stringify({
+          operationId: crypto.randomUUID(),
+        }) }));
+        window.dispatchEvent(new Event("droneops:automation-refresh"));
       } else {
         apply(await api<Execution>(`${base}/${action}`, { method: "POST", body: JSON.stringify({
-          operationId: crypto.randomUUID(), compiledHash: state.compiledHash,
+          operationId: crypto.randomUUID(), compiledHash: state.compiledHash ?? "",
         }) }));
         if (action === "start") window.dispatchEvent(new Event("droneops:automation-refresh"));
       }
@@ -159,7 +180,7 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
           </ul>
         </div>
       )}
-      {state.readinessChecks && <details className={styles.readiness}>
+      {state.readinessChecks && <details className={styles.readiness} open>
         <summary>Flight readiness <span>{state.readinessChecks.filter(check => check.satisfied && fresh).length}/{state.readinessChecks.length} conditions</span></summary>
         <ul>{state.readinessChecks.map(check => <li key={check.key}><strong data-ready={check.satisfied && fresh}>{check.satisfied && fresh ? "Ready" : "Pending"}</strong><div><b>{check.label}</b><small>{!fresh ? "Waiting for a fresh server status" : check.detail}</small></div></li>)}</ul>
       </details>}
@@ -171,15 +192,48 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
         <ul>{state.recoveryAssessment.missingData.map(reason => <li key={reason}>{reason}</li>)}</ul>
       </details>}
       <div className={styles.actions}>
-        <p>{state.startRequested && state.stage === "Uploading" ? "Uploading the verified mission to the flight controller. ARM & takeoff will begin automatically once FC read-back succeeds." : confirmed ? "Click ARM & START MISSION to upload (if needed), arm and launch immediately before the planned end time." : "Before scheduled start, click ARM & START MISSION to upload the route to the FC, arm and launch early. At scheduled start time, the verified route uploads automatically once connected."}</p>
-        <button className="module-primary" disabled={busy || !fresh || !state.enabled || !state.canStart || !state.compiledHash} onClick={() => void act("start")}>
-          {state.stage === "Uploading" && state.startRequested ? "STARTING — UPLOADING MISSION TO FC…" : state.stage === "Arming" ? "STARTING — ARMING FC…" : ["Countdown", "Starting", "AwaitingFlight"].includes(state.stage) ? "STARTING — LAUNCHING MISSION…" : state.stage === "Running" ? "MISSION IN PROGRESS" : "ARM & START MISSION"}
-        </button>
-        <button className="module-secondary" disabled={busy || !fresh || !state.enabled || !state.canUpload || !state.compiledHash} onClick={() => void act("upload")}>
-          {state.uploadVerified ? "MISSION VERIFIED ON FC" : "UPLOAD MISSION TO FC"}
-        </button>
-        <button className="module-secondary" disabled={busy || !fresh || !state.canDisarm} onClick={() => void act("disarm")}>DISARM ON GROUND</button>
-        {["Uploading", "Arming", "Countdown"].includes(state.stage) && <button className="module-secondary" disabled={busy} onClick={() => void act("cancel")}>CANCEL TAKEOFF</button>}
+        <p>{state.stage === "Landing"
+          ? `Landing command active: flying to WP${state.landTarget?.waypointSequence ?? "?"}, hovering ${state.landTarget?.hoverSeconds ?? 5}s, then switching to LAND mode.`
+          : state.startRequested && state.stage === "Uploading"
+            ? "Uploading the verified mission to the flight controller. ARM & takeoff will begin automatically once FC read-back succeeds."
+            : confirmed
+              ? "Click ARM & START MISSION to upload (if needed), arm and launch immediately before the planned end time."
+              : "Click ARM & START MISSION to upload the route to the FC, arm and launch. Use ARM / DISARM ON GROUND to test arming safely on the ground."}</p>
+        {state.missionStatus === "Approved" && (
+          <button type="button" className="module-primary" disabled={busy || !fresh || !state.enabled || !state.canStart || !state.compiledHash} onClick={() => void act("start")}>
+            {state.stage === "Uploading" && state.startRequested ? "STARTING — UPLOADING MISSION TO FC…" : state.stage === "Arming" ? "STARTING — ARMING FC…" : ["Countdown", "Starting", "AwaitingFlight"].includes(state.stage) ? "STARTING — LAUNCHING MISSION…" : state.stage === "Running" ? "MISSION IN PROGRESS" : "ARM & START MISSION"}
+          </button>
+        )}
+        {state.armed === true ? (
+          <button
+            type="button"
+            className="module-secondary"
+            disabled={busy || !fresh || !state.enabled || state.stage === "Disarming"}
+            onClick={() => void act("disarm")}
+          >
+            {state.stage === "Disarming" ? "DISARMING…" : "DISARM ON GROUND"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="module-secondary"
+            disabled={busy || !fresh || !state.enabled || !state.canArmTest}
+            onClick={() => void act("arm")}
+          >
+            {state.stage === "ArmingTest" ? "ARMING ON GROUND…" : "ARM ON GROUND"}
+          </button>
+        )}
+        {(state.canEndMission || state.stage === "Landing") && (
+          <button
+            type="button"
+            className="module-danger"
+            disabled={busy || !fresh || !state.enabled || state.stage === "Landing"}
+            onClick={() => void act("end")}
+          >
+            {state.stage === "Landing" ? "LANDING AT NEAREST WAYPOINT…" : "END MISSION (LAND NEAREST WP)"}
+          </button>
+        )}
+        {["Uploading", "Arming", "Countdown"].includes(state.stage) && <button type="button" className="module-secondary" disabled={busy} onClick={() => void act("cancel")}>CANCEL TAKEOFF</button>}
       </div>
       {state.stage === "Cancelled" && state.armed === true && <p>Takeoff cancelled. The aircraft remains armed; use DISARM while on the ground.</p>}
       <button className="module-secondary" disabled={busy || ended || state.armed === true || ["Arming", "Countdown", "Starting", "Running"].includes(state.stage)} aria-expanded={editing} onClick={() => setEditing(value => !value)}>FC MISSION SETTINGS</button>
