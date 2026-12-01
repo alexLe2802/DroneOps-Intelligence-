@@ -430,7 +430,18 @@ class FlightControl:
             self.finish(False)
             return
         if not self.enabled or not response.get('enabled') or self.clock() >= self.lease or not self.grounded() or not timely_command(response, self.active):
-            print('Flight command %s blocked locally (lease/ground/clock check).' % action, flush=True)
+            reasons = []
+            if not self.enabled or not response.get('enabled'):
+                reasons.append('flight control disabled')
+            if self.clock() >= self.lease:
+                reasons.append('execution lease expired')
+            if not self.grounded():
+                reasons.append('FC not on ground')
+            if not timely_command(response, self.active):
+                reasons.append('command expired or clock skew')
+            detail = 'Flight command %s blocked locally (%s).' % (action, ', '.join(reasons))
+            self.envelope.error = detail
+            print(detail, flush=True)
             self.finish(False)
             return
         if action == 'Upload':
@@ -497,9 +508,13 @@ class FlightControl:
                                 or (hb.autopilot == 12 and (hb.custom_mode >> 16) & 255 == 3))
             if not safe_mode or evidence['armed'] or not evidence['preArmReady'] or self.uploaded_hash != self.active['compiledHash']:
                 if not safe_mode:
-                    print('ARM blocked: ArduCopter must be in LOITER mode (PX4 in Hold) before ARM.', flush=True)
+                    self.envelope.error = 'ARM blocked: ArduCopter must be in LOITER mode (PX4 in Hold) before ARM.'
+                    print(self.envelope.error, flush=True)
+                elif not evidence['preArmReady']:
+                    self.envelope.error = 'ARM blocked: FC pre-arm checks are not passing.'
                 self.finish(False)
                 return
+            self.envelope.error = None
             link.mav.command_long_send(self.system, self.component, 400, 0, 1, 0, 0, 0, 0, 0, 0)
         elif action == 'Disarm':
             self.arm_at = None
@@ -552,7 +567,7 @@ def timely_command(response, command):
         expiry = dt.datetime.fromisoformat(command['expiresAt'].replace('Z', '+00:00'))
         age = (now - server).total_seconds()
         remaining = (expiry - now).total_seconds()
-        return -5 <= age < 3 and 0 < remaining <= (62 if command['action'] == 'Upload' else 12)
+        return -5 <= age < 3 and 0 < remaining <= (62 if command['action'] == 'Upload' else 20)
     except (KeyError, ValueError, TypeError, AttributeError):
         return False
 

@@ -303,7 +303,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
     private void Dispatch(Mission mission, FlightControlState state, FlightPreparation ready, DateTimeOffset now, Guid? operationId = null)
     {
         if (state.DispatchAttemptedAt != null || !CanArm(state, ready, now)) return;
-        state.DispatchAttemptedAt = now; state.DispatchDeadline = now.AddSeconds(20) < ready.EndsAt ? now.AddSeconds(20) : ready.EndsAt;
+        state.DispatchAttemptedAt = now; state.DispatchDeadline = now.AddSeconds(30) < ready.EndsAt ? now.AddSeconds(30) : ready.EndsAt;
         state.DispatchId = operationId ?? Guid.NewGuid();
         state.ApprovedPlanJson = JsonSerializer.Serialize(MissionPlans.Dto(mission), Json);
         var armCommand = state.Queue("Arm", now, state.DispatchId);
@@ -517,7 +517,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         && state.Evidence is { Armed: false, NavigationReady: true, PreArmReady: true }
         && state.Evidence.Firmware == "ArduPilot" && state.Options.FirmwareTarget == "ArduPilot"
         && (!state.UploadVerified || state.Evidence.UploadedHash == state.CompiledHash)
-        && state.Stage is "AwaitingGateway" or "AwaitingFcProfile" or "NeedsPlan" or "Ready" or "Cancelled" or "Failed";
+        && state.Stage is "AwaitingGateway" or "AwaitingFcProfile" or "NeedsPlan" or "Ready" or "Cancelled" or "Failed" or "Unknown";
 
     private bool CanUpload(Mission mission, FlightControlState state, FlightPreparation ready, DateTimeOffset now) => Enabled
         && mission.Status == "Approved" && now < ready.EndsAt

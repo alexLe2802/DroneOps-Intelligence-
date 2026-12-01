@@ -64,7 +64,7 @@ public sealed class FlightControlState
         if (Pending is { } pending && now >= pending.ExpiresAt)
         {
             pending.Result = pending.DeliveredAt == null ? "Expired" : "Unknown";
-            Stage = "Unknown"; LaunchAt = null;
+            Stage = "Unknown"; LaunchAt = null; StartRequestedAt = null; StartOperationId = null;
             Message = "Command outcome is unknown. Check FC status; commands are never replayed automatically.";
         }
     }
@@ -73,7 +73,7 @@ public sealed class FlightControlState
     {
         if (Pending != null) throw new InvalidOperationException("A flight command is already pending.");
         var command = new FlightControlCommand { Id = operationId ?? Guid.NewGuid(), Action = action, CreatedAt = now,
-            ExpiresAt = now.AddSeconds(action == "Upload" ? 60 : 8) };
+            ExpiresAt = now.AddSeconds(action == "Upload" ? 60 : 15) };
         Commands.Add(command);
         if (Commands.Count > 32) Commands.RemoveAt(0);
         Stage = action switch { "Upload" => "Uploading", "Arm" => "Arming", "Disarm" => "Disarming", "Start" => "Starting", _ => throw new InvalidOperationException("Unsupported command.") };

@@ -106,7 +106,7 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
     ? (state?.fcProfileError?.trim()
       || (fcProfileCheckDetail && fcProfileCheckDetail !== defaultFcProfileDetail ? fcProfileCheckDetail : null))
     : null;
-  const isFailed = Boolean(fresh && state?.stage === "Failed");
+  const isFailed = Boolean(fresh && (state?.stage === "Failed" || state?.stage === "Unknown"));
   const alertDetail = error || fcBlocker || (isFailed ? state?.message ?? null : null);
   const alertTitle = error
     ? "Command failed"
