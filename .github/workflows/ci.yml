@@ -1,24 +1,24 @@
-name: CI
+name: Deploy Incident Frontend
 
 on:
   push:
-    branches: [main]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    branches: [codex/deploy-incident-rule-20261201]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-incident-frontend-release
   # Never interrupt a production deployment halfway through publishing assets.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   CI: true
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   NEXT_TELEMETRY_DISABLED: 1
+  FRONTEND_BASE_SHA: ae5234a9b99e10811b6e14bfdc8ef66b440a8059
+  FRONTEND_RELEASE_SHA: ae8e8cbec4a35faca06d7481c7afec7f2b2dbe3a
 
 jobs:
   quality-gate:
@@ -48,8 +48,8 @@ jobs:
       - name: Select affected suites
         id: changes
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_BASE_SHA: ${{ env.FRONTEND_BASE_SHA }}
+          PR_HEAD_SHA: ${{ env.FRONTEND_RELEASE_SHA }}
         run: |
           python3 scripts/ci/test_changes.py
           python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_auth.py'
@@ -150,12 +150,12 @@ jobs:
           RESULT: ${{ job.status }}
         run: |
           echo "### PR Quality Gate: $RESULT" >> "$GITHUB_STEP_SUMMARY"
-          echo 'Quality gate: affected offline suites and disposable PostgreSQL migration/workflow checks. Add full-ci label for Render Docker/TLS smoke, Cloudflare build/runtime and relevant SITL. Omitted checks are not reported as passed. This job makes no hosted Supabase writes, production deployment or real flight. Main pushes deploy Cloudflare in the separate production job after this gate succeeds.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Quality gate: affected offline suites and disposable PostgreSQL migration/workflow checks. Add full-ci label for Render Docker/TLS smoke, Cloudflare build/runtime and relevant SITL. Omitted checks are not reported as passed. This job makes no hosted Supabase writes, production deployment or real flight. The separate production job deploys only Cloudflare.' >> "$GITHUB_STEP_SUMMARY"
 
   cloudflare-production:
     name: Deploy Cloudflare production
     needs: quality-gate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/codex/deploy-incident-rule-20261201'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -168,7 +168,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.FRONTEND_RELEASE_SHA }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -186,10 +186,10 @@ jobs:
           # The quality gate uses a separate build with localhost bindings.
           DRONEOPS_CI: "false"
         run: npm run build:vinext
-      - name: Skip superseded commits
+      - name: Verify production source base
         id: latest
         env:
-          RELEASE_SHA: ${{ github.sha }}
+          RELEASE_SHA: ${{ env.FRONTEND_RELEASE_SHA }}
           GH_TOKEN: ${{ github.token }}
         run: |
           main_sha=$(curl --fail --silent --show-error --retry 3 --max-time 30 \
@@ -197,19 +197,18 @@ jobs:
             --header 'Accept: application/vnd.github+json' \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" \
             | python3 -c 'import json, sys; print(json.load(sys.stdin)["object"]["sha"])')
-          if [ "$main_sha" = "$RELEASE_SHA" ]; then
-            echo 'deploy=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'deploy=false' >> "$GITHUB_OUTPUT"
-            echo "Skipped superseded commit $RELEASE_SHA; main is now $main_sha." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$main_sha" != "$FRONTEND_BASE_SHA" ]; then
+            echo "::error::main advanced from $FRONTEND_BASE_SHA to $main_sha."
+            exit 1
           fi
+          echo 'deploy=true' >> "$GITHUB_OUTPUT"
       - name: Deploy Worker and custom domains
         if: steps.latest.outputs.deploy == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           DRONEOPS_CI: "false"
-          RELEASE_SHA: ${{ github.sha }}
-        run: npx --no-install cf deploy --prebuilt --tag "$RELEASE_SHA" --message "GitHub Actions main $RELEASE_SHA"
+          RELEASE_SHA: ${{ env.FRONTEND_RELEASE_SHA }}
+        run: npx --no-install cf deploy --prebuilt --tag "$RELEASE_SHA" --message "GitHub Actions Incident frontend $RELEASE_SHA"
       - name: Verify production pages
         if: steps.latest.outputs.deploy == 'true'
         run: |
@@ -225,106 +224,7 @@ jobs:
       - name: Record deployed commit
         if: steps.latest.outputs.deploy == 'true'
         env:
-          RELEASE_SHA: ${{ github.sha }}
+          RELEASE_SHA: ${{ env.FRONTEND_RELEASE_SHA }}
         run: |
-          echo "Deployed main commit: $RELEASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployed frontend commit: $RELEASE_SHA" >> "$GITHUB_STEP_SUMMARY"
           echo 'Worker: droneops-web; domains: https://droneops.click and https://www.droneops.click. Public landing/login checks passed; authenticated user flows were not exercised.' >> "$GITHUB_STEP_SUMMARY"
-
-  backend-gcp-production:
-    name: Deploy Backend GCP VM
-    needs: quality-gate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    concurrency:
-      group: backend-gcp-production
-      cancel-in-progress: false
-    steps:
-      - name: Check GCP IAP deploy secret
-        id: secrets
-        env:
-          HAS_SA: ${{ secrets.GCP_SA_KEY != '' }}
-        run: |
-          if [ "$HAS_SA" = "true" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Skipped GCP VM backend deploy: set repository secret GCP_SA_KEY (service account JSON with IAP-secured Tunnel User + Compute Instance Admin) to enable automatic backend deployment over IAP without opening port 22." >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Skip superseded commits
-        id: latest
-        if: steps.secrets.outputs.ready == 'true'
-        env:
-          RELEASE_SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          main_sha=$(curl --fail --silent --show-error --retry 3 --max-time 30 \
-            --header "Authorization: Bearer $GH_TOKEN" \
-            --header 'Accept: application/vnd.github+json' \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" \
-            | python3 -c 'import json, sys; print(json.load(sys.stdin)["object"]["sha"])')
-          if [ "$main_sha" = "$RELEASE_SHA" ]; then
-            echo 'deploy=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'deploy=false' >> "$GITHUB_OUTPUT"
-            echo "Skipped superseded commit $RELEASE_SHA; main is now $main_sha." >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Authenticate to Google Cloud
-        if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
-        uses: google-github-actions/auth@v2
-        with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
-      - name: Set up Cloud SDK
-        if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
-        uses: google-github-actions/setup-gcloud@v2
-      - name: Deploy backend container to GCP VM via IAP
-        if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
-        env:
-          GCP_PROJECT: ${{ secrets.GCP_PROJECT_ID || 'droneops-intelligence' }}
-          VM_NAME: ${{ secrets.GCP_VM_NAME || 'droneops-api' }}
-          VM_ZONE: ${{ secrets.GCP_VM_ZONE || '' }}
-          RELEASE_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          ZONE="$VM_ZONE"
-          if [ -z "$ZONE" ]; then
-            ZONE=$(gcloud compute instances list --project="$GCP_PROJECT" --filter="name=$VM_NAME" --format="value(zone)" | head -n 1)
-          fi
-          if [ -z "$ZONE" ]; then
-            echo "::error::Could not locate VM '$VM_NAME' in project '$GCP_PROJECT'."
-            exit 1
-          fi
-          gcloud compute ssh "$VM_NAME" \
-            --project="$GCP_PROJECT" \
-            --zone="$ZONE" \
-            --tunnel-through-iap \
-            --quiet \
-            --command "bash -s $RELEASE_SHA" <<'REMOTE'
-          set -euo pipefail
-          SHA="$1"
-          IMAGE="us-central1-docker.pkg.dev/droneops-intelligence/droneops/api:latest"
-          if [ ! -f ~/.droneops-api.env ]; then
-            umask 077
-            docker inspect droneops-api-weight --format '{{range .Config.Env}}{{println .}}{{end}}' \
-              | grep -Ev '^(PATH|APP_UID|DOTNET_.*|ASPNET_VERSION|ASPNETCORE_ENVIRONMENT|RENDER_GIT_COMMIT)=' \
-              > ~/.droneops-api.env
-            chmod 600 ~/.droneops-api.env
-          fi
-          if [ -d ~/DroneOps-Intelligence-/.git ]; then
-            git -C ~/DroneOps-Intelligence- fetch origin main
-            git -C ~/DroneOps-Intelligence- checkout -B main "$SHA"
-          else
-            git clone --depth 1 --branch main https://github.com/alexLe2802/DroneOps-Intelligence-.git ~/DroneOps-Intelligence-
-          fi
-          docker build -t "$IMAGE" ~/DroneOps-Intelligence-
-          docker rm -f droneops-api-prev 2>/dev/null || true
-          docker stop droneops-api-weight && docker rename droneops-api-weight droneops-api-prev
-          if ! docker run -d --name droneops-api-weight --restart unless-stopped -p 127.0.0.1:8081:8080 --env-file ~/.droneops-api.env "$IMAGE"; then
-            docker rename droneops-api-prev droneops-api-weight
-            docker start droneops-api-weight
-            exit 1
-          fi
-          sleep 3
-          docker ps --filter name=droneops-api-weight --filter status=running --format '{{.Names}} {{.Status}}' | grep -q '^droneops-api-weight '
-          REMOTE
-          echo "Deployed backend commit $RELEASE_SHA to GCP VM $VM_NAME ($ZONE) via IAP." >> "$GITHUB_STEP_SUMMARY"
