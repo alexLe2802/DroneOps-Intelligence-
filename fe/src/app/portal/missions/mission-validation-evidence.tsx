@@ -33,8 +33,6 @@ export default function MissionValidationEvidence({ missionId, validation, histo
           <div><dt>Safety reserve</dt><dd>{formatNumber(battery.safetyReservePercent)}%</dd></div>
           <div><dt>Weather adjustment</dt><dd>+{formatNumber(battery.weatherAdjustmentPercent)}%</dd></div>
         </dl>}
-        {!!battery.reasons?.length && <ul>{battery.reasons.map((reason, index) => <li key={`battery-reason-${index}`}>{reason}</li>)}</ul>}
-        {!!battery.warnings?.length && <ul className={styles.batteryWarnings}>{battery.warnings.map((warning, index) => <li key={`battery-warning-${index}`}>{warning}</li>)}</ul>}
       </section>}
       {!!validation.issues?.length && <ul>{validation.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>}
       {!!validation.findings?.length && <div aria-label="Route findings in text"><p>Route findings remain available here if the map cannot load.</p><ul>{validation.findings.map((finding, index) => <li key={index}>
