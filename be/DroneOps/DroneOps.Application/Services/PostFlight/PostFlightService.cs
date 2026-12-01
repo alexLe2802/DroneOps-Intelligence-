@@ -221,7 +221,6 @@ public sealed class PostFlightService : IPostFlightService
         int batchSize = 10,
         CancellationToken cancellationToken = default)
     {
-        await _repository.MarkReportsOutdatedForLateTelemetryAsync(cancellationToken);
         var reports = await _repository.GetReportsAwaitingGenerationAsync(Math.Clamp(batchSize, 1, 100), cancellationToken);
         var processed = 0;
         foreach (var report in reports)
@@ -233,6 +232,7 @@ public sealed class PostFlightService : IPostFlightService
             });
             processed++;
         }
+        await _repository.MarkReportsOutdatedForLateTelemetryAsync(cancellationToken);
         return processed;
     }
 
@@ -289,13 +289,11 @@ public sealed class PostFlightService : IPostFlightService
                 throw new InvalidOperationException("Trusted completion evidence is missing.");
             var coveredThrough = completion?.CompletedAt ?? report.CoveredTelemetryThrough
                 ?? throw new InvalidOperationException("The completed flight window is missing.");
-            var telemetry = (await _repository.GetTelemetryByMissionIdAsync(mission.Id, cancellationToken))
-                .Where(x => (!report.CoveredTelemetryFrom.HasValue || x.SourceTimestamp >= report.CoveredTelemetryFrom) &&
-                            x.SourceTimestamp <= coveredThrough)
-                .ToList();
-            var incidents = await _repository.GetIncidentsByMissionIdAsync(mission.Id, cancellationToken);
+            var telemetry = await _repository.GetTelemetryByMissionIdAsync(
+                mission.Id, cancellationToken, from: report.CoveredTelemetryFrom, through: coveredThrough);
             if (telemetry.Count == 0)
                 throw new InvalidOperationException("No valid telemetry is available for the completed flight window.");
+            var incidents = await _repository.GetIncidentsByMissionIdAsync(mission.Id, cancellationToken);
             PopulateReport(report, mission, telemetry, incidents);
             report.CoveredTelemetryThrough = coveredThrough;
             report.GenerationStatus = "Available";

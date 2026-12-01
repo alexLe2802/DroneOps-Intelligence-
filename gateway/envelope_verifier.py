@@ -24,11 +24,11 @@ class EnvelopeVerifier:
         self.observed = {}
         self.guards = {}
 
-    def begin(self, plan_hash, envelope, current, link):
+    def begin(self, plan_hash, envelope, current, link, firmware_version=None):
         if plan_hash == self.failed_hash:
             return
         try:
-            targets = parameter_targets(envelope, current)
+            targets = parameter_targets(envelope, current, firmware_version=firmware_version)
         except ProfileError as error:
             self.error = str(error)
             return

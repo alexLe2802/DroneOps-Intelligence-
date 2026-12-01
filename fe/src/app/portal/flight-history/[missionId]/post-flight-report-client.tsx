@@ -84,20 +84,20 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
   return <div className={styles.reportPage}>
     <header className={styles.reportHeading}>
       <div><Link className={styles.reportBackButton} href={archiveHref(new URLSearchParams(returnScope))}><ArrowLeft size={15} strokeWidth={2} aria-hidden="true" /> BACK TO FLIGHT HISTORY</Link><p>POST-FLIGHT DEBRIEF · REVISION {report.revision}</p><h1>{report.missionName}</h1><span>{report.missionDescription || "No mission description was recorded."}</span></div>
-      <div className={styles.reportHeadingActions}><span className={`${styles.generationState} ${styles[report.generationStatus.toLowerCase()] ?? ""}`}>{label(report.generationStatus)}</span>{role === "operation_manager" && <button type="button" onClick={() => setDialogOpen(true)} disabled={busy}>REGENERATE REPORT</button>}</div>
+      <div className={styles.reportHeadingActions}><span className={`${styles.generationState} ${styles[report.generationStatus.toLowerCase()] ?? ""}`}>Report {label(report.generationStatus)}</span>{role === "operation_manager" && <button type="button" onClick={() => setDialogOpen(true)} disabled={busy}>REGENERATE REPORT</button>}</div>
     </header>
 
     {!available && <section className={`${styles.reportNotice} ${report.generationStatus === "Failed" ? styles.noticeDanger : ""}`} role="status"><b>REPORT {report.generationStatus.toUpperCase()}</b><span>{report.failureReason || "This report is not currently available as a finalized snapshot."}</span></section>}
     {!!unavailable.length && <section className={styles.reportNotice} role="status"><span>{unavailable.join(", ")} could not be loaded. Missing source responses do not mean zero records.</span><button type="button" onClick={()=>void load()}>Retry sources</button></section>}
-    {notice && <section className={styles.reportNotice} role="status"><b>REQUEST ACCEPTED</b><span>{notice}</span><button type="button" onClick={() => setNotice("")}>DISMISS</button></section>}
+    {report.generationStatus === "Queued" && notice && <section className={styles.reportNotice} role="status"><b>REQUEST ACCEPTED</b><span>{notice}</span><button type="button" onClick={() => setNotice("")}>DISMISS</button></section>}
     {Boolean(error) && <section className={`${styles.reportNotice} ${styles.noticeDanger}`} role="alert"><b>REQUEST FAILED</b><span>{error instanceof Error ? error.message : "Unable to process this report."}</span><button type="button" onClick={() => setError(null)}>DISMISS</button></section>}
 
     <section className={styles.reportMetrics} aria-label="Flight summary">
-      <article><span>FLIGHT DURATION</span><strong>{duration(report.totalFlightDurationMinutes)}</strong><small>{dateTime(report.startTime)} to {dateTime(report.endTime)}</small></article>
-      <article><span>TRACK DISTANCE</span><strong>{report.totalDistanceMeters == null ? "N/A" : `${(report.totalDistanceMeters / 1000).toFixed(2)} km`}</strong><small>{report.totalTelemetryRecords} telemetry records</small></article>
-      <article><span>MAX ALTITUDE</span><strong>{metric(report.maxAltitude, "m")}</strong><small>Average {metric(report.avgAltitude, "m")}</small></article>
-      <article><span>BATTERY USE</span><strong>{report.batteryConsumedPercentage == null ? "N/A" : `${report.batteryConsumedPercentage}%`}</strong><small>{report.initialBatteryLevel == null ? "N/A" : `${report.initialBatteryLevel}%`} to {report.finalBatteryLevel == null ? "N/A" : `${report.finalBatteryLevel}%`}</small></article>
-      <article><span>INCIDENT RECORDS</span><strong className={report.totalIncidents ? styles.metricAlert : ""}>{report.totalIncidents}</strong><small>{report.safetyEvaluation || "No safety evaluation"}</small></article>
+      <article><span>FLIGHT DURATION</span><strong>{report.totalTelemetryRecords > 0 ? duration(report.totalFlightDurationMinutes) : "N/A"}</strong></article>
+      <article><span>TRACK DISTANCE</span><strong>{report.totalDistanceMeters == null ? "N/A" : `${(report.totalDistanceMeters / 1000).toFixed(2)} km`}</strong></article>
+      <article><span>MAX ALTITUDE</span><strong>{metric(report.maxAltitude, "m")}</strong></article>
+      <article><span>BATTERY USE</span><strong>{report.batteryConsumedPercentage == null ? "N/A" : `${report.batteryConsumedPercentage}%`}</strong></article>
+      <article><span>INCIDENT RECORDS</span><strong className={report.totalIncidents ? styles.metricAlert : ""}>{report.totalIncidents}</strong></article>
     </section>
 
     <section className={styles.reportGrid}>

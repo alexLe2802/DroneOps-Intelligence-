@@ -27,7 +27,9 @@ public interface IPostFlightRepository
 
     Task<Mission?> GetMissionWithDetailsAsync(Guid missionId, CancellationToken cancellationToken = default);
 
-    Task<List<TelemetryRecord>> GetTelemetryByMissionIdAsync(Guid missionId, CancellationToken cancellationToken = default);
+    Task<List<TelemetryRecord>> GetTelemetryByMissionIdAsync(
+        Guid missionId, CancellationToken cancellationToken = default,
+        DateTimeOffset? from = null, DateTimeOffset? through = null);
 
     Task<List<TelemetryRecord>> GetTelemetryForAnalyticsAsync(Guid missionId, CancellationToken cancellationToken = default);
 

@@ -320,7 +320,11 @@ def forward(endpoint, session, pending, stop, failures, controls=None):
                         response = exchange(connection, {'type': 'controlPoll', 'payload': payload}, 'controlAck')
                         ack_payload = response.get('payload') or {}
                         controls.receive(ack_payload, payload)
-                        control_interval = 5.0 if not ack_payload.get('enabled') else 3.0
+                        stage = ack_payload.get('stage')
+                        if stage in ('Running', 'Landing', 'Arming', 'ArmingTest', 'Disarming'):
+                            control_interval = 1.5
+                        else:
+                            control_interval = 5.0 if not ack_payload.get('enabled') else 3.0
                     last_control = time.monotonic()
         except GatewayWaiting as error:
             print(str(error), flush=True)
@@ -458,7 +462,9 @@ def main():
                             link.mav.command_long_send(args.system_id, args.component_id, 511,
                                 0, 245, 1000000, 0, 0, 0, 0, 0)  # EXTENDED_SYS_STATE
                             link.mav.command_long_send(args.system_id, args.component_id, 512,
-                                0, 242, 0, 0, 0, 0, 0, 0)  # HOME_POSITION may be event-only.
+                                0, 242, 0, 0, 0, 0, 0, 0)  # HOME_POSITION via MAV_CMD_REQUEST_MESSAGE
+                            link.mav.command_long_send(args.system_id, args.component_id, 410,
+                                0, 0, 0, 0, 0, 0, 0, 0)  # MAV_CMD_GET_HOME_POSITION for ArduCopter 4.3-4.6
                             control_requested = time.monotonic()
                     accepted = state.accept(message, mavutil.mode_string_v10)
                     if accepted and message.get_type() == 'HEARTBEAT' and not streams_requested:

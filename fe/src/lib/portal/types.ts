@@ -156,6 +156,7 @@ export type LiveMission = {
   dataAgeSeconds: number | null;
   waypointTotal: number;
   progressPercent: number | null;
+  executionStartedAt?: string | null;
 };
 
 export type MissionTelemetry = {
@@ -177,8 +178,11 @@ export type MissionTelemetry = {
   latitude: number | null;
   longitude: number | null;
   altitudeMeters: number | null;
+  altitudeMslMeters?: number | null;
   altitudeReference: string | null;
   groundSpeedMetersPerSecond: number | null;
+  headingDegrees?: number | null;
+  boardTemperatureCelsius?: number | null;
   batteryPercent: number | null;
   flightMode: string | null;
   armed: boolean;
@@ -192,6 +196,7 @@ export type MissionTelemetry = {
   snapshotKind: string;
   waypointTotal: number;
   progressPercent: number | null;
+  executionStartedAt?: string | null;
 };
 
 export type IncidentItem = {

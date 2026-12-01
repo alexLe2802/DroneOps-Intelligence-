@@ -17,6 +17,8 @@ public sealed class MissionAutomationController(MissionAutomationService service
     [HttpGet("execution")] public Task<IActionResult> Execution(Guid id, CancellationToken ct) => Run(() => controls.ReadAsync(id, Actor, false, ct));
     [HttpPost("execution")] public Task<IActionResult> ExecutionPresence(Guid id, CancellationToken ct) => Run(() => controls.ReadAsync(id, Actor, true, ct));
     [HttpPost("start")] public Task<IActionResult> Start(Guid id, AircraftAction request, CancellationToken ct) => Run(() => controls.StartMissionAsync(id, Actor, request.OperationId, request.CompiledHash, ct));
+    [HttpPost("manual-start")] public Task<IActionResult> ManualStart(Guid id, CancellationToken ct) => Run(() => controls.StartManualMissionAsync(id, Actor, ct));
+    [HttpPost("end")] public Task<IActionResult> End(Guid id, EndMissionRequest? request, CancellationToken ct) => Run(() => controls.EndMissionAsync(id, Actor, request?.OperationId ?? Guid.NewGuid(), ct));
     [HttpPost("upload")] public Task<IActionResult> Upload(Guid id, AircraftAction request, CancellationToken ct) => Run(() => controls.ActAsync(id, Actor, "Upload", request.OperationId, request.CompiledHash, ct));
     [HttpPost("arm")] public Task<IActionResult> Arm(Guid id, AircraftAction request, CancellationToken ct) => Run(() => controls.ActAsync(id, Actor, "Arm", request.OperationId, request.CompiledHash, ct));
     [HttpPost("disarm")] public Task<IActionResult> Disarm(Guid id, AircraftAction request, CancellationToken ct) => Run(() => controls.ActAsync(id, Actor, "Disarm", request.OperationId, request.CompiledHash, ct));
@@ -31,5 +33,6 @@ public sealed class MissionAutomationController(MissionAutomationService service
     }
     public sealed record ConfirmPreparation(string PlanHash);
     public sealed record ConfigureFlight(string PlanHash, DroneOps.Application.Services.Missions.MissionCompileOptions Options);
-    public sealed record AircraftAction(Guid OperationId, string CompiledHash);
+    public sealed record AircraftAction(Guid OperationId, string CompiledHash = "");
+    public sealed record EndMissionRequest(Guid? OperationId = null);
 }

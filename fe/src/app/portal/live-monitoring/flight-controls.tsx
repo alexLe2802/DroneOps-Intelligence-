@@ -6,16 +6,26 @@ import styles from "../flight-preparation.module.css";
 
 type Options = { configureRecovery?: boolean; firmwareTarget: string; vehicleClass: string; acceptanceRadiusMeters: number | null;
   yawPolicy: string | null; yawDegrees: number | null; hoverDurationSeconds: number | null; landingGroundAltitudeMeters: number | null };
-type Execution = { enabled: boolean; serverNow: string; scheduledAt: string; endsAt: string; stage: string;
+type Execution = { automatic?: boolean; enabled: boolean; missionStatus?: string; droneConnected?: boolean;
+  serverNow: string; scheduledAt: string; endsAt: string; stage: string;
+  actualStartedAt?: string | null; actualEndedAt?: string | null;
   message: string; options: Options | null; compiledHash: string | null; uploadVerified: boolean; launchAt: string | null;
-  armed: boolean | null; onGround: boolean; canStart?: boolean; startRequested?: boolean; canUpload?: boolean; canArm: boolean; canDisarm: boolean; reason: string | null;
+  armed: boolean | null; landedState?: number | null; navigationReady?: boolean | null; preArmReady?: boolean | null;
+  onGround: boolean; canStart?: boolean; startRequested?: boolean; canUpload?: boolean; canArm: boolean; canArmTest?: boolean; canDisarm: boolean; canEndMission?: boolean;
+  landTarget?: { latitude: number; longitude: number; altitudeMeters: number; hoverSeconds: number; waypointSequence: number } | null;
+  fcProfileError?: string | null; reason: string | null;
   readinessChecks?: {key: string; label: string; satisfied: boolean; detail: string}[];
   recoveryAssessment?: {status: string; availableEnergyWh: number | null; reserveEnergyWh: number | null;
     canAuthorizeRecovery: boolean; missingData: string[]; sites: {siteId: string; distanceMeters: number | null;
       requiredEnergyWh: number | null; fitsDeclaredEnergyBudget: boolean | null; surveyDeclaredCurrent: boolean; missingData: string[]}[]};
   homeLatitudeDegrees?: number | null; homeLongitudeDegrees?: number | null; homeAltitudeMslMeters?: number | null };
 
-export default function FlightControls({ missionId, planHash, confirmed }: { missionId: string; planHash: string; confirmed: boolean }) {
+export default function FlightControls({ missionId, planHash, confirmed, onExecutionUpdate }: {
+  missionId: string;
+  planHash: string;
+  confirmed: boolean;
+  onExecutionUpdate?: (execution: Execution | null) => void;
+}) {
   const [state, setState] = useState<Execution | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,7 +36,10 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
   const acting = useRef(false);
   const version = useRef(0);
   const base = `/missions/${missionId}/automation`;
-  const apply = (value: Execution) => { received.current = performance.now(); setElapsed(0); latest.current = value; setState(value); };
+  const apply = (value: Execution) => {
+    received.current = performance.now(); setElapsed(0); latest.current = value; setState(value);
+    onExecutionUpdate?.(value);
+  };
   useEffect(() => {
     let active = true, pending = false;
     async function poll() {
@@ -58,16 +71,25 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
       document.removeEventListener("visibilitychange", visibility); window.removeEventListener("offline", visibility); window.removeEventListener("online", visibility); };
   }, [base]);
 
-  async function act(action: "start" | "upload" | "arm" | "disarm" | "cancel") {
+  async function act(action: "start" | "arm" | "disarm" | "end" | "cancel") {
     if (!state || acting.current) return;
+    if (action === "disarm" && !state.onGround) {
+      setError("Drone is not on the ground. In-air DISARM is blocked — land the drone before disarming.");
+      return;
+    }
     acting.current = true; ++version.current; setBusy(true); setError("");
     try {
       if (action === "cancel") {
         await api(`${base}/cancel`, { method: "POST" });
         setState(null); latest.current = null;
+      } else if (action === "end") {
+        apply(await api<Execution>(`${base}/end`, { method: "POST", body: JSON.stringify({
+          operationId: crypto.randomUUID(),
+        }) }));
+        window.dispatchEvent(new Event("droneops:automation-refresh"));
       } else {
         apply(await api<Execution>(`${base}/${action}`, { method: "POST", body: JSON.stringify({
-          operationId: crypto.randomUUID(), compiledHash: state.compiledHash,
+          operationId: crypto.randomUUID(), compiledHash: state.compiledHash ?? "",
         }) }));
         if (action === "start") window.dispatchEvent(new Event("droneops:automation-refresh"));
       }
@@ -97,10 +119,46 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
   const ended = state && now >= Date.parse(state.endsAt);
   const countdown = state?.stage === "Countdown" && state.launchAt && fresh && !ended;
   const seconds = countdown ? Math.max(0, Math.ceil((Date.parse(state.launchAt!) - now) / 1000)) : null;
+  const defaultFcProfileDetail = "Gateway applies and reads back the supported FC profile before upload";
+  const fcProfileCheckDetail = fresh
+    ? state?.readinessChecks?.find(check => check.key === "fc-profile")?.detail
+    : undefined;
+  const fcBlocker = fresh
+    ? (state?.fcProfileError?.trim()
+      || (fcProfileCheckDetail && fcProfileCheckDetail !== defaultFcProfileDetail ? fcProfileCheckDetail : null))
+    : null;
+  const isFailed = Boolean(fresh && (state?.stage === "Failed" || state?.stage === "Unknown"));
+  const alertDetail = error || fcBlocker || (isFailed ? state?.message ?? null : null);
+  const alertTitle = error
+    ? "Command failed"
+    : isFailed || fcBlocker
+      ? "Action blocked by flight controller check"
+      : "";
+  const pendingChecks = fresh && state?.readinessChecks
+    ? state.readinessChecks.filter(check => !check.satisfied)
+    : [];
   return <div className={styles.controls} aria-label="Pilot aircraft controls">
-    {error && <p role="alert">{error}</p>}
+    {alertDetail && <div className={styles.blockerAlert} role="alert">
+      <div className={styles.blockerIcon} aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+          <line x1="12" y1="9" x2="12" y2="13" />
+          <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
+      </div>
+      <div className={styles.blockerBody}>
+        <div className={styles.blockerHeader}>
+          <span className={styles.blockerBadge}>BLOCKED</span>
+          <strong className={styles.blockerTitle}>{alertTitle}</strong>
+        </div>
+        <p className={styles.blockerMessage}>{alertDetail}</p>
+        {isFailed && fcBlocker && state?.message && state.message !== fcBlocker && (
+          <p className={styles.blockerSubtext}>{state.message}</p>
+        )}
+      </div>
+    </div>}
     {state && <>
-      <div className={countdown ? styles.countdown : styles.status} role="status" aria-live="polite">
+      <div className={countdown ? styles.countdown : isFailed ? styles.statusFailed : styles.status} role="status" aria-live="polite">
         {countdown ? <><strong>{seconds ? `TAKEOFF IN ${seconds}s` : "WAITING FOR FC MISSION START"}</strong><span>FC confirmed ARM. Keep this screen online and the takeoff area clear.</span></>
           : <><strong>{!fresh ? "FC STATUS STALE" : state.armed === true ? "ARMED" : state.armed === false ? "DISARMED" : "ARM STATUS UNKNOWN"}</strong><span>{state.message}</span></>}
       </div>
@@ -108,8 +166,21 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
       <p>FC Home: {fresh && state.homeLatitudeDegrees != null && state.homeLongitudeDegrees != null
         ? `${state.homeLatitudeDegrees.toFixed(7)}, ${state.homeLongitudeDegrees.toFixed(7)} · ${state.homeAltitudeMslMeters ?? "unknown"} m MSL`
         : "Waiting for fresh Home from the bound flight controller"}. This is the FC reference, not a map-click estimate.</p>
-      {state.reason && <p>{state.reason}</p>}
-      {state.readinessChecks && <details className={styles.readiness}>
+      {state.reason && <p className={styles.blockerSubtext}>{state.reason}</p>}
+      {!alertDetail && pendingChecks.length > 0 && (
+        <div className={styles.pendingHint} role="status">
+          <div className={styles.pendingHintHeader}>
+            <span className={styles.pendingBadge}>ACTION REQUIRED</span>
+            <strong>{pendingChecks.length} readiness {pendingChecks.length === 1 ? "check" : "checks"} still pending</strong>
+          </div>
+          <ul className={styles.pendingList}>
+            {pendingChecks.map(check => (
+              <li key={check.key}><strong>{check.label}:</strong> {check.detail}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {state.readinessChecks && <details className={styles.readiness} open>
         <summary>Flight readiness <span>{state.readinessChecks.filter(check => check.satisfied && fresh).length}/{state.readinessChecks.length} conditions</span></summary>
         <ul>{state.readinessChecks.map(check => <li key={check.key}><strong data-ready={check.satisfied && fresh}>{check.satisfied && fresh ? "Ready" : "Pending"}</strong><div><b>{check.label}</b><small>{!fresh ? "Waiting for a fresh server status" : check.detail}</small></div></li>)}</ul>
       </details>}
@@ -121,15 +192,48 @@ export default function FlightControls({ missionId, planHash, confirmed }: { mis
         <ul>{state.recoveryAssessment.missingData.map(reason => <li key={reason}>{reason}</li>)}</ul>
       </details>}
       <div className={styles.actions}>
-        <p>{state.startRequested && state.stage === "Uploading" ? "Uploading the verified mission to the flight controller. ARM & takeoff will begin automatically once FC read-back succeeds." : confirmed ? "Click ARM & START MISSION to upload (if needed), arm and launch immediately before the planned end time." : "Before scheduled start, click ARM & START MISSION to upload the route to the FC, arm and launch early. At scheduled start time, the verified route uploads automatically once connected."}</p>
-        <button className="module-primary" disabled={busy || !fresh || !state.enabled || !state.canStart || !state.compiledHash} onClick={() => void act("start")}>
-          {state.stage === "Uploading" && state.startRequested ? "STARTING — UPLOADING MISSION TO FC…" : state.stage === "Arming" ? "STARTING — ARMING FC…" : ["Countdown", "Starting", "AwaitingFlight"].includes(state.stage) ? "STARTING — LAUNCHING MISSION…" : state.stage === "Running" ? "MISSION IN PROGRESS" : "ARM & START MISSION"}
-        </button>
-        <button className="module-secondary" disabled={busy || !fresh || !state.enabled || !state.canUpload || !state.compiledHash} onClick={() => void act("upload")}>
-          {state.uploadVerified ? "MISSION VERIFIED ON FC" : "UPLOAD MISSION TO FC"}
-        </button>
-        <button className="module-secondary" disabled={busy || !fresh || !state.canDisarm} onClick={() => void act("disarm")}>DISARM ON GROUND</button>
-        {["Uploading", "Arming", "Countdown"].includes(state.stage) && <button className="module-secondary" disabled={busy} onClick={() => void act("cancel")}>CANCEL TAKEOFF</button>}
+        <p>{state.stage === "Landing"
+          ? `Landing command active: flying to WP${state.landTarget?.waypointSequence ?? "?"}, hovering ${state.landTarget?.hoverSeconds ?? 5}s, then switching to LAND mode.`
+          : state.startRequested && state.stage === "Uploading"
+            ? "Uploading the verified mission to the flight controller. ARM & takeoff will begin automatically once FC read-back succeeds."
+            : confirmed
+              ? "Click ARM & START MISSION to upload (if needed), arm and launch immediately before the planned end time."
+              : "Click ARM & START MISSION to upload the route to the FC, arm and launch. Use ARM / DISARM ON GROUND to test arming safely on the ground."}</p>
+        {state.missionStatus === "Approved" && (
+          <button type="button" className="module-primary" disabled={busy || !fresh || !state.enabled || !state.canStart || !state.compiledHash} onClick={() => void act("start")}>
+            {state.stage === "Uploading" && state.startRequested ? "STARTING — UPLOADING MISSION TO FC…" : state.stage === "Arming" ? "STARTING — ARMING FC…" : ["Countdown", "Starting", "AwaitingFlight"].includes(state.stage) ? "STARTING — LAUNCHING MISSION…" : state.stage === "Running" ? "MISSION IN PROGRESS" : "ARM & START MISSION"}
+          </button>
+        )}
+        {state.armed === true ? (
+          <button
+            type="button"
+            className="module-secondary"
+            disabled={busy || !fresh || !state.enabled || state.stage === "Disarming"}
+            onClick={() => void act("disarm")}
+          >
+            {state.stage === "Disarming" ? "DISARMING…" : "DISARM ON GROUND"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="module-secondary"
+            disabled={busy || !fresh || !state.enabled || !state.canArmTest}
+            onClick={() => void act("arm")}
+          >
+            {state.stage === "ArmingTest" ? "ARMING ON GROUND…" : "ARM ON GROUND"}
+          </button>
+        )}
+        {(state.canEndMission || state.stage === "Landing") && (
+          <button
+            type="button"
+            className="module-danger"
+            disabled={busy || !fresh || !state.enabled || state.stage === "Landing"}
+            onClick={() => void act("end")}
+          >
+            {state.stage === "Landing" ? "LANDING AT NEAREST WAYPOINT…" : "END MISSION (LAND NEAREST WP)"}
+          </button>
+        )}
+        {["Uploading", "Arming", "Countdown"].includes(state.stage) && <button type="button" className="module-secondary" disabled={busy} onClick={() => void act("cancel")}>CANCEL TAKEOFF</button>}
       </div>
       {state.stage === "Cancelled" && state.armed === true && <p>Takeoff cancelled. The aircraft remains armed; use DISARM while on the ground.</p>}
       <button className="module-secondary" disabled={busy || ended || state.armed === true || ["Arming", "Countdown", "Starting", "Running"].includes(state.stage)} aria-expanded={editing} onClick={() => setEditing(value => !value)}>FC MISSION SETTINGS</button>

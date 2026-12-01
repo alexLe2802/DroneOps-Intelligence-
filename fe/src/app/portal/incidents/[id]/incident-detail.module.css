@@ -50,7 +50,8 @@
 .alertIdentity { display: flex; align-items: center; gap: 12px; }
 .alertIdentity > i { width: 12px; height: 12px; border-radius: 50%; background: #dc2626; box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.16); }
 .alertState, .elapsed { display: flex; align-items: center; gap: 6px; }
-.alertState span, .elapsed span { color: var(--muted); font: 700 11px var(--font-mono); }
+.alertState span { color: rgba(255, 255, 255, 0.88); font: 700 11px var(--font-mono); }
+.elapsed span { color: var(--muted); font: 700 11px var(--font-mono); }
 .alertIdentity strong { color: var(--danger); font: 700 15px var(--font-mono); white-space: nowrap; }
 .alertIdentity em { color: var(--muted); font-style: normal; }
 .alertState { min-height: 30px; padding: 0 10px; border-radius: 999px; background: var(--danger); }
@@ -60,9 +61,13 @@
 .elapsed b { color: var(--danger); font: 700 14px var(--font-mono); white-space: nowrap; }
 .severityTier { padding: 5px 10px; border: 1px solid #bfd7f5; border-radius: 999px; background: var(--primary-container); color: var(--primary); font: 700 11.5px var(--font-mono); white-space: nowrap; }
 
-.alertmedium { border-color: var(--warning-border); border-left-color: #d97706; background: var(--warning-bg); }
-.alertmedium .alertState { background: #b45309; }
+.alertmedium, .alertwarning { border-color: var(--warning-border); border-left-color: #d97706; background: var(--warning-bg); }
+.alertmedium .alertIdentity > i, .alertwarning .alertIdentity > i { background: #d97706; box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.16); }
+.alertmedium .alertIdentity strong, .alertwarning .alertIdentity strong, .alertmedium .elapsed b, .alertwarning .elapsed b { color: var(--amber); }
+.alertmedium .alertState, .alertwarning .alertState { background: #b45309; }
 .alertlow { border-color: #bfd7f5; border-left-color: var(--cyan); background: var(--primary-container); }
+.alertlow .alertIdentity > i { background: var(--cyan); box-shadow: 0 0 0 4px rgba(23, 84, 161, 0.16); }
+.alertlow .alertIdentity strong, .alertlow .elapsed b { color: var(--primary); }
 .alertlow .alertState { background: var(--primary); }
 
 .titleBlock { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 4px 2px 8px; }
@@ -120,11 +125,52 @@
 .triggerTime span { color: var(--muted); font: 700 11px var(--font-mono); }
 .triggerTime span small { margin-left: 7px; padding: 2px 6px; border-radius: 999px; background: var(--error-bg); color: var(--danger); font-size: 10px; }
 .triggerTime b { color: var(--color-ink); font: 700 13.5px var(--font-mono); }
+.triggerSub { color: var(--muted); font: 500 12px var(--font-mono); }
+
+.emptyTelemetryNotice {
+  margin: 0 14px 14px;
+  padding: 11px 14px;
+  border: 1px solid var(--warning-border);
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--amber);
+  font: 500 13px/1.45 var(--font-body);
+}
+
+.findingSection {
+  display: grid;
+  gap: 8px;
+  margin: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-deep);
+}
+.findingSection span { font: 700 11px var(--font-mono); }
+.findingSection ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font: 500 13.5px/1.5 var(--font-body); color: var(--color-ink); }
+.findingDanger { border-color: var(--error-border); background: var(--error-bg); }
+.findingDanger span { color: var(--danger); }
+.findingWarning { border-color: var(--warning-border); background: var(--warning-bg); }
+.findingWarning span { color: var(--amber); }
+
+.preflightNote {
+  display: grid;
+  gap: 6px;
+  margin: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-deep);
+}
+.preflightNote span { color: var(--muted); font: 700 11px var(--font-mono); }
+.preflightNote p { margin: 0; color: var(--muted); font: 400 13px/1.5 var(--font-body); }
+.preflightNote a { color: var(--cyan); font: 600 13px var(--font-body); text-decoration: none; justify-self: start; }
+.preflightNote a:hover { text-decoration: underline; }
 
 .metricGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin: 0 14px 14px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--line); }
 .metricCard { min-width: 0; min-height: 84px; display: grid; align-content: center; gap: 6px; padding: 12px; background: #ffffff; }
 .metricCard > span { color: var(--muted); font: 700 11px var(--font-mono); }
-.metricCard strong { overflow: hidden; font: 700 18px var(--font-mono); color: var(--color-ink); text-overflow: ellipsis; white-space: nowrap; }
+.metricCard strong { overflow-wrap: break-word; font: 700 15.5px/1.25 var(--font-mono); color: var(--color-ink); }
 .metricCard small { color: var(--muted); font-size: 12px; }
 .cyan { color: var(--cyan); }
 .green { color: var(--green); }
@@ -150,20 +196,18 @@
 .streamPanel p.noEvidence { display: block; color: var(--muted); font-family: var(--font-body); font-size: 13px; }
 
 .spatialPanel { display: flex; flex-direction: column; }
-.spatialPanel > :nth-child(2) { flex: 0 0 auto; height: 420px; }
+.spatialPanel > :nth-child(2) { flex: 0 0 auto; }
 .mapLegend {
   min-height: 34px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: -44px 12px 12px;
+  margin: 12px 12px 0;
   padding: 0 12px;
-  position: relative;
-  z-index: 510;
-  border: 1px solid var(--outline);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  background: var(--panel-deep);
   color: var(--color-ink);
   font: 600 11.5px var(--font-mono);
 }
@@ -223,6 +267,21 @@
 }
 .noteTemplates button.noteTemplateActive { border-color: var(--green); background: var(--success-bg); color: var(--green); font-weight: 600; }
 
+.resolvedSummary, .operatorBoundaryBox {
+  display: grid;
+  gap: 6px;
+  margin: 0 16px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-deep);
+}
+.resolvedSummary { border-color: var(--success-border); background: var(--success-bg); }
+.resolvedSummary span { color: var(--green); font: 700 11px var(--font-mono); }
+.operatorBoundaryBox span { color: var(--cyan); font: 700 11px var(--font-mono); }
+.resolvedSummary p, .operatorBoundaryBox p { margin: 0; color: var(--color-ink); font: 500 13.5px/1.5 var(--font-body); }
+.resolvedSummary small, .operatorBoundaryBox small { color: var(--muted); font: 400 12.5px/1.45 var(--font-body); }
+
 .actionControls, .readOnlyNotice { margin-top: auto; padding: 14px 16px; border-top: 1px solid var(--line); background: var(--panel-deep); }
 .actionControls button {
   width: 100%;
@@ -234,9 +293,11 @@
   font: 600 13.5px var(--font-body);
   cursor: pointer;
 }
+.actionControls button:hover:not(:disabled) { border-color: var(--cyan); background: var(--primary-container); color: var(--primary); }
 .actionControls > div { display: grid; grid-template-columns: 1fr 1.15fr; gap: 10px; }
+.actionControls > div.singleAction { grid-template-columns: 1fr; }
 .actionControls button.primaryAction { border-color: var(--primary); background: var(--primary); color: #ffffff; }
-.actionControls button.primaryAction:hover:not(:disabled) { background: var(--primary-hover); }
+.actionControls button.primaryAction:hover:not(:disabled) { background: var(--primary-hover); color: #ffffff; }
 .actionControls button:disabled { opacity: 0.5; cursor: not-allowed; }
 .actionControls > p { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .actionControls > p.actionError { margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--error-border); border-radius: 6px; background: var(--error-bg); color: var(--danger); font-size: 13px; }
@@ -267,4 +328,9 @@
 }
 @media (max-width: 600px) {
   .metricGrid, .spatialFacts, .actionControls > div { grid-template-columns: 1fr; }
+}
+
+@media (min-width: 1051px) {
+  .investigationGrid[data-has-fix="false"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .investigationGrid[data-has-fix="false"] .actionPanel { grid-column: auto; }
 }

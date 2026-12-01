@@ -14,22 +14,35 @@ public sealed class MissionPreflightRepository(
             int limit,
             CancellationToken cancellationToken = default)
     {
+        var nowUtc =
+            new DateTimeOffset(
+                DateTime.SpecifyKind(
+                    now,
+                    DateTimeKind.Utc));
+
         var horizon =
             now.AddMinutes(15);
 
         var stale =
-            new DateTimeOffset(
-                DateTime.SpecifyKind(
-                    now,
-                    DateTimeKind.Utc))
-            .AddMinutes(-1);
+            nowUtc.AddMinutes(-1);
+
+        var gatewayFresh =
+            nowUtc.AddSeconds(-30);
 
         var rows = await db.Missions
             .AsNoTracking()
             .Where(m =>
                 m.Status == "Approved" &&
-                m.StartTime <= horizon &&
                 m.EndTime > now &&
+                (m.StartTime <= horizon ||
+                    db.DroneConnections.Any(c =>
+                        c.MissionId == m.Id &&
+                        c.UavId == m.UAVId &&
+                        c.OwnerId == m.CreatedBy &&
+                        c.RevokedAt == null &&
+                        c.ExpiresAt > nowUtc &&
+                        c.PairedAt != null &&
+                        c.LastGatewayAt >= gatewayFresh)) &&
                 !db.MissionValidationRuns.Any(r =>
                     r.MissionId == m.Id &&
                     r.Stage == "Preflight" &&

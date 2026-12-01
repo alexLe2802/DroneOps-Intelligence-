@@ -7,6 +7,7 @@ import styles from "./analytics.module.css";
 
 export default function AnalyticsDetails({ data, scope }: { data: OperationalAnalytics; scope: string }) {
   const c = data.missingCoverage;
+  const newestFirst = [...data.completionTrend].sort((a, b) => b.date.localeCompare(a.date));
   function dayLink(day: string) {
     const params = new URLSearchParams(analyticsQuery(new URLSearchParams(scope))); params.set("fromDate", day); params.set("toDate", day);
     return archiveHref(params);
@@ -21,8 +22,8 @@ export default function AnalyticsDetails({ data, scope }: { data: OperationalAna
     <p>Duration: {data.reportsAvailable ? `${data.totalFlightHours.toFixed(2)} ${data.contract.units.totalFlightHours}` : "Unavailable — no available reports"}.
       {" "}Recorded distance: {c.validDistanceSegments ? `${data.totalDistanceKilometers.toFixed(2)} ${data.contract.units.totalDistanceKilometers}` : "Unavailable — no valid GPS segments"}.</p>
     <div className={styles.tableWrap} role="region" aria-label="Completion trend" tabIndex={0}>
-      <table><caption>Daily completion trend (UTC start date)</caption><thead><tr><th scope="col">Date</th><th scope="col">Started</th><th scope="col">Completed</th><th scope="col">Other / ongoing</th><th scope="col">Completion</th><th scope="col">Source</th></tr></thead>
-        <tbody>{data.completionTrend.map(row => <tr key={row.date}><th scope="row">{row.date}</th><td>{row.totalFlights}</td><td>{row.completedFlights}</td><td>{row.failedOrAbortedFlights}</td><td>{row.totalFlights ? `${(row.completedFlights / row.totalFlights * 100).toFixed(1)}%` : "Unavailable"}</td><td><Link href={dayLink(row.date)}>Flights on {row.date}</Link></td></tr>)}</tbody></table>
+      <table><caption>Daily completion trend (UTC start date)</caption><thead><tr><th scope="col" aria-sort="descending">Date</th><th scope="col">Started</th><th scope="col">Completed</th><th scope="col">Other / ongoing</th><th scope="col">Completion</th><th scope="col">Source</th></tr></thead>
+        <tbody>{newestFirst.map(row => <tr key={row.date}><th scope="row">{row.date}</th><td>{row.totalFlights}</td><td>{row.completedFlights}</td><td>{row.failedOrAbortedFlights}</td><td>{row.totalFlights ? `${(row.completedFlights / row.totalFlights * 100).toFixed(1)}%` : "Unavailable"}</td><td><Link href={dayLink(row.date)}>Flights on {row.date}</Link></td></tr>)}</tbody></table>
       {!data.completionTrend.length && <p>No started flights in this window.</p>}
     </div>
     <div className={styles.breakdowns}>{[["Incident type", data.incidentTypeBreakdown], ["Incident severity", data.incidentSeverityBreakdown], ["Excluded reports", data.excludedReportReasons]].map(([title, values]) => <div key={String(title)}><h3>{String(title)}</h3><dl>{Object.entries(values).map(([key, count]) => <div key={key}><dt>{key}</dt><dd>{count}</dd></div>)}</dl>{!Object.keys(values).length && <p>No recorded entries in this scope.</p>}</div>)}</div>

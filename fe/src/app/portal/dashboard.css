@@ -1485,6 +1485,7 @@
 .uav-form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 16px;
 }
 
@@ -1521,6 +1522,12 @@
   background: #ffffff;
   border-color: var(--primary-action);
   box-shadow: 0 0 0 3px rgba(23, 84, 161, 0.14);
+}
+
+.uav-document-hint {
+  display: block;
+  margin: 5px 0 16px;
+  color: var(--sub);
 }
 
 .uav-form .field-help {
@@ -5810,54 +5817,6 @@
   font: 700 12px var(--font-mono);
   color: var(--sub);
   letter-spacing: 0.05em;
-}
-
-.uav-image-select {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  min-height: 44px;
-  border: 1px solid var(--control-border);
-  border-radius: 8px;
-  background: #ffffff;
-  padding: 4px;
-}
-
-.uav-image-file-input {
-  position: absolute !important;
-  width: 1px !important;
-  height: 1px !important;
-  min-height: 0 !important;
-  margin: -1px !important;
-  padding: 0 !important;
-  overflow: hidden !important;
-  clip-path: inset(50%);
-  border: 0 !important;
-}
-
-.uav-image-select button {
-  min-height: 36px;
-  border: 1px solid var(--primary);
-  border-radius: 6px;
-  background: var(--primary-container);
-  color: var(--primary);
-  padding: 0 14px;
-  font: 700 12px var(--font-body);
-  cursor: pointer;
-}
-
-.uav-image-select button:hover {
-  background: #d6e7fa;
-}
-
-.uav-image-select small {
-  min-width: 0;
-  padding: 0 12px;
-  overflow: hidden;
-  color: var(--sub);
-  font: 500 13px var(--font-body);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .uav-image-error {
