@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import Link from "next/link";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import type { Account } from "@/lib/auth/types";
-import { getIncident, getIncidents } from "@/lib/portal/client";
+import { getIncident, getIncidents, getMission } from "@/lib/portal/client";
 import type { IncidentDetail, IncidentItem, PagedIncidents } from "@/lib/portal/types";
 import MonitoringSettings from "./monitoring-settings";
 import IncidentMap, { hasCoordinates } from "./incident-map";
@@ -209,6 +209,21 @@ export default function IncidentManagementClient({ account }: { account: Account
     setPage(1);
   }
 
+  const [plannedCoord, setPlannedCoord] = useState<{ missionId: string; lat: number; lon: number } | null>(null);
+  const selectedMissionId = selected?.missionId ?? null;
+  useEffect(() => {
+    if (!selectedMissionId || selectedHasFix) return;
+    let active = true;
+    void getMission(selectedMissionId).then(mission => {
+      if (!active) return;
+      const first = mission.waypoints?.find(wp => Number.isFinite(wp.latitude) && Number.isFinite(wp.longitude));
+      if (first) setPlannedCoord({ missionId: selectedMissionId, lat: first.latitude, lon: first.longitude });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [selectedMissionId, selectedHasFix]);
+
+  const activePlannedCoord = selected && plannedCoord?.missionId === selected.missionId ? plannedCoord : null;
+
   const preflightOutcome = preflight
     ? (preflight.stale
       ? "Stale"
@@ -374,10 +389,12 @@ export default function IncidentManagementClient({ account }: { account: Account
             <span>{selectedIsPreflight ? "PRE-FLIGHT CONTEXT" : "LAST KNOWN FIX"}</span>
             <b>{selected?.uavCode ?? "NO UAV"}</b>
           </div>
-          <small>{selectedHasFix ? "POSITION RECORDED" : selectedIsPreflight ? "PRE-FLIGHT" : "NO GPS FIX"}</small>
+          <small>{selectedHasFix ? "POSITION RECORDED" : activePlannedCoord ? "PLANNED AREA" : selectedIsPreflight ? "PRE-FLIGHT" : "NO GPS FIX"}</small>
         </header>
         {selected && selectedHasFix ? (
           <IncidentMap latitude={selectedLat} longitude={selectedLon} uavCode={selected.uavCode} compact />
+        ) : selected && activePlannedCoord ? (
+          <IncidentMap latitude={activePlannedCoord.lat} longitude={activePlannedCoord.lon} uavCode={selected.uavCode} compact />
         ) : (
           <div className={styles.noFixPanel}>
             <b>{selectedIsPreflight ? "Pre-flight advisory — no flight GPS" : "No GPS coordinates captured"}</b>

@@ -45,6 +45,32 @@ public sealed class MissionValidationRepository(
             select new MissionReviewHistoryRecord(request, run)).ToListAsync(cancellationToken);
     }
 
+    public async Task<Dictionary<Guid, string>> GetUserNamesAsync(
+        IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        if (userIds.Count == 0) return [];
+        var ids = userIds.Distinct().ToList();
+        return await db.Users.AsNoTracking()
+            .Where(u => ids.Contains(u.Id))
+            .ToDictionaryAsync(
+                u => u.Id,
+                u => string.IsNullOrWhiteSpace(u.FullName) ? u.Email : u.FullName,
+                cancellationToken);
+    }
+
+    public async Task<Dictionary<Guid, string>> GetUavNamesAsync(
+        IReadOnlyCollection<Guid> uavIds, CancellationToken cancellationToken = default)
+    {
+        if (uavIds.Count == 0) return [];
+        var ids = uavIds.Distinct().ToList();
+        return await db.UAVs.AsNoTracking()
+            .Where(u => ids.Contains(u.Id))
+            .ToDictionaryAsync(
+                u => u.Id,
+                u => string.IsNullOrWhiteSpace(u.Name) ? u.Code : u.Name,
+                cancellationToken);
+    }
+
     public async Task<Mission?> GetMissionAsync(
         Guid missionId,
         bool tracking = false,

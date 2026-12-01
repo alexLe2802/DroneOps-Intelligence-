@@ -40,20 +40,46 @@ public sealed class MissionValidationService(
             throw new UnauthorizedAccessException("Mission is outside your scope.");
         var history = await repository.GetReviewHistoryAsync(missionId, cancellationToken);
         var restrictionHash = await CurrentRestrictionHashAsync(cancellationToken);
-        return history.Select(row => {
+        var parsedPlans = history.Select(row => (
+            Row: row,
+            BasePlan: row.Request.IsInitial ? null : JsonSerializer.Deserialize<CreateMissionRequest>(row.Request.BasePlanJson, JsonOptions),
+            ProposedPlan: JsonSerializer.Deserialize<CreateMissionRequest>(row.Request.ProposedPlanJson, JsonOptions) ?? new()
+        )).ToList();
+        var userIds = parsedPlans
+            .SelectMany(x => new[] { (Guid?)x.Row.Request.ActorId, x.Row.Request.ReviewedBy })
+            .Where(id => id.HasValue && id.Value != Guid.Empty)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var uavIds = parsedPlans
+            .SelectMany(x => new[] { x.BasePlan?.UavId, (Guid?)x.ProposedPlan.UavId })
+            .Where(id => id.HasValue && id.Value != Guid.Empty)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var userNames = await repository.GetUserNamesAsync(userIds, cancellationToken);
+        var uavNames = await repository.GetUavNamesAsync(uavIds, cancellationToken);
+
+        return parsedPlans.Select(item => {
+            var row = item.Row;
             var evidence = Decode(row.Validation);
             if (evidence is not null && row.Validation is not null)
                 evidence.Stale = evidence.RestrictionRevision != restrictionHash;
+            userNames.TryGetValue(row.Request.ActorId, out var actorName);
+            string? reviewedByName = row.Request.ReviewedBy.HasValue && userNames.TryGetValue(row.Request.ReviewedBy.Value, out var rName) ? rName : null;
+            string? baseUavName = item.BasePlan is { UavId: var bId } && bId != Guid.Empty && uavNames.TryGetValue(bId, out var bn) ? bn : null;
+            string? proposedUavName = item.ProposedPlan.UavId != Guid.Empty && uavNames.TryGetValue(item.ProposedPlan.UavId, out var pn) ? pn : null;
             return new MissionUpdateSummary {
-            Id = row.Request.Id, Status = row.Request.Status, IsInitial = row.Request.IsInitial,
-            CreatedAt = row.Request.CreatedAt, ActorId = row.Request.ActorId,
-            ReviewedBy = row.Request.ReviewedBy, ReviewedAt = row.Request.ReviewedAt, Reason = row.Request.Reason,
-            RequiresPilotConfirmation = row.Request.Status == "Pending" && MissionReviewPolicy.NeedsConfirmation(row.Request, evidence),
-            PilotConfirmedBy = row.Request.PilotConfirmedBy, PilotConfirmedAt = row.Request.PilotConfirmedAt,
-            BasePlan = row.Request.IsInitial ? null : JsonSerializer.Deserialize<CreateMissionRequest>(row.Request.BasePlanJson, JsonOptions),
-            ProposedPlan = JsonSerializer.Deserialize<CreateMissionRequest>(row.Request.ProposedPlanJson, JsonOptions) ?? new(),
-            Validation = evidence
-        }; }).ToList();
+                Id = row.Request.Id, Status = row.Request.Status, IsInitial = row.Request.IsInitial,
+                CreatedAt = row.Request.CreatedAt, ActorId = row.Request.ActorId, ActorName = actorName,
+                ReviewedBy = row.Request.ReviewedBy, ReviewedByName = reviewedByName, ReviewedAt = row.Request.ReviewedAt, Reason = row.Request.Reason,
+                RequiresPilotConfirmation = row.Request.Status == "Pending" && MissionReviewPolicy.NeedsConfirmation(row.Request, evidence),
+                PilotConfirmedBy = row.Request.PilotConfirmedBy, PilotConfirmedAt = row.Request.PilotConfirmedAt,
+                BasePlan = item.BasePlan, ProposedPlan = item.ProposedPlan,
+                BaseUavName = baseUavName, ProposedUavName = proposedUavName,
+                Validation = evidence
+            };
+        }).ToList();
     }
 
     public static readonly JsonSerializerOptions JsonOptions =

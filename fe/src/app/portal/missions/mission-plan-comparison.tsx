@@ -10,7 +10,7 @@ import MissionValidationEvidence from "./mission-validation-evidence";
 import { validationState } from "@/lib/portal/mission-review";
 import styles from "./mission-evidence.module.css";
 
-export default function MissionPlanComparison({ current, proposed, validation, isInitial = false, missionId, historical = false }: { missionId?: string; historical?: boolean; isInitial?: boolean; current?: CreateMissionRequest | null; proposed?: CreateMissionRequest | null; validation?: MissionValidationResult | null }) {
+export default function MissionPlanComparison({ current, proposed, validation, isInitial = false, missionId, historical = false, baseUavName, proposedUavName }: { missionId?: string; historical?: boolean; isInitial?: boolean; current?: CreateMissionRequest | null; proposed?: CreateMissionRequest | null; validation?: MissionValidationResult | null; baseUavName?: string | null; proposedUavName?: string | null }) {
   const [routeView, setRouteView] = useState<"current" | "proposed">("proposed");
   const [showMap, setShowMap] = useState(false);
   const [zones, setZones] = useState<Geofence[]>([]);
@@ -28,8 +28,9 @@ export default function MissionPlanComparison({ current, proposed, validation, i
     ["Average speed", "averageSpeedMetersPerSecond"], ["Maximum speed", "maxSpeedMetersPerSecond"],
     ["Start", "startTime"], ["End", "endTime"], ["Altitude reference", "altitudeReference"],
   ] as const;
-  const fieldValue = (plan: CreateMissionRequest, key: typeof fields[number][1]) =>
-    key === "automaticFlightLimits" ? formatAutomaticLimits(plan[key]) : key === "automaticFlightRequested" ? plan[key] ? "Requested · confirmation required" : "Manual"
+  const fieldValue = (plan: CreateMissionRequest, key: typeof fields[number][1], isProposed: boolean) =>
+    key === "uavId" ? ((isProposed ? proposedUavName : baseUavName) || proposedUavName || baseUavName || "Assigned UAV")
+      : key === "automaticFlightLimits" ? formatAutomaticLimits(plan[key]) : key === "automaticFlightRequested" ? plan[key] ? "Requested · confirmation required" : "Manual"
       : key === "startTime" || key === "endTime" ? formatWeatherTime(plan[key])
         : key === "averageSpeedMetersPerSecond" || key === "maxSpeedMetersPerSecond" ? `${plan[key]} m/s`
           : plan[key] || "Not specified";
@@ -42,7 +43,7 @@ export default function MissionPlanComparison({ current, proposed, validation, i
     <header className={styles.heading}><div><span className={styles.kicker}>{isInitial ? "NEW MISSION / INITIAL REVIEW" : "PLAN COMPARISON"}</span><h2>{isInitial ? "Submitted plan" : "Review proposed changes"}</h2>{!isInitial && <p>Compare the saved plan with the submitted proposal. Changes are highlighted below.</p>}</div></header>
     {!isInitial && <p className={styles.changeSummary}>{changedFields.length || waypointRows.some(row => row.changed) ? `${changedFields.length} fields and ${waypointRows.filter(row => row.changed).length} waypoints changed.` : "No changes from the saved plan."}</p>}
     <div className="mission-waypoint-table-wrap"><table className="mission-waypoint-table"><thead><tr><th>Field</th><th>Current</th>{!isInitial && <th>Proposed</th>}</tr></thead><tbody>
-      {fields.map(([label, key]) => <tr key={key} className={!isInitial && changedFields.includes(key) ? styles.changedRow : undefined}><th>{label}{!isInitial && changedFields.includes(key) && <small className={styles.changeBadge}>Changed</small>}</th><td>{fieldValue(isInitial ? proposed : saved, key)}</td>{!isInitial && <td>{fieldValue(proposed, key)}</td>}</tr>)}
+      {fields.map(([label, key]) => <tr key={key} className={!isInitial && changedFields.includes(key) ? styles.changedRow : undefined}><th>{label}{!isInitial && changedFields.includes(key) && <small className={styles.changeBadge}>Changed</small>}</th><td>{fieldValue(isInitial ? proposed : saved, key, isInitial)}</td>{!isInitial && <td>{fieldValue(proposed, key, true)}</td>}</tr>)}
     </tbody></table></div>
     {(proposed.automaticFlightLimits?.recoveryEnergyProfile || saved.automaticFlightLimits?.recoveryEnergyProfile) && <details className={styles.recoveryMeasurements}>
       <summary>Review recovery energy measurements · pilot declaration</summary>

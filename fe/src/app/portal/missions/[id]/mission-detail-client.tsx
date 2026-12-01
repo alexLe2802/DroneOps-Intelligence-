@@ -276,7 +276,7 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
         <span className="mission-pending-badge">{mission.pendingUpdate.isInitial ? "PENDING REVIEW" : "PENDING UPDATE"}</span>
         <p>A {mission.pendingUpdate.isInitial ? "submission" : "proposed update"} is pending review. Current mission status remains <strong>{formatStatus(mission.status)}</strong>.</p>
       </div>
-      <MissionPlanComparison key={mission.pendingUpdate.id} missionId={mission.id} isInitial={mission.pendingUpdate.isInitial} current={{ automaticFlightLimits: mission.automaticFlightLimits, automaticFlightRequested: mission.automaticFlightRequested ?? false, uavId: mission.uavId ?? "", name: mission.name, description: mission.description, averageSpeedMetersPerSecond: mission.averageSpeedMetersPerSecond ?? 0, maxSpeedMetersPerSecond: mission.maxSpeedMetersPerSecond ?? 0, startTime: mission.startTime ?? "", endTime: mission.endTime ?? "", altitudeReference: mission.altitudeReference as "AGL" | "MSL" | "Relative" | null, waypoints: mission.waypoints }} proposed={mission.pendingUpdate.proposedPlan} validation={mission.pendingUpdate.validation} />
+      <MissionPlanComparison key={mission.pendingUpdate.id} missionId={mission.id} isInitial={mission.pendingUpdate.isInitial} current={{ automaticFlightLimits: mission.automaticFlightLimits, automaticFlightRequested: mission.automaticFlightRequested ?? false, uavId: mission.uavId ?? "", name: mission.name, description: mission.description, averageSpeedMetersPerSecond: mission.averageSpeedMetersPerSecond ?? 0, maxSpeedMetersPerSecond: mission.maxSpeedMetersPerSecond ?? 0, startTime: mission.startTime ?? "", endTime: mission.endTime ?? "", altitudeReference: mission.altitudeReference as "AGL" | "MSL" | "Relative" | null, waypoints: mission.waypoints }} proposed={mission.pendingUpdate.proposedPlan} baseUavName={mission.pendingUpdate.baseUavName ?? mission.uavName ?? mission.uavCode} proposedUavName={mission.pendingUpdate.proposedUavName ?? mission.uavName ?? mission.uavCode} validation={mission.pendingUpdate.validation} />
     </>}
     <MissionValidationEvidence missionId={id} validation={readinessValidation} />
     {["inprogress"].includes(currentStatus) && mission.validation?.stale && <p role="alert">Configured restrictions changed after this flight was approved. The flight retains its original execution snapshot; review the updated restriction evidence.</p>}
@@ -285,8 +285,8 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
     <section className="mission-command-panel" aria-label="Mission lifecycle actions">
       <div className="mission-command-state">
         <span>PRE-FLIGHT CONTROL</span>
-        <strong>{validation ? validationState(validation) === "Pass" ? "VALIDATION PASSED" : "VALIDATION FAILED" : canValidate ? "VALIDATION REQUIRED" : formatStatus(mission.status).toUpperCase()}</strong>
-        <small>{validation ? validation.message : canValidate ? "Submit a Draft for validation; saving an edit sends a separate proposal for review." : "Lifecycle actions are restricted by the current mission status."}</small>
+        <strong>{mission.pendingUpdate?.requiresPilotConfirmation ? "HIGH-RISK CONFIRMATION REQUIRED" : (validation ?? readinessValidation) ? validationState(validation ?? readinessValidation) === "Pass" ? "VALIDATION PASSED" : "VALIDATION FAILED" : canValidate ? "VALIDATION REQUIRED" : formatStatus(mission.status).toUpperCase()}</strong>
+        <small>{mission.pendingUpdate?.requiresPilotConfirmation ? "Mandatory checks passed, but high-risk weather or battery findings require pilot confirmation before Manager review." : (validation ?? readinessValidation) ? (validation ?? readinessValidation)!.message : canValidate ? "Submit a Draft for validation." : "Lifecycle actions are restricted by the current mission status."}</small>
       </div>
       <div className="mission-command-actions">
         {actions?.submit && <button type="button" className="mission-submit-button" disabled={busy !== null} onClick={() => void submitDraft()}>{busy === "submit" ? "SUBMITTING..." : "SUBMIT DRAFT FOR REVIEW"}</button>}
@@ -299,8 +299,8 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
     </section>
 
     <section className="mission-detail-stats" aria-label="Mission summary">
-      <article><span>UPDATE REQUEST</span><strong>{mission.pendingUpdate?.status ?? "No pending update"}</strong><small>{mission.id.slice(0, 8).toUpperCase()}</small></article>
-      <article><span>ASSIGNED UAV</span><strong>{mission.uavCode ?? "UNASSIGNED"}</strong><small>{mission.uavId ? mission.uavId.slice(0, 8).toUpperCase() : "NO AIRCRAFT ID"}</small></article>
+      <article><span>UPDATE REQUEST</span><strong>{mission.pendingUpdate?.status ?? "No pending update"}</strong><small>{mission.pendingUpdate ? "PENDING REVIEW" : "CURRENT PLAN"}</small></article>
+      <article><span>ASSIGNED UAV</span><strong>{mission.uavName || mission.uavCode || "UNASSIGNED"}</strong><small>{mission.uavCode || "NO AIRCRAFT"}</small></article>
       <article><span>WAYPOINTS</span><strong>{mission.waypoints.length.toString().padStart(2, "0")}</strong><small>ROUTE NODES</small></article>
       <article><span>EST. DURATION</span><strong>{duration}</strong><small>PLANNED WINDOW</small></article>
     </section>
@@ -328,7 +328,6 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
           <div><dt>Maximum speed</dt><dd>{mission.maxSpeedMetersPerSecond == null ? "Not provided" : `${mission.maxSpeedMetersPerSecond} m/s`}</dd></div>
           {mission.automaticFlightRequested && <div><dt>Automatic operating envelope</dt><dd>{formatAutomaticLimits(mission.automaticFlightLimits)}</dd></div>}
           <div><dt>Created</dt><dd>{mission.createdAt ? formatDate(mission.createdAt) : "Not provided"}</dd></div>
-          <div><dt>Mission ID</dt><dd className="mission-id-value">{mission.id}</dd></div>
         </dl>
       </aside>
     </section>

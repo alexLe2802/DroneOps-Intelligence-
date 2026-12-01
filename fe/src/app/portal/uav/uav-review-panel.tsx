@@ -1,5 +1,6 @@
 "use client";
 
+import { Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getUavReviews, setManagedUavStatus } from "@/lib/portal/client";
 import type { CreateUavRequest, UavReviewState } from "@/lib/portal/types";
@@ -13,7 +14,9 @@ const fields: [keyof CreateUavRequest, string][] = [
   ["maxFlightTimeMinutes", "Endurance (min)"], ["maxRangeKm", "Range (km)"], ["maxSpeedKmh", "Speed (km/h)"], ["maxWindSpeedMps", "Wind limit (m/s)"], ["maxOperatingAltitudeMeters", "Altitude limit (m)"], ["purchaseDate", "Purchase date"]
 ];
 const display = (value: unknown) => value == null || value === "" ? "Not provided" : String(value);
-const documentLink = (id?: string | null) => id ? <a href={`/api/documents/${id}`} download>Download PDF</a> : "No document recorded";
+const documentLink = (id?: string | null) => id
+  ? <a className={styles.downloadBtn} href={`/api/documents/${id}`} download><Download size={15} aria-hidden="true" /><span>Download PDF</span></a>
+  : <span className={styles.noDoc}>No document recorded</span>;
 const date = (value: string | null) => value ? formatVietnamDate(value) : "Not recorded";
 type Action = "approve" | "reject" | "activate" | "deactivate";
 
@@ -52,13 +55,23 @@ export default function UavReviewPanel({ uavId, manager = false, onDecision }: {
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error} Reload before trying another decision.</p>}
     {!state ? <p>Review evidence {error ? "unavailable" : "loading…"}</p> : <>
-      <h3>Manufacturer documentation</h3>
-      <p>{state.hasApprovedInformation ? "Approved document" : "Registration document"} · {documentLink(state.current.manufacturerDocumentId)}</p>
-      {state.pending && <p>Proposed document · {documentLink(state.pending.proposed.manufacturerDocumentId)}</p>}
-      <p className={styles.status}>Operational status: <strong>{state.status}</strong></p>
-      <p>{state.hasApprovedInformation ? "Approved information stays in use until a new proposal is approved." : "This registration has not yet been approved. Current information is submitted evidence."}</p>
+      <div className={styles.docBox}>
+        <div className={styles.docHeader}>
+          <div>
+            <h4>Manufacturer documentation</h4>
+            <p className={styles.docLabel}>{state.hasApprovedInformation ? "Approved manufacturer certificate / specification PDF" : "Submitted registration document"}</p>
+          </div>
+          {documentLink(state.current.manufacturerDocumentId)}
+        </div>
+        {state.pending && <div className={styles.docRow}><span>Proposed replacement document</span>{documentLink(state.pending.proposed.manufacturerDocumentId)}</div>}
+      </div>
+      <div className={styles.statusRow}>
+        <span className={styles.statusLabel}>Operational status</span>
+        <strong className={styles.statusPill}>{state.status}</strong>
+        <span className={styles.statusNote}>{state.hasApprovedInformation ? "Approved information stays in use until a new proposal is approved." : "This registration has not yet been approved. Current information is submitted evidence."}</span>
+      </div>
       {state.pending ? <>
-        <p>Pending {state.pending.kind} · Submitted by {display(state.pending.submittedBy)} · {date(state.pending.submittedAt)}</p>
+        <p className={styles.pendingMeta}>Pending {state.pending.kind} · Submitted by <strong>{state.pending.submittedByName || "Operator"}</strong> · {date(state.pending.submittedAt)}</p>
         <div className={styles.table} tabIndex={0} role="region" aria-label="Current and proposed UAV information"><table>
           <caption>Current information compared with proposal</caption>
           <thead><tr><th scope="col">Field</th><th scope="col">{state.hasApprovedInformation ? "Approved current" : "Current registration"}</th><th scope="col">Proposed</th></tr></thead>
@@ -74,13 +87,14 @@ export default function UavReviewPanel({ uavId, manager = false, onDecision }: {
           {canReactivate && <button type="button" className={styles.primary} disabled={busy || stale || !reason.trim()} onClick={() => void decide("activate")}>{busy ? "Saving…" : "Reactivate UAV"}</button>}
         </div>
       </div>}
-      <details className={styles.history}><summary>Review & status history <span>{state.history.length} recorded</span></summary>
+      <details className={styles.history}><summary>Review &amp; status history <span>{state.history.length} recorded</span></summary>
       <p className={styles.hint}>Record version {state.registryVersion}. Aircraft image checks are separate from information approval.</p>
       {state.legacyHistoryUnavailable && <p>Earlier submission/reviewer evidence is unavailable. Historical approval dates are not reconstructed.</p>}
       {state.history.length ? <ol>{state.history.map(row => <li key={row.id}>
-        <strong>{row.kind} · {row.status}</strong><p>Submitted: {display(row.submittedBy)} · {date(row.submittedAt)}</p>
-        <p>Reviewed: {display(row.reviewedBy)} · {date(row.reviewedAt)} · Reason: {display(row.reason)}</p>
-        <details><summary>Information captured in this request</summary><p>Submitted manufacturer document · {documentLink(row.proposed.manufacturerDocumentId)}</p><dl>{fields.filter(([key]) => row.currentAtSubmission[key] !== row.proposed[key]).map(([key,label]) => <div key={key}><dt>{label}</dt><dd>{display(row.currentAtSubmission[key])} → {display(row.proposed[key])}</dd></div>)}</dl></details>
+        <strong>{row.kind} · {row.status}</strong>
+        <p>Submitted by: <strong>{row.submittedByName || (row.submittedBy ? "Operator" : "Not recorded")}</strong> · {date(row.submittedAt)}</p>
+        <p>Reviewed by: <strong>{row.reviewedByName || (row.reviewedBy ? "Operations Manager" : "Not reviewed")}</strong> · {date(row.reviewedAt)} · Reason: {display(row.reason)}</p>
+        <details><summary>Information captured in this request</summary><div className={styles.docRow}><span>Submitted manufacturer document</span>{documentLink(row.proposed.manufacturerDocumentId)}</div><dl>{fields.filter(([key]) => row.currentAtSubmission[key] !== row.proposed[key]).map(([key,label]) => <div key={key}><dt>{label}</dt><dd>{display(row.currentAtSubmission[key])} → {display(row.proposed[key])}</dd></div>)}</dl></details>
       </li>)}</ol> : <p>No recorded decisions.</p>}
       </details>
     </>}

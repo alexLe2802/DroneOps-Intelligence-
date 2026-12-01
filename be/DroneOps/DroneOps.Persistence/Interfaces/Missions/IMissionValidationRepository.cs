@@ -13,6 +13,12 @@ public interface IMissionValidationRepository
     Task<List<MissionReviewHistoryRecord>> GetReviewHistoryAsync(
         Guid missionId, CancellationToken cancellationToken = default);
 
+    Task<Dictionary<Guid, string>> GetUserNamesAsync(
+        IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default);
+
+    Task<Dictionary<Guid, string>> GetUavNamesAsync(
+        IReadOnlyCollection<Guid> uavIds, CancellationToken cancellationToken = default);
+
     Task<Mission?> GetMissionAsync(
         Guid missionId,
         bool tracking = false,

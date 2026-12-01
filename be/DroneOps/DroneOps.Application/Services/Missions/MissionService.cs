@@ -207,6 +207,7 @@ public sealed class MissionService : IMissionService
             CreatedBy = mission.CreatedBy,
             UavId = mission.UAVId,
             UavCode = mission.UAV?.Code,
+            UavName = mission.UAV?.Name,
             Name = mission.Name,
             AltitudeReference=mission.AltitudeReference,
             FlightPurpose = mission.FlightPurpose,

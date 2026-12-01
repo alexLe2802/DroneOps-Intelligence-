@@ -62,7 +62,7 @@ test('unchanged update remains a comparison and explains no changes', () => {
   assert.match(html, />Current</); assert.match(html, /No changes from the saved plan\./);
 });
 
-test('validation evidence renders textual waypoint/segment locations, exact identities and outdated state', () => {
+test('validation evidence renders textual waypoint/segment locations, outdated state, and hides raw internal codes', () => {
   const validation = {
     id: 'run-id', missionId: 'mission', updateRequestId: 'proposal-id', isValid: true,
     stale: true, status: 'Pass', message: 'Previous pass', checkedAt: '2026-11-01T01:00:00Z', restrictionRevision: 'restriction-hash',
@@ -72,7 +72,8 @@ test('validation evidence renders textual waypoint/segment locations, exact iden
     ],
   };
   const html = renderToStaticMarkup(React.createElement(Evidence, { missionId: 'mission', validation }));
-  for (const text of ['Validation: Stale', 'Outdated evidence', 'run-id', 'proposal-id', 'restriction-hash', 'Waypoint 3', 'Segment 3–4', 'zone-a', 'zone-b', 'if the map cannot load', 'runId=run-id']) assert.ok(html.includes(text), text);
+  for (const text of ['Validation: Stale', 'Outdated evidence', 'Checked at', 'Waypoint 3', 'Segment 3–4', 'zone-a', 'zone-b', 'if the map cannot load', 'runId=run-id']) assert.ok(html.includes(text), text);
+  for (const hidden of ['<dt>Validation run</dt>', '<dt>Review request</dt>', '<dt>Restriction revision</dt>', 'proposal-id', 'restriction-hash']) assert.ok(!html.includes(hidden), `should not show raw code: ${hidden}`);
 });
 
 test('historical evidence warns that an old pass does not establish current clearance', () => {

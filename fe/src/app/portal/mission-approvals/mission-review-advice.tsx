@@ -88,16 +88,33 @@ export default function MissionReviewAdvice({
     return () => controller.abort();
   }, [missionId, resolvedKey, attempt]);
 
-  return <section className="approval-request-context" aria-label="AI mission review">
-    <strong>AI mission review</strong>
-    {review ? <>
-      <p>Risk level · {review.riskLevel || "Unavailable"}</p>
-      <p>{review.advice}</p>
-      {review.risks.length > 0 && <ul>{review.risks.map((risk, index) => <li key={index}>{risk}</li>)}</ul>}
-      {review.recommendation && <p><b>Recommendation</b> · {review.recommendation}</p>}
-    </> : failedMessage ? <>
+  const riskTone = review?.riskLevel?.toLowerCase() === "high" || review?.riskLevel?.toLowerCase() === "critical"
+    ? "high"
+    : review?.riskLevel?.toLowerCase() === "medium" || review?.riskLevel?.toLowerCase() === "moderate"
+      ? "medium"
+      : "low";
+
+  return <section className="ai-review-card" aria-label="AI mission review">
+    <header className="ai-review-header">
+      <div>
+        <span className="ai-review-kicker">AI RISK ADVISORY</span>
+        <strong>AI mission review</strong>
+      </div>
+      {review && <span className={`ai-review-risk-badge ai-review-risk-${riskTone}`}>Risk level · {review.riskLevel || "Unavailable"}</span>}
+    </header>
+    {review ? <div className="ai-review-body">
+      <p className="ai-review-summary">{review.advice}</p>
+      {review.risks.length > 0 && <div className="ai-review-findings">
+        <span>KEY FINDINGS</span>
+        <ul>{review.risks.map((risk, index) => <li key={index}>{risk}</li>)}</ul>
+      </div>}
+      {review.recommendation && <div className="ai-review-recommendation">
+        <b>Recommendation</b>
+        <p>{review.recommendation}</p>
+      </div>}
+    </div> : failedMessage ? <div className="ai-review-body">
       <p role="status">{failedMessage}</p>
       <button type="button" className="module-secondary" onClick={() => { setFailedMessage(null); setAttempt(value => value + 1); }}>Retry AI review</button>
-    </> : <p role="status">Preparing AI review…</p>}
+    </div> : <div className="ai-review-body"><p role="status">Preparing AI review…</p></div>}
   </section>;
 }

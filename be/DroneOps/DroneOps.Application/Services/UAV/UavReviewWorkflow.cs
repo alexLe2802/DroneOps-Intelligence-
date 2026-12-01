@@ -57,8 +57,22 @@ public sealed class UavReviewWorkflow(AppDbContext db, INotificationService? not
         if (!manager && uav.Pilot.UserId != actor) throw new UnauthorizedAccessException("UAV is outside your scope.");
         var history = await db.UavReviewRequests.AsNoTracking().Where(x => x.UavId == id)
             .OrderByDescending(x => x.SubmittedAt).ThenByDescending(x => x.Id).ToListAsync(ct);
-        object View(UavReviewRequest row) => new { row.Id, row.Kind, row.Status, row.SubmittedBy, row.SubmittedAt,
-            row.BaseVersion, row.ReviewedBy, row.ReviewedAt, row.Reason,
+        var userIds = history
+            .SelectMany(x => new[] { x.SubmittedBy, x.ReviewedBy })
+            .Where(x => x.HasValue)
+            .Select(x => x!.Value)
+            .Distinct()
+            .ToList();
+        var userNames = userIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Users.AsNoTracking()
+                .Where(u => userIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => string.IsNullOrWhiteSpace(u.FullName) ? u.Email : u.FullName, ct);
+        object View(UavReviewRequest row) => new { row.Id, row.Kind, row.Status, row.SubmittedBy,
+            SubmittedByName = row.SubmittedBy.HasValue && userNames.TryGetValue(row.SubmittedBy.Value, out var sName) ? sName : null,
+            row.SubmittedAt, row.BaseVersion, row.ReviewedBy,
+            ReviewedByName = row.ReviewedBy.HasValue && userNames.TryGetValue(row.ReviewedBy.Value, out var rName) ? rName : null,
+            row.ReviewedAt, row.Reason,
             CurrentAtSubmission = ReadSnapshot(row.BaseInformationJson),
             Proposed = ReadSnapshot(row.ProposedInformationJson) };
         return new { uav.RegistryVersion, uav.Status, HasApprovedInformation = IsApproved(uav),

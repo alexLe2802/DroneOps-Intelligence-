@@ -14,10 +14,7 @@ export default function MissionValidationEvidence({ missionId, validation, histo
     <p role="status"><strong>Validation: {state}</strong>{state === "Stale" ? " — Outdated evidence; revalidate before approval." : historical ? " — Historical run; does not establish current clearance." : ""}</p>
     {validation && <>
       <dl>
-        <div><dt>Validation run</dt><dd>{validation.id ?? "Not recorded"}</dd></div>
-        <div><dt>Review request</dt><dd>{validation.updateRequestId ?? "Current mission"}</dd></div>
         <div><dt>Checked at</dt><dd>{validation.checkedAt ? formatVietnamDateTime(validation.checkedAt) : "Not recorded"}</dd></div>
-        <div><dt>Restriction revision</dt><dd>{validation.restrictionRevision || "Not recorded"}</dd></div>
       </dl>
       <p>{validation.message}</p>
       {battery && <section className={styles.batteryAdvisory} aria-label="Battery requirement">

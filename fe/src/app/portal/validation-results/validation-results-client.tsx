@@ -91,7 +91,7 @@ export default function ValidationResultsClient({ role, missionId, runId }: { ro
         : filteredMissions.length === 0 ? <div className={styles.noResults}><Search size={22} /><strong>No matching missions</strong><span>Try another mission name, ID or status.</span></div>
           : <ol className={styles.missions}>{filteredMissions.map((mission, index) => <li key={mission.id}>
             <span className={styles.sequence}>{String(index + 1).padStart(2, "0")}</span>
-            <div className={styles.missionIdentity}><h3>{mission.name}</h3><code>{mission.id}</code></div>
+            <div className={styles.missionIdentity}><h3>{mission.name}</h3></div>
             <span className={`${styles.missionStatus} ${missionStatusClass(mission.status)}`}>{normalizeStatus(mission.status)}</span>
             <Link className={styles.openAction} href={`/portal/validation-results?missionId=${encodeURIComponent(mission.id)}`}>OPEN VALIDATION <ArrowRight size={15} /></Link>
           </li>)}</ol>}

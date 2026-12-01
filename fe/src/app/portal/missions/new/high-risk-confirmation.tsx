@@ -40,7 +40,7 @@ export default function HighRiskConfirmation({ mission, busy, onClose, onConfirm
       </header>
       <div className={styles.body}>
         <p id="high-risk-description">{description}</p>
-        <div className={styles.mission}><span>MISSION</span><strong>{mission.name}</strong><small>{mission.id}</small></div>
+        <div className={styles.mission}><span>MISSION</span><strong>{mission.name}</strong></div>
         <div className={styles.metrics}>
           {weather && <><div><span>WEATHER RISK</span><strong className={styles.risk}>{weather.overallRisk}</strong></div>
             <div><span><Wind size={13} aria-hidden="true" /> MAX WIND</span><strong>{metric(weather.maxWindMetersPerSecond, "m/s")}</strong></div>

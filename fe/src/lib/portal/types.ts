@@ -24,6 +24,7 @@ export type PilotMission = {
   id: string;
   createdBy?: string;
   name: string;
+  uavName?: string | null;
   description: string | null;
   status: MissionStatus;
   uavId: string | null;
@@ -75,7 +76,7 @@ export type CreateMissionRequest = {
   endTime: string;
   waypoints: MissionWaypoint[];
 };
-export type MissionUpdateSummary = { requiresPilotConfirmation?: boolean; pilotConfirmedBy?: string | null; pilotConfirmedAt?: string | null; id: string; status: string; isInitial: boolean; createdAt: string; actorId: string; reviewedBy?: string | null; reviewedAt?: string | null; reason?: string | null; basePlan?: CreateMissionRequest | null; proposedPlan: CreateMissionRequest; validation?: MissionValidationResult | null };
+export type MissionUpdateSummary = { requiresPilotConfirmation?: boolean; pilotConfirmedBy?: string | null; pilotConfirmedAt?: string | null; id: string; status: string; isInitial: boolean; createdAt: string; actorId: string; actorName?: string | null; reviewedBy?: string | null; reviewedByName?: string | null; reviewedAt?: string | null; reason?: string | null; baseUavName?: string | null; proposedUavName?: string | null; basePlan?: CreateMissionRequest | null; proposedPlan: CreateMissionRequest; validation?: MissionValidationResult | null };
 export type MissionDetail = PilotMission & { planHash?: string; altitudeReference?: string | null; pendingUpdate?: MissionUpdateSummary | null; waypoints: MissionWaypoint[]; detailAvailable?: boolean; validation?: MissionValidationResult | null; latestValidation?: MissionValidationResult | null; flightReadiness?: string; preflightValidation?: MissionValidationResult | null };
 export type ManagerMission = MissionDetail & {
   createdBy: string;
@@ -350,7 +351,7 @@ export type MissionDecision = {
 
 export type UavStatus = "Pending" | "Active" | "Rejected" | "Inactive" | string;
 
-export type UavReview = { id: string; kind: string; status: string; submittedBy: string | null; submittedAt: string | null; baseVersion: number; reviewedBy: string | null; reviewedAt: string | null; reason: string | null; currentAtSubmission: Partial<CreateUavRequest>; proposed: CreateUavRequest };
+export type UavReview = { id: string; kind: string; status: string; submittedBy: string | null; submittedByName?: string | null; submittedAt: string | null; baseVersion: number; reviewedBy: string | null; reviewedByName?: string | null; reviewedAt: string | null; reason: string | null; currentAtSubmission: Partial<CreateUavRequest>; proposed: CreateUavRequest };
 export type UavReviewState = { registryVersion: number; status: string; hasApprovedInformation: boolean; current: CreateUavRequest; pending: UavReview | null; history: UavReview[]; legacyHistoryUnavailable: boolean };
 export type AssignedUav = {
   registryVersion: number; hasPendingProposal: boolean; hasApprovedInformation: boolean;
