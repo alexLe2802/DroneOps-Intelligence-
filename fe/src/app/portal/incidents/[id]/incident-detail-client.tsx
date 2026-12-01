@@ -141,6 +141,8 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
   const sourceId = textOf(evidence, "sourceId");
   const sourceTimestamp = incident.sourceTimestamp ?? textOf(evidence, "sourceTimestamp");
   const receivedAt = incident.receivedAt ?? textOf(evidence, "receivedAt");
+  const appliedRule = incident.appliedRule?.trim();
+  const threshold = incident.threshold ?? null;
   const handlingState = status === "open" ? "Awaiting operator or manager acknowledgement" : status === "acknowledged" ? "Acknowledged and under operational review" : "Resolution recorded; incident history is read-only";
   const canDraftResolution = isManager && status !== "resolved";
   const trimmedDraft = resolutionDraft.trim();
@@ -232,7 +234,11 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
           <MetricCard label="FLIGHT MODE" value={flightMode ?? "Not captured"} tone="cyan" />
         </div>
         <div className={styles.positionReadout}><span>LAST KNOWN FIX</span><b>{hasFix ? `${latitude.toFixed(5)} N, ${longitude!.toFixed(5)} E` : "Position not captured"}</b><small>SOURCE: {sourceId ?? "Unavailable"}</small></div>
-        <div className={styles.rulePanel}><span>APPLIED MONITORING RULE</span><b>{incident.appliedRule ?? "Rule unavailable"}</b><p>Threshold: {incident.threshold ?? "Not defined"}</p></div>
+        {(appliedRule || threshold !== null) && <div className={styles.rulePanel}>
+          <span>APPLIED MONITORING RULE</span>
+          {appliedRule && <b>{appliedRule}</b>}
+          {threshold !== null && <p>Threshold: {threshold}</p>}
+        </div>}
         <div className={styles.streamPanel}>
           <header><span>TELEMETRY EVIDENCE BUFFER</span><b>{entries.length} FIELDS</b></header>
           <div>{entries.length ? entries.map(([label, value]) => <p key={label}><span>{label}</span><code>{value}</code></p>) : <p className={styles.noEvidence}>No structured evidence was stored for this incident.</p>}</div>
