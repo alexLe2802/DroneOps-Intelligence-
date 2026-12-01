@@ -7,6 +7,7 @@
   --green: #176047;
   --danger: #922b21;
   --violet: #5b3cc4;
+  --amber: #744600;
   display: grid;
   gap: 16px;
   color: var(--color-ink, #0d1c2e);
@@ -197,14 +198,36 @@
 .focusIncidentTitle h2 { margin: 0; overflow: hidden; color: var(--color-ink); font: 650 17px/1.25 var(--font-body); text-overflow: ellipsis; white-space: nowrap; }
 .focusIncidentTitle > span { flex: 0 0 auto; color: var(--danger); font: 700 12px var(--font-mono); }
 
-.focusMetrics, .focusEvidence { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); }
+.focusMetrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); }
+.focusEvidence { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); }
 .focusMetric { min-width: 0; min-height: 82px; display: grid; align-content: center; gap: 6px; padding: 12px 14px; background: #ffffff; }
 .focusMetric span { color: var(--muted); font: 700 11px var(--font-mono); }
-.focusMetric b { overflow: hidden; font: 700 18px var(--font-mono); color: var(--color-ink); text-overflow: ellipsis; white-space: nowrap; }
+.focusMetric b { overflow-wrap: break-word; font: 700 15.5px/1.25 var(--font-mono); color: var(--color-ink); }
+.focusMetric b.cyan { color: var(--cyan); }
+.focusMetric b.green { color: var(--green); }
+.focusMetric b.danger { color: var(--danger); }
+.focusMetric b.violet { color: var(--violet); }
+.focusMetric b.amber { color: var(--amber); }
 .focusMetric i { width: 100%; height: 3px; border-radius: 999px; background: currentColor; opacity: 0.8; }
+.focusFindings { display: grid; gap: 6px; padding: 12px 16px; background: var(--panel-deep); border-top: 1px solid var(--line); }
+.focusFindings p { margin: 0; color: var(--color-ink); font: 400 13px/1.5 var(--font-body); padding-left: 10px; border-left: 2px solid var(--warning-border); }
+.noFixPanel {
+  flex: 1 1 auto;
+  min-height: 200px;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 8px;
+  padding: 20px;
+  background: var(--panel-deep);
+}
+.noFixPanel b { color: var(--color-ink); font: 650 14.5px var(--font-body); }
+.noFixPanel p { margin: 0; color: var(--muted); font: 400 13px/1.55 var(--font-body); }
+.noFixPanel a { color: var(--cyan); font: 600 13px var(--font-body); text-decoration: none; }
+.noFixPanel a:hover { text-decoration: underline; }
 .focusEvidence > div { min-width: 0; display: grid; gap: 4px; padding: 10px 14px; background: var(--panel-deep); }
 .focusEvidence span { color: var(--muted); font: 700 11px var(--font-mono); text-transform: uppercase; }
-.focusEvidence code { overflow: hidden; color: var(--green); font: 600 12.5px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.focusEvidence code { overflow-wrap: anywhere; color: var(--green); font: 600 12.5px/1.4 var(--font-mono); }
 .focusEvidence > p { grid-column: 1 / -1; margin: 0; padding: 12px 16px; background: var(--panel-deep); color: var(--muted); font-size: 13px; }
 .telemetryFocus > footer, .lastFixPanel > footer { padding: 10px 16px; border-top: 1px solid var(--line); background: var(--panel-deep); }
 .telemetryFocus > footer span, .lastFixPanel > footer span { min-width: 0; color: var(--muted); font: 500 12px var(--font-mono); }
@@ -232,10 +255,10 @@
 .searchForm button { padding: 0 16px; background: var(--primary); border-color: var(--primary); color: #ffffff; font-weight: 600; cursor: pointer; }
 .dateRange { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-.filterMatrix { display: grid; grid-template-columns: minmax(350px, 1fr) minmax(300px, 0.85fr) auto; gap: 16px; align-items: center; padding: 12px 16px; background: var(--panel-deep); }
+.filterMatrix { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 16px; background: var(--panel-deep); }
 .filterGroup { min-width: 0; display: flex; align-items: center; gap: 10px; }
 .filterGroup > span { flex: 0 0 auto; }
-.filterGroup > div { min-width: 0; display: flex; gap: 6px; overflow-x: auto; }
+.filterGroup > div { min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .filterGroup button, .filterActions button {
   min-height: 34px;
   padding: 0 12px;
@@ -337,24 +360,29 @@
 .mapPanel > header, .evidencePanel > header { padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--panel-deep); }
 .mapPanel h2, .evidencePanel h2 { margin: 4px 0 0; overflow: hidden; color: var(--color-ink); font: 650 18px/1.2 var(--font-body); text-overflow: ellipsis; white-space: nowrap; }
 .mapPanel header > b { color: var(--green); font: 700 12px var(--font-mono); }
-.mapStage { position: relative; height: 500px; overflow: hidden; background: #e8eef6; }
-.mapStageCompact { height: 240px; border-bottom: 1px solid var(--line); }
+.mapFrame { display: grid; }
+.mapStage { position: relative; height: 372px; overflow: hidden; background: #e8eef6; }
+.mapStageCompact { height: 220px; }
 .mapCanvas { width: 100%; height: 100%; filter: none; }
 .mapStage :global(.leaflet-control-zoom a) { background: rgba(255, 255, 255, 0.96); border-color: var(--outline); color: var(--color-ink); }
 .mapStage :global(.leaflet-control-attribution) { background: rgba(255, 255, 255, 0.9); color: var(--muted); font-size: 11px; }
+.mapHud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-deep);
+}
 .mapBanner, .mapCoordinates {
-  position: absolute;
-  z-index: 500;
-  top: 12px;
-  padding: 7px 12px;
-  border: 1px solid var(--outline);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.95);
-  color: var(--color-ink);
   font: 700 11.5px var(--font-mono);
 }
-.mapBanner { left: 12px; }
-.mapCoordinates { right: 12px; color: var(--primary); }
+.mapBanner { color: var(--color-ink); }
+.mapCoordinates { color: var(--primary); }
+.lastFixPanel .mapHud { border-bottom: 0; }
 .mapEmpty {
   position: absolute;
   z-index: 500;
@@ -402,6 +430,120 @@
 .pendingActions span { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 .detailError { margin: 12px; padding: 12px; border: 1px solid var(--error-border); border-radius: 8px; background: var(--error-bg); color: var(--danger); font-size: 13.5px; }
 
+.monitoringBar { display: grid; gap: 10px; }
+.monitoringAlertError {
+  padding: 10px 14px;
+  border: 1px solid var(--error-border);
+  border-radius: 8px;
+  background: var(--error-bg);
+  color: var(--danger);
+  font: 500 13px/1.45 var(--font-body);
+}
+.monitoringAlertSuccess {
+  padding: 10px 14px;
+  border: 1px solid var(--success-border);
+  border-radius: 8px;
+  background: var(--success-bg);
+  color: var(--green);
+  font: 500 13px/1.45 var(--font-body);
+}
+.monitoringGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.monitoringGrid.monitoringSingle { grid-template-columns: 1fr; }
+.monitoringCard {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.monitoringCard summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  padding: 10px 16px;
+  background: var(--panel-deep);
+  cursor: pointer;
+}
+.monitoringCard summary::-webkit-details-marker { display: none; }
+.monitoringCard summary span { color: var(--color-ink); font: 700 12px var(--font-mono); }
+.monitoringCard summary span::before { content: "▸ "; color: var(--cyan); }
+.monitoringCard[open] summary span::before { content: "▾ "; }
+.monitoringCard[open] summary { border-bottom: 1px solid var(--line); }
+.alertBadgeActive, .alertBadgeClear, .ruleBadge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font: 700 11.5px var(--font-mono);
+}
+.alertBadgeActive { background: var(--error-bg); color: var(--danger); border: 1px solid var(--error-border); }
+.alertBadgeClear { background: var(--surface-container); color: var(--muted); border: 1px solid var(--outline); }
+.ruleBadge { background: var(--primary-container); color: var(--primary); border: 1px solid #bfd7f5; }
+.monitoringCardBody { padding: 14px 16px; display: grid; gap: 14px; }
+.monitoringEmpty { margin: 0; color: var(--muted); font: 400 13.5px/1.5 var(--font-body); }
+.unreadAlertList { margin: 0; padding: 0 4px 0 0; list-style: none; display: grid; gap: 8px; max-height: 280px; overflow-y: auto; }
+.unreadAlertList li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-deep);
+}
+.unreadAlertList li > div { min-width: 0; display: grid; gap: 3px; }
+.unreadAlertList a { color: var(--cyan); font: 600 13.5px var(--font-body); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.unreadAlertList a:hover { text-decoration: underline; }
+.unreadAlertList small { color: var(--muted); font: 500 12px var(--font-mono); }
+.unreadAlertList button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--cyan);
+  font: 600 12.5px var(--font-body);
+  cursor: pointer;
+}
+.unreadAlertList button:hover { border-color: var(--cyan); background: var(--primary-container); }
+
+.rulesForm { display: grid; gap: 14px; }
+.rulesInputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+.rulesInputs label { min-width: 0; display: grid; gap: 5px; }
+.rulesInputs label span { color: var(--color-ink); font: 600 12.5px/1.35 var(--font-body); }
+.rulesInputs input {
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background: var(--panel-deep);
+  color: var(--color-ink);
+  font: 500 13.5px var(--font-mono);
+}
+.rulesInputs input:focus { background: #ffffff; border-color: var(--cyan); }
+.rulesActions { display: flex; justify-content: flex-end; }
+.rulesActions button {
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+  background: var(--primary);
+  color: #ffffff;
+  font: 600 13.5px var(--font-body);
+  cursor: pointer;
+}
+.rulesActions button:hover:not(:disabled) { background: var(--primary-hover); }
+.rulesActions button:disabled { opacity: 0.55; cursor: not-allowed; }
+.revisionHistory { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.revisionHistory span { color: var(--muted); font: 700 11px var(--font-mono); }
+.revisionHistory ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.revisionHistory li { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font: 500 12px var(--font-mono); }
+.revisionHistory code { color: var(--cyan); font: 600 12px var(--font-mono); }
+
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes markerPulse { 0% { transform: scale(0.8); opacity: 1; } 100% { transform: scale(1.65); opacity: 0; } }
 
@@ -417,8 +559,8 @@
   .rowAction { grid-column: 5; }
 }
 @media (max-width: 1050px) {
-  .summaryGrid { grid-template-columns: 1fr 1fr; }
-  .focusGrid, .filterPrimary, .filterMatrix, .detailGrid { grid-template-columns: 1fr; }
+  .summaryGrid, .rulesInputs { grid-template-columns: 1fr 1fr; }
+  .focusGrid, .filterPrimary, .filterMatrix, .detailGrid, .monitoringGrid { grid-template-columns: 1fr; }
   .columnHeader, .timeCell, .statusCell { display: none; }
   .incidentRow { grid-template-columns: 1.15fr 0.85fr 1fr auto; }
   .rowAction { grid-column: 4; }
@@ -426,7 +568,7 @@
 @media (max-width: 760px) {
   .heading { align-items: stretch; flex-direction: column; }
   .priorityBanner { grid-template-columns: 1fr; }
-  .summaryGrid, .detailFacts { grid-template-columns: 1fr; }
+  .summaryGrid, .detailFacts, .rulesInputs { grid-template-columns: 1fr; }
   .incidentRow { grid-template-columns: 1fr auto; gap: 10px; }
   .assetCell, .triggerCell { grid-column: 1 / -1; padding-left: 14px; }
   .rowAction { grid-column: 2; grid-row: 1; width: 96px; }

@@ -1,27 +1,36 @@
 "use client";
 
 import { apiInstant } from "@/lib/portal/vietnam-time";
+import {
+  asEvidenceRecord,
+  evidenceNumber,
+  evidenceText,
+  formatAppliedRuleName,
+  formatIncidentTypeLabel,
+  formatRuleThreshold,
+  incidentDescription,
+  isPreflightIncidentType,
+  parsePreflightEvidence,
+} from "@/lib/portal/incident-display";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import type { Account } from "@/lib/auth/types";
 import { getIncident, getIncidents } from "@/lib/portal/client";
-import { incidentDescription } from "@/lib/portal/incident-display";
 import type { IncidentDetail, IncidentItem, PagedIncidents } from "@/lib/portal/types";
 import MonitoringSettings from "./monitoring-settings";
-import IncidentMap from "./incident-map";
+import IncidentMap, { hasCoordinates } from "./incident-map";
 import styles from "./incident-management.module.css";
 
 const PAGE_SIZE = 6;
 const EMPTY_PAGE: PagedIncidents = { items: [], totalCount: 0, pageNumber: 1, pageSize: PAGE_SIZE, totalPages: 0 };
 const SEVERITIES = ["", "Critical", "High", "Warning", "Medium", "Low"];
 const STATUSES = ["", "Open", "Acknowledged", "Resolved"];
-const TYPES = ["", "LowBattery", "AltitudeExceeded", "SpeedExceeded", "GeofenceBreach", "CommunicationLoss"];
+const TYPES = ["", "LowBattery", "AltitudeExceeded", "SpeedExceeded", "GeofenceBreach", "CommunicationLoss", "PreflightValidation"];
 
 type Summary = { total: number; open: number; acknowledged: number; resolved: number };
 
 const keyOf = (value: string | null | undefined) => (value ?? "unknown").replace(/\s+/g, "").toLowerCase();
-const displayLabel = (value: string) => value.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
 const apiDate = (value: string, endOfDay = false) => value ? new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}+07:00`).toISOString() : undefined;
 
 function formatDate(value: string | null | undefined, includeTime = true) {
@@ -46,31 +55,6 @@ function relativeAge(value: string) {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
-function evidenceEntries(value: unknown): Array<[string, string]> {
-  if (value === null || value === undefined) return [];
-  if (typeof value !== "object" || Array.isArray(value)) return [["Evidence", String(value)]];
-  return Object.entries(value as Record<string, unknown>).slice(0, 10).map(([label, item]) => {
-    const rendered = item !== null && typeof item === "object" ? JSON.stringify(item) : String(item ?? "Unavailable");
-    return [displayLabel(label), rendered];
-  });
-}
-
-function evidenceRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
-function evidenceNumber(evidence: Record<string, unknown>, key: string): number | null {
-  const value = evidence[key];
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Number(value);
-  return null;
-}
-
-function evidenceText(evidence: Record<string, unknown>, key: string): string | null {
-  const value = evidence[key];
-  return typeof value === "string" && value.trim() ? value : null;
-}
-
 export default function IncidentManagementClient({ account }: { account: Account }) {
   const [data, setData] = useState<PagedIncidents>(EMPTY_PAGE);
   const [summary, setSummary] = useState<Summary>({ total: 0, open: 0, acknowledged: 0, resolved: 0 });
@@ -90,6 +74,8 @@ export default function IncidentManagementClient({ account }: { account: Account
   const [detailError, setDetailError] = useState("");
   const [refreshToken, setRefreshToken] = useState(0);
   const [dismissedPriorityId, setDismissedPriorityId] = useState("");
+
+  const isManager = account.role === "operation_manager";
 
   const loadSummary = useCallback(async () => {
     const [all, open, acknowledged, resolved] = await Promise.all([
@@ -130,6 +116,7 @@ export default function IncidentManagementClient({ account }: { account: Account
     const task = window.setTimeout(() => { void loadList(); }, 0);
     return () => window.clearTimeout(task);
   }, [loadList, refreshToken]);
+
   useEffect(() => {
     const task = window.setTimeout(() => {
       void loadSummary().catch(reason => setError(reason instanceof Error ? reason.message : "Unable to load incident summary."));
@@ -160,14 +147,40 @@ export default function IncidentManagementClient({ account }: { account: Account
 
   const selectedItem = useMemo(() => data.items.find(item => item.id === selectedId) ?? null, [data.items, selectedId]);
   const selected = detail ?? selectedItem;
-  const evidence = evidenceEntries(detail?.evidence);
-  const snapshot = evidenceRecord(detail?.evidence);
+  const snapshot = useMemo(() => asEvidenceRecord(detail?.evidence), [detail?.evidence]);
+  const preflight = useMemo(
+    () => (selected ? parsePreflightEvidence(selected.type, detail?.evidence) : null),
+    [detail?.evidence, selected],
+  );
+  const selectedIsPreflight = selected ? (Boolean(preflight) || isPreflightIncidentType(selected.type)) : false;
+
   const altitude = evidenceNumber(snapshot, "altitude");
+  const altitudeRef = evidenceText(snapshot, "altitudeReference");
   const speed = evidenceNumber(snapshot, "speed");
   const battery = evidenceNumber(snapshot, "batteryPercent");
   const heading = evidenceNumber(snapshot, "headingDegrees");
   const flightMode = evidenceText(snapshot, "flightMode");
-  const roleTitle = account.role === "operation_manager" ? "MANAGER SCOPE / ALL MISSION INCIDENTS" : "PILOT SCOPE / OWN MISSIONS";
+  const sourceId = evidenceText(snapshot, "sourceId");
+  const appliedRule = detail?.appliedRule?.trim() || evidenceText(snapshot, "appliedRule");
+  const threshold = detail?.threshold ?? evidenceNumber(snapshot, "threshold");
+  const formattedThreshold = formatRuleThreshold(appliedRule, threshold);
+
+  const selectedLat = evidenceNumber(snapshot, "latitude") ?? selected?.latitude ?? null;
+  const selectedLon = evidenceNumber(snapshot, "longitude") ?? selected?.longitude ?? null;
+  const selectedHasFix = hasCoordinates(selectedLat, selectedLon);
+
+  const telemetryHighlights: Array<readonly [string, string]> = [];
+  if (appliedRule) telemetryHighlights.push(["Monitoring Rule", formatAppliedRuleName(appliedRule)]);
+  if (formattedThreshold) telemetryHighlights.push(["Threshold", formattedThreshold]);
+  if (sourceId) telemetryHighlights.push(["Source", sourceId]);
+  if (flightMode) telemetryHighlights.push(["Flight Mode", flightMode]);
+  const voltage = evidenceNumber(snapshot, "batteryVoltageVolts");
+  if (voltage !== null) telemetryHighlights.push(["Voltage", `${voltage.toFixed(1)} V`]);
+  const temp = evidenceNumber(snapshot, "boardTemperatureCelsius");
+  if (temp !== null) telemetryHighlights.push(["Board Temp", `${temp.toFixed(1)} C`]);
+  const visibleTelemetryHighlights = telemetryHighlights.slice(0, 4);
+
+  const roleTitle = isManager ? "MANAGER SCOPE / ALL MISSIONS" : "PILOT SCOPE / OWN MISSIONS";
   const priorityIncident = data.items.find(item => keyOf(item.status) === "open" && ["critical", "high"].includes(keyOf(item.severity))) ?? null;
   const activeFilterCount = [search, severity, status, type, fromDate, toDate].filter(Boolean).length;
 
@@ -193,12 +206,29 @@ export default function IncidentManagementClient({ account }: { account: Account
     setPage(1);
   }
 
+  const preflightOutcome = preflight
+    ? (preflight.stale
+      ? "Stale"
+      : preflight.error
+        ? "Error"
+        : preflight.incomplete
+          ? "Incomplete"
+          : !preflight.isValid
+            ? "Blocked"
+            : preflight.warnings.length > 0
+              ? "Pass · Advisory"
+              : "Pass")
+    : "Unavailable";
+
   return <div className={styles.registry}>
-    <MonitoringSettings manager={account.role === "operation_manager"} />
     <header className={styles.heading}>
       <div>
-        <h1>Tactical Incidents &amp; Operational Anomaly Log</h1>
-        <p>Real-time anomaly detection, spatial evidence, and operational incident handling.</p>
+        <h1>{isManager ? "Incident Management" : "My Incidents"}</h1>
+        <p>
+          {isManager
+            ? "Fleet-wide anomaly detection, spatial evidence, detector rules, and incident resolution."
+            : "Incident reports, safety alerts, and pre-flight advisories for your assigned missions."}
+        </p>
       </div>
       <div className={styles.headingTools}>
         <span><i /> API LINK ACTIVE</span>
@@ -215,6 +245,8 @@ export default function IncidentManagementClient({ account }: { account: Account
       <button type="button" className={styles.dismissPriority} aria-label="Dismiss priority incident alert" title="Dismiss alert" onClick={() => setDismissedPriorityId(priorityIncident.id)}>&times;</button>
     </section>}
 
+    <MonitoringSettings manager={isManager} />
+
     {error && <div className={styles.errorBanner} role="alert"><span>{error}</span><button type="button" onClick={() => setRefreshToken(value => value + 1)}>RETRY</button></div>}
 
     <section className={styles.summaryGrid} aria-label="Incident summary">
@@ -227,26 +259,128 @@ export default function IncidentManagementClient({ account }: { account: Account
     <section className={styles.focusGrid} aria-label="Selected incident telemetry overview">
       <article className={styles.telemetryFocus}>
         <header>
-          <div><span>ACTIVE TELEMETRY SNAPSHOT</span><b>{selected ? `// ${selected.id.slice(0, 8).toUpperCase()}` : "// NO RECORD"}</b></div>
+          <div>
+            <span>{selectedIsPreflight ? "PRE-FLIGHT CHECK SUMMARY" : "ACTIVE TELEMETRY SNAPSHOT"}</span>
+            <b>{selected ? `// ${selected.id.slice(0, 8).toUpperCase()}` : "// NO RECORD"}</b>
+          </div>
           {selected && <Link href={`/portal/incidents/${selected.id}`}>OPEN INVESTIGATION</Link>}
         </header>
-        {detailLoading ? <RegistryState title="READING TELEMETRY SNAPSHOT" description="Retrieving immutable evidence for the selected incident." compact /> : detailError ? <div className={styles.focusError}>{detailError}</div> : selected ? <>
-          <div className={styles.focusIncidentTitle}><div><StatusBadge value={selected.severity} /><h2>{selected.title}</h2></div><span>{displayLabel(selected.type).toUpperCase()}</span></div>
-          <div className={styles.focusMetrics}>
-            <FocusMetric label="ALTITUDE (AGL)" value={altitude === null ? "NOT CAPTURED" : `${altitude.toFixed(1)} m`} tone="cyan" />
-            <FocusMetric label="GROUND SPEED" value={speed === null ? "NOT CAPTURED" : `${speed.toFixed(1)} m/s`} tone="green" />
-            <FocusMetric label="BATTERY" value={battery === null ? "NOT CAPTURED" : `${battery.toFixed(0)}%`} tone={battery !== null && battery <= 20 ? "danger" : "violet"} />
-            <FocusMetric label="HEADING" value={heading === null ? "NOT CAPTURED" : `${heading.toFixed(0)} deg`} tone="amber" />
-          </div>
-          <div className={styles.focusEvidence}>{evidence.length ? evidence.slice(0, 4).map(([label, value]) => <div key={label}><span>{label}</span><code>{value}</code></div>) : <p>No structured telemetry evidence was returned.</p>}</div>
-          <footer><span>MISSION <b>{selected.missionName || selected.missionId}</b></span><span>UAV <b>{selected.uavCode ?? "UNASSIGNED"}</b></span><span>MODE <b>{flightMode ?? "UNAVAILABLE"}</b></span><span>DETECTED <b>{formatDate(selected.createdAt)}</b></span></footer>
-        </> : <RegistryState title="NO ACTIVE INCIDENT VECTOR" description="Select an incident record to inspect its telemetry snapshot." compact />}
+        {detailLoading ? (
+          <RegistryState title="READING INCIDENT SNAPSHOT" description="Retrieving immutable evidence for the selected incident." compact />
+        ) : detailError ? (
+          <div className={styles.focusError}>{detailError}</div>
+        ) : selected ? (
+          selectedIsPreflight && preflight ? (
+            <>
+              <div className={styles.focusIncidentTitle}>
+                <div><StatusBadge value={selected.severity} /><h2>{selected.title}</h2></div>
+                <span>{formatIncidentTypeLabel(selected.type).toUpperCase()}</span>
+              </div>
+              <div className={styles.focusMetrics}>
+                <FocusMetric
+                  label="OUTCOME"
+                  value={preflightOutcome}
+                  tone={!preflight.isValid ? "danger" : preflight.warnings.length > 0 ? "amber" : "green"}
+                />
+                <FocusMetric
+                  label="BLOCKING ISSUES"
+                  value={`${preflight.issues.length}`}
+                  tone={preflight.issues.length > 0 ? "danger" : "green"}
+                />
+                <FocusMetric
+                  label="WEATHER RISK"
+                  value={preflight.weather?.overallRisk ?? "UNAVAILABLE"}
+                  tone={preflight.weather?.overallRisk.toLowerCase() === "high" ? "danger" : "amber"}
+                />
+                <FocusMetric
+                  label="BATTERY ESTIMATE"
+                  value={preflight.battery?.requiredPercent !== null && preflight.battery?.requiredPercent !== undefined
+                    ? `${preflight.battery.requiredPercent.toFixed(1)}%`
+                    : "UNAVAILABLE"}
+                  tone="violet"
+                />
+              </div>
+              <div className={styles.focusFindings}>
+                {(preflight.issues.length > 0 || preflight.warnings.length > 0) ? (
+                  [...preflight.issues, ...preflight.warnings].slice(0, 3).map(item => (
+                    <p key={item}>{item}</p>
+                  ))
+                ) : (
+                  <p>{incidentDescription(selected.description) || "No additional pre-flight findings recorded."}</p>
+                )}
+              </div>
+              <footer>
+                <span>MISSION <b>{selected.missionName || selected.missionId}</b></span>
+                <span>UAV <b>{selected.uavCode ?? "UNASSIGNED"}</b></span>
+                <span>STAGE <b>{preflight.stage}</b></span>
+                <span>CHECKED <b>{formatDate(preflight.checkedAt ?? selected.createdAt)}</b></span>
+              </footer>
+            </>
+          ) : (
+            <>
+              <div className={styles.focusIncidentTitle}>
+                <div><StatusBadge value={selected.severity} /><h2>{selected.title}</h2></div>
+                <span>{formatIncidentTypeLabel(selected.type).toUpperCase()}</span>
+              </div>
+              <div className={styles.focusMetrics}>
+                <FocusMetric
+                  label={altitudeRef ? `ALTITUDE (${altitudeRef.toUpperCase()})` : "ALTITUDE"}
+                  value={altitude === null ? "NOT CAPTURED" : `${altitude.toFixed(1)} m`}
+                  tone="cyan"
+                />
+                <FocusMetric label="GROUND SPEED" value={speed === null ? "NOT CAPTURED" : `${speed.toFixed(1)} m/s`} tone="green" />
+                <FocusMetric label="BATTERY" value={battery === null ? "NOT CAPTURED" : `${battery.toFixed(0)}%`} tone={battery !== null && battery <= 20 ? "danger" : "violet"} />
+                <FocusMetric label="HEADING" value={heading === null ? "NOT CAPTURED" : `${heading.toFixed(0)} deg`} tone="amber" />
+              </div>
+              <div className={styles.focusEvidence}>
+                {visibleTelemetryHighlights.length ? visibleTelemetryHighlights.map(([label, value]) => (
+                  <div key={label}><span>{label}</span><code>{value}</code></div>
+                )) : (
+                  <p>{incidentDescription(selected.description) || "No supplementary telemetry metadata recorded."}</p>
+                )}
+              </div>
+              <footer>
+                <span>MISSION <b>{selected.missionName || selected.missionId}</b></span>
+                <span>UAV <b>{selected.uavCode ?? "UNASSIGNED"}</b></span>
+                <span>MODE <b>{flightMode ?? "NOT CAPTURED"}</b></span>
+                <span>DETECTED <b>{formatDate(selected.createdAt)}</b></span>
+              </footer>
+            </>
+          )
+        ) : (
+          <RegistryState title="NO INCIDENT SELECTED" description="Select an incident record below to inspect its snapshot." compact />
+        )}
       </article>
 
       <article className={styles.lastFixPanel}>
-        <header><div><span>LAST KNOWN FIX</span><b>{selected?.uavCode ?? "NO UAV"}</b></div><small>{selected && selected.latitude !== null && selected.longitude !== null ? "POSITION RECORDED" : "POSITION UNAVAILABLE"}</small></header>
-        <IncidentMap latitude={selected?.latitude ?? null} longitude={selected?.longitude ?? null} uavCode={selected?.uavCode ?? null} compact />
-        <footer><span>AIRFRAME <b>{selected?.uavName ?? "Unavailable"}</b></span><span>STATUS <b>{selected?.status ?? "No record"}</b></span></footer>
+        <header>
+          <div>
+            <span>{selectedIsPreflight ? "PRE-FLIGHT CONTEXT" : "LAST KNOWN FIX"}</span>
+            <b>{selected?.uavCode ?? "NO UAV"}</b>
+          </div>
+          <small>{selectedHasFix ? "POSITION RECORDED" : selectedIsPreflight ? "NO FLIGHT TELEMETRY" : "NO GPS FIX"}</small>
+        </header>
+        {selected && selectedHasFix ? (
+          <IncidentMap latitude={selectedLat} longitude={selectedLon} uavCode={selected.uavCode} compact />
+        ) : (
+          <div className={styles.noFixPanel}>
+            <b>{selectedIsPreflight ? "Pre-flight validation record" : "No GPS coordinates captured"}</b>
+            <p>
+              {selectedIsPreflight
+                ? "Pre-flight checks inspect route, weather, and endurance before takeoff. Flight telemetry is not generated at this stage."
+                : "No valid latitude or longitude was present in this incident snapshot."}
+            </p>
+            {selected && selectedIsPreflight && (
+              <Link href={`/portal/validation-results?missionId=${encodeURIComponent(selected.missionId)}`}>
+                View Validation Results &rarr;
+              </Link>
+            )}
+          </div>
+        )}
+        <footer>
+          <span>AIRFRAME <b>{selected?.uavName ?? "Unavailable"}</b></span>
+          <span>STATUS <b>{selected?.status ?? "No record"}</b></span>
+        </footer>
       </article>
     </section>
 
@@ -256,7 +390,12 @@ export default function IncidentManagementClient({ account }: { account: Account
           <label><span>SEARCH REGISTRY</span><input value={searchInput} onChange={event => setSearchInput(event.target.value)} placeholder="Incident title or description" /></label>
           <button type="submit">SEARCH</button>
         </form>
-        <label className={styles.typeFilter}><span>ANOMALY TYPE</span><select value={type} onChange={event => { setType(event.target.value); setPage(1); }}>{TYPES.map(item => <option key={item || "all"} value={item}>{item ? displayLabel(item) : "All anomaly types"}</option>)}</select></label>
+        <label className={styles.typeFilter}>
+          <span>ANOMALY TYPE</span>
+          <select value={type} onChange={event => { setType(event.target.value); setPage(1); }}>
+            {TYPES.map(item => <option key={item || "all"} value={item}>{item ? formatIncidentTypeLabel(item) : "All incident types"}</option>)}
+          </select>
+        </label>
         <div className={styles.dateRange}>
           <label><span>FROM</span><input type="date" value={fromDate} max={toDate || undefined} onChange={event => { setFromDate(event.target.value); setPage(1); }} /></label>
           <label><span>TO</span><input type="date" value={toDate} min={fromDate || undefined} onChange={event => { setToDate(event.target.value); setPage(1); }} /></label>
@@ -272,7 +411,7 @@ export default function IncidentManagementClient({ account }: { account: Account
     <section className={styles.tablePanel} aria-busy={loading}>
       <header className={styles.tableHeader}>
         <div><span>ACTIVE INCIDENT REGISTRY</span><b>{data.totalCount} RECORD{data.totalCount === 1 ? "" : "S"}</b></div>
-        <small>SELECT A RECORD TO INSPECT SPATIAL AND TELEMETRY EVIDENCE</small>
+        <small>SELECT A RECORD TO INSPECT EVIDENCE AND HANDLING STATUS</small>
       </header>
       <div className={styles.columnHeader}><span>INCIDENT / SEVERITY</span><span>ASSET &amp; MISSION</span><span>TRIGGER SNAPSHOT</span><span>TIMESTAMP</span><span>STATUS</span><span>ACTION</span></div>
       {loading ? <RegistryState title="LOADING INCIDENT CHANNEL" description="Retrieving scoped incident records from the backend." /> : data.items.length ? <div className={styles.incidentRows}>
@@ -283,7 +422,6 @@ export default function IncidentManagementClient({ account }: { account: Account
         <div><button type="button" onClick={() => setPage(value => Math.max(1, value - 1))} disabled={page <= 1 || loading} aria-label="Previous page">&#8249;</button><b>PAGE {data.pageNumber || 1} / {Math.max(1, data.totalPages)}</b><button type="button" onClick={() => setPage(value => value + 1)} disabled={page >= data.totalPages || loading} aria-label="Next page">&#8250;</button></div>
       </footer>
     </section>
-
   </div>;
 }
 
@@ -313,10 +451,21 @@ function FocusMetric({ label, value, tone }: { label: string; value: string; ton
 
 function IncidentRow({ item, selected, onSelect }: { item: IncidentItem; selected: boolean; onSelect: () => void }) {
   const severityKey = keyOf(item.severity);
+  const preflightRow = isPreflightIncidentType(item.type);
   return <article className={`${styles.incidentRow} ${selected ? styles.selected : ""}`} role="button" tabIndex={0} aria-pressed={selected} onClick={onSelect} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(); } }}>
     <div className={styles.incidentIdentity}><span className={`${styles.severityLine} ${styles[`severity${severityKey}`] ?? ""}`} /><div><small>{item.id.slice(0, 8).toUpperCase()}</small><h3>{item.title}</h3><b className={styles[`severity${severityKey}`]}>{item.severity.toUpperCase()}</b></div></div>
     <div className={styles.assetCell}><strong>{item.uavCode ?? "UNASSIGNED"}</strong><span>{item.uavName ?? "UAV name unavailable"}</span><small>MISSION: {item.missionName || item.missionId.slice(0, 8)}</small></div>
-    <div className={styles.triggerCell}><b>{displayLabel(item.type)}</b><span>{incidentDescription(item.description) || "No description supplied"}</span><small>{item.latitude !== null && item.longitude !== null ? `${item.latitude.toFixed(4)}, ${item.longitude.toFixed(4)}` : "POSITION UNAVAILABLE"}</small></div>
+    <div className={styles.triggerCell}>
+      <b>{formatIncidentTypeLabel(item.type)}</b>
+      <span>{incidentDescription(item.description) || "No description supplied"}</span>
+      <small>
+        {item.latitude !== null && item.longitude !== null
+          ? `${item.latitude.toFixed(4)}, ${item.longitude.toFixed(4)}`
+          : preflightRow
+            ? "Pre-flight check (no GPS)"
+            : "No GPS fix recorded"}
+      </small>
+    </div>
     <div className={styles.timeCell}><strong>{formatDate(item.createdAt)}</strong><span>{relativeAge(item.createdAt)}</span></div>
     <div className={styles.statusCell}><StatusBadge value={item.status} /><small>{item.resolvedAt ? `CLOSED ${formatDate(item.resolvedAt, false)}` : item.acknowledgedAt ? `ACK ${formatDate(item.acknowledgedAt, false)}` : "UNACKNOWLEDGED"}</small></div>
     <div className={styles.rowAction}><Link href={`/portal/incidents/${item.id}`} onClick={event => event.stopPropagation()}>VIEW DETAILS</Link></div>

@@ -85,11 +85,15 @@ export default function IncidentMap({ latitude, longitude, uavCode, compact = fa
   }, [latitude, longitude, ready, uavCode]);
 
   const positioned = hasCoordinates(latitude, longitude);
-  return <div className={`${styles.mapStage} ${compact ? styles.mapStageCompact : ""}`}>
-    <div ref={containerRef} className={styles.mapCanvas} />
-    <div className={styles.mapBanner}>{positioned ? `${uavCode ?? "UAV"} / RECORDED INCIDENT FIX` : "POSITION DATA UNAVAILABLE"}</div>
-    <div className={styles.mapCoordinates}>{positioned ? `${latitude.toFixed(5)} N / ${longitude!.toFixed(5)} E` : "NO LATITUDE / LONGITUDE RETURNED"}</div>
-    {!positioned && <div className={styles.mapEmpty}><b>NO SPATIAL FIX</b><span>This incident has no recorded coordinates.</span></div>}
-    {error && <div className={styles.mapError} role="alert">{error}</div>}
+  return <div className={styles.mapFrame}>
+    <div className={`${styles.mapStage} ${compact ? styles.mapStageCompact : ""}`}>
+      <div ref={containerRef} className={styles.mapCanvas} />
+      {!positioned && <div className={styles.mapEmpty}><b>NO SPATIAL FIX</b><span>This incident has no recorded coordinates.</span></div>}
+      {error && <div className={styles.mapError} role="alert">{error}</div>}
+    </div>
+    <div className={styles.mapHud}>
+      <span className={styles.mapBanner}>{positioned ? `${uavCode ?? "UAV"} / RECORDED INCIDENT FIX` : "POSITION DATA UNAVAILABLE"}</span>
+      <span className={styles.mapCoordinates}>{positioned ? `${latitude.toFixed(5)} N / ${longitude!.toFixed(5)} E` : "NO LATITUDE / LONGITUDE RETURNED"}</span>
+    </div>
   </div>;
 }
