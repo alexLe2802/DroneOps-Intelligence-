@@ -26,6 +26,7 @@ export default function LiveMap({ missionId, telemetry, waypoints, sequence, rec
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Leaflet.Map | null>(null);
   const aircraftRef = useRef<Leaflet.Marker | null>(null);
+  const aircraftIconStateRef = useRef<typeof linkState | null>(null);
   const routeLayersRef = useRef<Leaflet.Polyline[]>([]);
   const waypointLayersRef = useRef<Leaflet.CircleMarker[]>([]);
   const centeredViewRef = useRef("");
@@ -148,17 +149,19 @@ export default function LiveMap({ missionId, telemetry, waypoints, sequence, rec
     void import("leaflet").then(({ default: L }) => {
       if (cancelled || mapRef.current !== map || !hasPosition(telemetry)) return;
       const position: Leaflet.LatLngExpression = [telemetry.latitude, telemetry.longitude];
-      const icon = L.divIcon({
+      const createIcon = () => L.divIcon({
         className: styles.aircraftIconShell,
         html: `${livePosition ? `<span class="${styles.aircraftPulse}"></span>` : ""}<span class="${styles.aircraftIcon} ${livePosition ? "" : linkState === "offline" ? styles.aircraftOffline : styles.aircraftStale}">${livePosition ? "UAV" : linkState === "offline" ? "OFF" : "STALE"}</span>`,
         iconSize: [52, 52],
         iconAnchor: [26, 26],
       });
       if (!aircraftRef.current) {
-        aircraftRef.current = L.marker(position, { zIndexOffset: 1000, icon }).addTo(map);
+        aircraftRef.current = L.marker(position, { zIndexOffset: 1000, icon: createIcon() }).addTo(map);
       } else {
-        aircraftRef.current.setLatLng(position).setIcon(icon);
+        aircraftRef.current.setLatLng(position);
+        if (aircraftIconStateRef.current !== linkState) aircraftRef.current.setIcon(createIcon());
       }
+      aircraftIconStateRef.current = linkState;
       aircraftRef.current.unbindTooltip();
       if (!livePosition) {
         const label = document.createElement("span");
@@ -193,8 +196,8 @@ export default function LiveMap({ missionId, telemetry, waypoints, sequence, rec
   return <div className={styles.mapStage}>
     <div ref={containerRef} className={styles.mapCanvas} />
     <div className={styles.mapTopLeft}>AIRSPACE MAP · {hasPosition(telemetry) ? livePosition ? "LIVE POSITION" : "LAST KNOWN POSITION" : "POSITION UNAVAILABLE"}</div>
-    <div className={styles.mapTopRight} data-state={linkState}><i /> DRONE {linkState.toUpperCase()}</div>
-    {hasPosition(telemetry) && !livePosition && <div className={styles.mapLastKnown} role="status">{linkState === "offline" ? "Drone disconnected." : "Position data has not updated recently."} Marker shows last known position received at {formatWeatherTime(telemetry.sourceTimestamp)}.</div>}
+    <div className={styles.mapTopRight} data-state={linkState}><i /> {streamLive ? `TELEMETRY ${linkState.toUpperCase()}` : "LIVE STREAM UNAVAILABLE"}</div>
+    {hasPosition(telemetry) && !livePosition && <div className={styles.mapLastKnown} role="status">Last known position · {formatWeatherTime(telemetry.sourceTimestamp)}</div>}
     <div className={styles.airspaceLegend} aria-label="Airspace restrictions"><span><i style={{ background: "#dc2626" }} /> Prohibited airspace</span><span><i style={{ background: "#d97706" }} /> Restricted airspace</span>{airspaceState !== "loaded" && <small role="status">{airspaceState === "loading" ? "Loading airspace…" : airspaceState === "empty" ? "No restriction data available" : "Airspace could not be loaded. Reload the page to retry."}</small>}</div>
     {!hasPosition(telemetry) && !noSpatialData && <div className={styles.mapError} role="status">UAV position unavailable</div>}
     {noSpatialData && <div className={styles.mapEmpty}><b>NO SPATIAL TELEMETRY</b><span>Waiting for a valid UAV position.</span></div>}
