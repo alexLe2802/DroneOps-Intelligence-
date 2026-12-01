@@ -409,10 +409,10 @@ export type FlightHistoryItem = {
   missionId: string; missionName: string; status: string; uavId: string | null;
   uavName: string; uavCode: string; pilotName: string; startTime: string | null;
   endTime: string | null; durationMinutes: number; totalIncidents: number; hasReport: boolean;
-  reportStatus?: string; reportRevision: number | null; telemetryCoverageComplete?: boolean;
+  flightStartedAt?: string | null; reportStatus?: string; reportRevision: number | null; telemetryCoverageComplete?: boolean;
 };
 export type OperationalAnalytics = {
-  totalFlights: number; completedFlights: number; abortedOrFailedFlights: number;
+  totalFlights: number; completedFlights: number; abortedOrFailedFlights: number; cancelledMissions?: number;
   totalFlightHours: number; totalDistanceKilometers: number; totalIncidentsRecorded: number;
   successRatePercentage: number | null; completionRateStatus: "Available" | "Unavailable";
   reportsAvailable: number; reportsExcluded: number;

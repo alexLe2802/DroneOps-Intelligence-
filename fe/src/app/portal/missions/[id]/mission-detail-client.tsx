@@ -3,6 +3,7 @@
 import { formatVietnamDateTime } from "@/lib/portal/vietnam-time";
 
 import Link from "next/link";
+import { archiveHref } from "@/lib/portal/analytics-scope";
 import { useRouter } from "next/navigation";
 import { formatAutomaticLimits } from "@/lib/portal/automatic-flight-limits";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -246,7 +247,12 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
         <div className="mission-title-line"><h1>{mission.name}</h1><span className={`status status-${currentStatus}`}>{formatStatus(mission.status)}</span></div>
         <p>{mission.description ?? "No mission description has been provided."}</p>
       </div>
-      <div className="heading-actions"><Link className="module-secondary module-link" href={isManager ? "/portal/mission-planning" : "/portal/missions"}>&lt; {isManager ? "MISSION PLANNING" : "MY MISSIONS"}</Link>{canEdit && <Link className="module-primary module-link" href={`/portal/missions/${mission.id}/edit`}>EDIT PLAN</Link>}{actions?.review && <Link className="module-primary module-link" href={`/portal/mission-approvals?missionId=${encodeURIComponent(mission.id)}`}>REVIEW REQUEST</Link>}</div>
+      <div className="heading-actions">
+        <Link className="module-secondary module-link" href={isManager ? "/portal/mission-planning" : "/portal/missions"}>&lt; {isManager ? "MISSION PLANNING" : "MY MISSIONS"}</Link>
+        {canEdit && <Link className="module-primary module-link" href={`/portal/missions/${mission.id}/edit`}>EDIT PLAN</Link>}
+        {actions?.review && <Link className="module-primary module-link" href={`/portal/mission-approvals?missionId=${encodeURIComponent(mission.id)}`}>REVIEW REQUEST</Link>}
+        {currentStatus === "cancelled" && <Link className="module-secondary module-link" href={archiveHref(new URLSearchParams({ missionId: mission.id }))}>VIEW IN FLIGHT HISTORY</Link>}
+      </div>
     </header>
     {mission.automaticFlightRequested && <p className="form-warning" role="status">Automatic flight preparation requested. Keep the pilot portal open and the bound drone connected for the five-minute confirmation prompt. Aircraft launch commands are not enabled.</p>}
     {mission.detailAvailable === false && <p className="api-pending-banner" role="status"><b>MISSION DETAIL API PENDING</b> Showing the available mission summary. Route and waypoint data will appear when the backend returns a response from GET /api/missions/{mission.id}.</p>}

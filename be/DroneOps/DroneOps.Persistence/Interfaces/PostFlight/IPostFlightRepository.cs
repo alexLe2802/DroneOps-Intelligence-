@@ -14,7 +14,7 @@ public interface IPostFlightRepository
         CancellationToken cancellationToken = default);
 
     // Nhận các kiểu dữ liệu nguyên thủy chuẩn kiến trúc Persistence
-    Task<(List<Mission> Items, int TotalCount)> GetFlightHistoryAsync(
+    Task<(List<FlightHistoryRecord> Items, int TotalCount)> GetFlightHistoryAsync(
         int pageNumber,
         int pageSize,
         string? search = null,
@@ -62,7 +62,7 @@ public interface IPostFlightRepository
 
     Task UpdateMissionAsync(Mission mission, CancellationToken cancellationToken = default);
 
-    Task<List<Mission>> GetStartedMissionsAsync(
+    Task<List<FlightHistoryRecord>> GetOperationalMissionsAsync(
         DateTime? fromDate, DateTime? toDate, Guid? uavId, Guid? missionId,
         Guid? pilotUserId, CancellationToken cancellationToken = default);
 
@@ -71,7 +71,14 @@ public interface IPostFlightRepository
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }
 
-public sealed record OverdueMissionSyncResult(int CompletedMissions, int CancelledMissions);
+public sealed class FlightHistoryRecord
+{
+    public required Mission Mission { get; init; }
+    public DateTime? FlightStartedAt { get; init; }
+    public bool IsStarted { get; init; }
+}
+
+public sealed record OverdueMissionSyncResult(int FinalizedMissions, int CancelledMissions);
 
 public sealed record CompletionClaimResult(
     string Outcome,

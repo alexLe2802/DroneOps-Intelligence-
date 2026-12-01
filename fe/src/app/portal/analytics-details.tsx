@@ -8,6 +8,8 @@ import styles from "./analytics.module.css";
 export default function AnalyticsDetails({ data, scope }: { data: OperationalAnalytics; scope: string }) {
   const c = data.missingCoverage;
   const newestFirst = [...data.completionTrend].sort((a, b) => b.date.localeCompare(a.date));
+  const cancelledScope = new URLSearchParams(analyticsQuery(new URLSearchParams(scope)));
+  cancelledScope.set("status", "Cancelled");
   function dayLink(day: string) {
     const params = new URLSearchParams(analyticsQuery(new URLSearchParams(scope))); params.set("fromDate", day); params.set("toDate", day);
     return archiveHref(params);
@@ -17,7 +19,13 @@ export default function AnalyticsDetails({ data, scope }: { data: OperationalAna
     <p>Completion = {data.completedFlights} completed / {data.totalFlights} started flights.
       {data.successRatePercentage == null ? " Unavailable: no started flights in this window." : ` ${data.successRatePercentage.toFixed(1)}%.`}
       {" "}A non-completed flight may still be active; this is not a safety score.</p>
-    <p>Window: {data.fromDate || "All recorded starts"} — {data.toDate || "Latest recorded start"} · {data.contract.windowBasis} · {data.contract.windowTimeZone}.
+    {data.cancelledMissions != null && <p>
+      {data.cancelledMissions > 0
+        ? <Link href={archiveHref(cancelledScope)}>Cancelled missions ({data.cancelledMissions})</Link>
+        : <>Cancelled missions (0)</>}
+      {" "}Cancellations without a confirmed flight are counted by scheduled start and excluded from the completion rate.
+    </p>}
+    <p>Window: {data.fromDate || "All start dates"} — {data.toDate || "Latest start date"} · {data.contract.windowTimeZone}.
       Date filters use UTC calendar days; flight timestamps elsewhere use GMT+7.</p>
     <p>Duration: {data.reportsAvailable ? `${data.totalFlightHours.toFixed(2)} ${data.contract.units.totalFlightHours}` : "Unavailable — no available reports"}.
       {" "}Recorded distance: {c.validDistanceSegments ? `${data.totalDistanceKilometers.toFixed(2)} ${data.contract.units.totalDistanceKilometers}` : "Unavailable — no valid GPS segments"}.</p>
