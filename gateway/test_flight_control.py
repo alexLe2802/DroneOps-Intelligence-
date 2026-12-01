@@ -387,25 +387,54 @@ class FlightControlTests(unittest.TestCase):
         self.response('Arm', serverNow=(dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=4)).isoformat())
         self.link.mav.command_long_send.assert_not_called()
 
-    def test_sitl_firmware_flag_is_opt_in_and_localhost_only(self):
+    def test_multi_firmware_arducopter_support_and_legacy_cm_params(self):
         from gateway import is_local_sitl_device
-        self.assertTrue(self.control._supported_firmware_version('4.7.1'))
-        self.assertFalse(self.control._supported_firmware_version('4.8.0'))
-        self.assertTrue(self.control._supported_sw_version(0x04070100))
-        self.assertFalse(self.control._supported_sw_version(0x04080000))
-        sitl = FlightControl(1, 1, self.bridge, enabled=True, clock=lambda: self.now, allow_sitl_firmware=True)
-        self.assertTrue(sitl._supported_firmware_version('4.7.1'))
-        self.assertTrue(sitl._supported_firmware_version('4.7.3'))
-        self.assertTrue(sitl._supported_firmware_version('4.8.0'))
-        self.assertFalse(sitl._supported_firmware_version('4.6.0'))
-        self.assertTrue(sitl._supported_sw_version(0x04080000))
-        self.assertFalse(sitl._supported_sw_version(0x04060000))
+        for supported, raw in (
+            ('4.3.7', 0x04030700),
+            ('4.4.4', 0x04040400),
+            ('4.5.7', 0x04050700),
+            ('4.6.2', 0x04060200),
+            ('4.7.1', 0x04070100),
+            ('4.8.0', 0x04080000),
+        ):
+            self.assertTrue(self.control._supported_firmware_version(supported), supported)
+            self.assertTrue(self.control._supported_sw_version(raw), supported)
+        for unsupported, raw in (
+            ('4.2.3', 0x04020300),
+            ('4.9.0', 0x04090000),
+            ('3.6.12', 0x03060C00),
+            ('5.0.0', 0x05000000),
+        ):
+            self.assertFalse(self.control._supported_firmware_version(unsupported), unsupported)
+            self.assertFalse(self.control._supported_sw_version(raw), unsupported)
         self.assertTrue(is_local_sitl_device('tcp:127.0.0.1:5762'))
         self.assertTrue(is_local_sitl_device('udpin:127.0.0.1:14551'))
         self.assertTrue(is_local_sitl_device('tcp:localhost:5762'))
         self.assertFalse(is_local_sitl_device('COM3'))
         self.assertFalse(is_local_sitl_device('/dev/ttyACM0'))
         self.assertFalse(is_local_sitl_device('udpin:192.168.1.5:14551'))
+
+        # Verify ArduCopter 4.5.7 uses legacy cm/s params and ARMING_CHECK=1 even before pre-arm passes.
+        self.feed(autopilot=3, mode=5)
+        self.control.accept(message('SYS_STATUS', onboard_control_sensors_enabled=(1 << 28) | 0x3F,
+                                    onboard_control_sensors_health=0x3F), self.link)
+        self.control.accept(message('AUTOPILOT_VERSION', capabilities=4, flight_sw_version=0x04050700, uid=123), self.link)
+        self.control.accept(message('PARAM_VALUE', param_id='ARMING_CHECK', param_value=1), self.link)
+        fixture = adapter_fixtures.ParameterAdapterTests()
+        fixture.setUp()
+        envelope = dict(fixture.envelope, configureRecovery=False)
+        self.response(requiredEnvelopeHash='hash45', operatingEnvelope=envelope, stage='AwaitingFcProfile')
+        while self.control.envelope.pending:
+            name = self.control.envelope.pending[0]
+            for _ in range(2):
+                self.control.accept(message('PARAM_VALUE', param_id=name,
+                    param_value=self.control.envelope.targets[name]), self.link)
+        self.assertEqual(self.control.envelope.verified_hash, 'hash45')
+        self.assertEqual(set(self.control.envelope.targets), {'WPNAV_SPEED', 'WPNAV_SPEED_UP', 'WPNAV_SPEED_DN', 'LAND_SPEED'})
+        self.assertAlmostEqual(self.control.envelope.targets['WPNAV_SPEED'], envelope['maxSpeedMetersPerSecond'] * 100.0)
+        # Pre-arm bit 28 is still unhealthy, so preArmReady remains False (ARM still blocked).
+        self.assertFalse(self.control.evidence()['preArmReady'])
+        self.assertTrue(self.control.evidence()['navigationReady'])
 
 
 if __name__ == '__main__':

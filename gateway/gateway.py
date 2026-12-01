@@ -458,7 +458,9 @@ def main():
                             link.mav.command_long_send(args.system_id, args.component_id, 511,
                                 0, 245, 1000000, 0, 0, 0, 0, 0)  # EXTENDED_SYS_STATE
                             link.mav.command_long_send(args.system_id, args.component_id, 512,
-                                0, 242, 0, 0, 0, 0, 0, 0)  # HOME_POSITION may be event-only.
+                                0, 242, 0, 0, 0, 0, 0, 0)  # HOME_POSITION via MAV_CMD_REQUEST_MESSAGE
+                            link.mav.command_long_send(args.system_id, args.component_id, 410,
+                                0, 0, 0, 0, 0, 0, 0, 0)  # MAV_CMD_GET_HOME_POSITION for ArduCopter 4.3-4.6
                             control_requested = time.monotonic()
                     accepted = state.accept(message, mavutil.mode_string_v10)
                     if accepted and message.get_type() == 'HEARTBEAT' and not streams_requested:
