@@ -49,4 +49,10 @@ public interface IMissionRepository
     Task DeleteAsync(
     Mission mission,
     CancellationToken cancellationToken = default);
+    Task<bool> HasDroneConnectionAsync(
+    Guid missionId,
+    CancellationToken cancellationToken = default);
+    Task<bool> HasIncidentAsync(
+    Guid missionId,
+    CancellationToken cancellationToken = default);
 }
