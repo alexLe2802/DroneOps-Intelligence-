@@ -906,6 +906,40 @@ public sealed class MissionValidationService(
                     "could not be checked.");
             }
         }
+
+        // -----------------------------------------------------
+        // Pilot-defined mission geofence (keep-in) validation
+        // -----------------------------------------------------
+        var missionFences = orderedPoints.FirstOrDefault()?.Navigation?.MissionFences;
+        if (missionFences is { Count: > 0 })
+        {
+            if (missionFences.Any(f => !MissionFenceGeometry.Valid(f)))
+            {
+                result.Issues.Add("Mission geofence configuration is invalid.");
+            }
+            else
+            {
+                foreach (var point in orderedPoints)
+                {
+                    if (!MissionFenceGeometry.InsideAny(missionFences, point.Latitude, point.Longitude))
+                    {
+                        var reason = $"Waypoint {point.SequenceOrder} is outside the permitted mission geofence.";
+                        result.Issues.Add(reason);
+                        result.Findings.Add(new RestrictionFinding
+                        {
+                            GeofenceId = Guid.Empty,
+                            Revision = 0,
+                            WaypointSequence = point.SequenceOrder,
+                            SegmentFrom = null,
+                            SegmentTo = null,
+                            Rule = "MissionGeofenceKeepIn",
+                            Reason = reason
+                        });
+                    }
+                }
+            }
+        }
+
         if (result.Issues.Count > 0 ||
     result.Incomplete)
         {

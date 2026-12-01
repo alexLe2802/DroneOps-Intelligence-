@@ -555,16 +555,22 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         {
             var mission = await _context.Missions.AsNoTracking().Include(m => m.Waypoints)
                 .SingleAsync(m => m.Id == missionId, cancellationToken);
+            var now = DateTimeOffset.UtcNow;
+            var isFlying = mission.Status is "InProgress" or "In Progress" or "Active" or "Flying" or "Executing";
+            var withinSchedule = (mission.StartTime == null || mission.StartTime <= now.UtcDateTime || isFlying)
+                && (mission.EndTime == null || mission.EndTime > now.UtcDateTime);
+            var freshnessWindow = TimeSpan.FromSeconds(Math.Max(15, _monitoring.CommunicationLossSeconds));
+            var consecutiveArmed = ActiveMissionStatuses.Contains(mission.Status) && withinSchedule
+                && record.Armed == true && previous != null && previous.Armed == true
+                && previous.UAVId == record.UAVId && previous.SourceId == record.SourceId
+                && previous.Latitude.HasValue && previous.Longitude.HasValue
+                && record.SourceTimestamp <= now && now - record.SourceTimestamp <= freshnessWindow
+                && record.SourceTimestamp - previous.SourceTimestamp <= freshnessWindow;
+
             var missionFences = mission.Waypoints.OrderBy(w => w.SequenceOrder).FirstOrDefault()?.Navigation?.MissionFences;
             if (missionFences is { Count: > 0 })
             {
-                var now = DateTimeOffset.UtcNow;
-                var eligible = ActiveMissionStatuses.Contains(mission.Status) && mission.StartTime <= now.UtcDateTime && mission.EndTime > now.UtcDateTime
-                    && record.Armed == true && previous != null && previous.Armed == true && previous.UAVId == record.UAVId && previous.SourceId == record.SourceId
-                    && previous.Latitude.HasValue && previous.Longitude.HasValue
-                    && record.SourceTimestamp <= now && record.SourceTimestamp >= now.AddSeconds(-15)
-                    && previous.SourceTimestamp >= record.SourceTimestamp.AddSeconds(-10)
-                    && missionFences.All(MissionFenceGeometry.Valid);
+                var eligible = consecutiveArmed && missionFences.All(MissionFenceGeometry.Valid);
                 if (eligible)
                 {
                     var inside = MissionFenceGeometry.InsideAny(missionFences, record.Latitude.Value, record.Longitude.Value);
@@ -573,7 +579,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                     {
                         raised = await RaiseIncidentAsync(record, "GeofenceBreach", "Mission geofence breached", "High",
                             "UAV is outside all permitted areas of this mission.", "MissionGeofenceKeepIn", null, cancellationToken,
-                            new { missionFences, planHash = MissionValidationService.Hash(mission) });
+                            new { missionFences, automaticFlightRequested = mission.AutomaticFlightRequested, planHash = MissionValidationService.Hash(mission) });
                         if (raised.HasValue) raisedIncidentIds.Add(raised.Value);
                     }
                     else if (inside && previousInside)
@@ -624,6 +630,49 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                     else if (insideAny && previousInside)
                         await _incidentLifecycle.ResolveOpenByRuleAsync(
                             missionId, "GeofenceBreach", "UAV returned inside an operating geofence for two consecutive samples.", cancellationToken);
+                }
+            }
+
+            // Route / waypoint deviation detection (both manual & automatic flights).
+            // < 10 m: no incident; 10–25 m: Low; 25–50 m: Medium; 50–100 m: High; >= 100 m: Critical (urgent).
+            if (consecutiveArmed && mission.Waypoints.Count >= 2)
+            {
+                var plannedRoute = MissionRouteGeometry.PlanningWaypoints(mission);
+                var currentDeviation = MissionRouteGeometry.DistanceToRouteMeters(
+                    record.Latitude.Value, record.Longitude.Value, plannedRoute);
+                var previousDeviation = MissionRouteGeometry.DistanceToRouteMeters(
+                    previous!.Latitude!.Value, previous.Longitude!.Value, plannedRoute);
+
+                var effectiveDeviation = Math.Min(currentDeviation.DistanceMeters, previousDeviation.DistanceMeters);
+                var severity = MissionRouteGeometry.ClassifyRouteDeviationSeverity(effectiveDeviation);
+
+                if (severity != null)
+                {
+                    var title = severity == "Critical"
+                        ? "Urgent route deviation detected"
+                        : "Route deviation detected";
+                    var roundedMeters = Math.Round(currentDeviation.DistanceMeters, 1);
+                    var description = $"UAV deviated {roundedMeters} m from the planned mission route ({severity} risk).";
+                    raised = await RaiseIncidentAsync(
+                        record, "RouteDeviation", title, severity, description,
+                        "MissionRouteDeviation", 10.0, cancellationToken,
+                        new
+                        {
+                            deviationMeters = Math.Round(currentDeviation.DistanceMeters, 2),
+                            previousDeviationMeters = Math.Round(previousDeviation.DistanceMeters, 2),
+                            nearestSegmentFrom = currentDeviation.SegmentFrom,
+                            nearestSegmentTo = currentDeviation.SegmentTo,
+                            severity,
+                            automaticFlightRequested = mission.AutomaticFlightRequested
+                        });
+                    if (raised.HasValue) raisedIncidentIds.Add(raised.Value);
+                }
+                else if (currentDeviation.DistanceMeters < 10.0 && previousDeviation.DistanceMeters < 10.0)
+                {
+                    await _incidentLifecycle.ResolveOpenByRuleAsync(
+                        missionId, "RouteDeviation",
+                        "UAV returned within 10 m of the planned mission route for two consecutive samples.",
+                        cancellationToken);
                 }
             }
         }

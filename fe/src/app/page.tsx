@@ -21,7 +21,7 @@ export default async function HomePage() {
             <div><div className="brand-name">DroneOps <span>INTELLIGENCE</span></div><small>MISSION CONTROL</small></div>
           </a>
           <nav className="desktop-nav" aria-label="Main navigation">
-            <a href="#overview">Platform<br />overview</a><a href="#telemetry">MAVLink<br />telemetry</a><a href="#geofence">Geofence<br />engine</a><a href="#ai-risk">AI risk<br />assist</a>
+            <a href="#overview">Platform overview</a><a href="#telemetry">MAVLink telemetry</a><a href="#geofence">Geofence engine</a><a href="#ai-risk">AI risk assist</a>
           </nav>
           <LandingAccount initialSession={session} />
         </div>

@@ -41,8 +41,7 @@ export default function UavClient() {
   if (!aircraft) return <ModuleLoading label="Loading your UAVs" />;
 
   return <>
-    <header className="module-heading"><div><p className="module-kicker">PILOT / UAV REGISTRY</p><h1>My UAVs</h1><p>Manage your registered aircraft and submit UAV information for Manager approval.</p></div><Link className="module-primary module-link" href="/portal/uav/new">+ ADD UAV</Link></header>
-    <Link className="module-secondary module-link" href="/portal/drone-connection">CONNECT A DRONE →</Link>
+    <header className="module-heading"><div><p className="module-kicker">PILOT / UAV REGISTRY</p><h1>My UAVs</h1><p>Manage your registered aircraft and submit UAV information for Manager approval.</p></div><div className="heading-actions"><Link className="module-secondary module-link" href="/portal/drone-connection">CONNECT A DRONE →</Link><Link className="module-primary module-link" href="/portal/uav/new">+ ADD UAV</Link></div></header>
     {message && <p className="module-success" role="status">{message}</p>}
     <section className="module-toolbar"><label>SEARCH UAV<input value={query} onChange={event => setQuery(event.target.value)} placeholder="Code, name, manufacturer, model or status" /></label><span>{filtered.length} / {aircraft.length} AIRCRAFT</span></section>
     {filtered.length === 0

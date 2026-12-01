@@ -419,6 +419,83 @@ try
     await using(var scope=app.Services.CreateAsyncScope())
         Check(await scope.ServiceProvider.GetRequiredService<AppDbContext>().Incidents.CountAsync(i=>i.MissionId==fenceMissionId)==1,"ended mission does not generate a new fence incident");
 
+    // Automatic mission early flight geofence breach + route deviation severity tiers & recovery.
+    var routeDevMissionId = Guid.NewGuid();
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Missions.Add(new Mission
+        {
+            Id = routeDevMissionId, CreatedBy = pilotId, UAVId = fixtureUavId, Name = "Auto geofence & deviation check",
+            Status = "InProgress", AutomaticFlightRequested = true,
+            // StartTime in the future (early flight) to verify early InProgress flights still raise incidents.
+            StartTime = DateTime.UtcNow.AddMinutes(10), EndTime = DateTime.UtcNow.AddMinutes(40), CreatedAt = DateTime.UtcNow,
+            Waypoints =
+            [
+                new Waypoint
+                {
+                    Id = Guid.NewGuid(), MissionId = routeDevMissionId, SequenceOrder = 1,
+                    Latitude = 10.840000m, Longitude = 106.770000m, Altitude = 20, ActionType = "TakeOff",
+                    Navigation = new(MissionFences: [new MissionFence("auto-circle", "Circle", Center: new(10.841000m, 106.770000m), RadiusMeters: 200)])
+                },
+                new Waypoint
+                {
+                    Id = Guid.NewGuid(), MissionId = routeDevMissionId, SequenceOrder = 2,
+                    Latitude = 10.842000m, Longitude = 106.770000m, Altitude = 20, ActionType = "Land"
+                }
+            ]
+        });
+        await db.SaveChangesAsync();
+    }
+    var devAt = DateTimeOffset.UtcNow.AddSeconds(-8); var devSeq = 0;
+    async Task DevSample(decimal lat, decimal lon)
+    {
+        devSeq++;
+        var res = await client.SendAsync(Ingest("route-dev-" + devSeq, new IngestTelemetrySampleRequest
+        {
+            SourceId = "fence-source", UavId = fixtureUavId, MissionId = routeDevMissionId,
+            SourceTimestamp = devAt.AddMilliseconds(devSeq * 300),
+            Latitude = lat, Longitude = lon, Armed = true, BatteryPercent = 80, AltitudeMeters = 20, GroundSpeedMetersPerSecond = 3
+        }));
+        Check(res.IsSuccessStatusCode, "route deviation telemetry accepted");
+    }
+    // 1) < 10m deviation (~5.5m) -> no RouteDeviation incident
+    await DevSample(10.841000m, 106.770050m);
+    await DevSample(10.841000m, 106.770050m);
+    await using (var scope = app.Services.CreateAsyncScope())
+        Check(!await scope.ServiceProvider.GetRequiredService<AppDbContext>().Incidents.AnyAsync(i => i.MissionId == routeDevMissionId && i.Type == "RouteDeviation"),
+            "deviation < 10m does not raise RouteDeviation incident");
+    // 2) ~16.4m deviation -> raises Low severity RouteDeviation
+    await DevSample(10.841000m, 106.770150m);
+    await DevSample(10.841000m, 106.770150m);
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var inc = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Incidents.SingleOrDefaultAsync(i => i.MissionId == routeDevMissionId && i.Type == "RouteDeviation");
+        Check(inc != null && inc.Severity == "Low", "deviation ~16m raises Low severity RouteDeviation incident");
+    }
+    // 3) ~250m deviation (also outside 200m circle fence!) -> escalates RouteDeviation to Critical AND raises GeofenceBreach for automatic flight
+    await DevSample(10.841000m, 106.772300m);
+    await DevSample(10.841000m, 106.772300m);
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var devInc = await db.Incidents.SingleOrDefaultAsync(i => i.MissionId == routeDevMissionId && i.Type == "RouteDeviation");
+        var fenceInc = await db.Incidents.SingleOrDefaultAsync(i => i.MissionId == routeDevMissionId && i.Type == "GeofenceBreach");
+        Check(devInc != null && devInc.Severity == "Critical", "large deviation >= 100m escalates RouteDeviation to Critical (urgent)");
+        Check(fenceInc != null, "automatic early flight outside mission fence raises GeofenceBreach incident");
+    }
+    // 4) Return to route (< 10m and inside fence) -> recovers both
+    await DevSample(10.841000m, 106.770000m);
+    await DevSample(10.841000m, 106.770000m);
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Check(await db.Incidents.AnyAsync(i => i.MissionId == routeDevMissionId && i.Type == "RouteDeviation" && i.RecoveredAt != null),
+            "returning within 10m recovers RouteDeviation incident");
+        Check(await db.Incidents.AnyAsync(i => i.MissionId == routeDevMissionId && i.Type == "GeofenceBreach" && i.RecoveredAt != null),
+            "returning inside fence recovers automatic flight GeofenceBreach incident");
+    }
+
     client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(pilotId,"uav_operator"));
     var standalone = await client.PostAsJsonAsync("/api/drone-connections", new { uavId = otherUavId });
     Check(standalone.StatusCode == HttpStatusCode.Created, "pilot creates a connection for an aircraft without missions");

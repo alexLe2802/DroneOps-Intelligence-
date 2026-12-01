@@ -12,7 +12,8 @@ const analysisSource = await readFile(new URL("../src/app/portal/missions/new/dr
 const assessmentSource = await readFile(new URL("../src/app/portal/ai-assessment/ai-assessment-client.tsx", import.meta.url), "utf8");
 
 test("mission suggestion belongs to pilot mission authoring and not risk assessment", () => {
-  assert.ok(formSource.indexOf("<DraftAnalysisPanel") > formSource.indexOf("<AutomaticFlightFields"));
+  assert.ok(formSource.indexOf("<DraftAnalysisPanel") > formSource.indexOf("<MissionMap"));
+  assert.ok(formSource.indexOf("<AutomaticFlightFields") > formSource.indexOf("<DraftAnalysisPanel"));
   assert.match(formSource, /name\.trim\(\)\.length < 2/);
   assert.match(formSource, /routeError\(waypoints\)/);
   assert.match(analysisSource, /disabled=\{disabled \|\| !draft \|\| busy\}/);
@@ -49,12 +50,14 @@ test("draft analysis panel is limited to automatic flight", () => {
   assert.match(analysisSource, /draft\.automatic !== true/);
 });
 
-test("both AI panels exist on the create page: suggestion on top, analysis next to automatic limits", () => {
+test("both AI panels exist on the create page: map after section 1, AI analysis right after map, automatic limits last", () => {
   const form = formSource.indexOf("<form ref={formRef}");
   assert.ok(formSource.indexOf("<MissionSuggestionPanel") > 0 && formSource.indexOf("<MissionSuggestionPanel") < form);
-  const limits = formSource.indexOf("<AutomaticFlightFields");
+  const info = formSource.indexOf('id="mission-information"');
+  const map = formSource.indexOf("<MissionMap");
   const analysis = formSource.indexOf("<DraftAnalysisPanel");
-  assert.ok(limits > form && analysis > limits && analysis < formSource.indexOf("<MissionMap"));
+  const limits = formSource.indexOf("<AutomaticFlightFields");
+  assert.ok(info > form && map > info && analysis > map && limits > analysis);
 });
 
 test("draft analysis shows apply buttons per field and per automatic limit", async () => {

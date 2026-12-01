@@ -65,7 +65,7 @@
 .panel table td small { display: block; margin-top: 4px; color: var(--color-muted, #475569); overflow-wrap: anywhere; }
 .panel table td p { max-width: 300px; white-space: normal; line-height: 1.55; }
 .panel table td button { color: var(--primary-action, #1754a1); font-weight: 600; min-height: 36px; }
-.status { display: inline-block; padding: 4px 10px; border: 1px solid transparent; border-radius: 999px; font: 700 11.5px var(--font-mono); }
+.status { display: inline-flex; align-items: center; width: fit-content; white-space: nowrap; padding: 4px 10px; border: 1px solid transparent; border-radius: 999px; font: 700 11.5px var(--font-mono); }
 .pending { color: var(--color-warning); background: var(--warning-bg); border-color: var(--warning-border); }
 .approved { color: var(--color-success); background: var(--success-bg); border-color: var(--success-border); }
 .rejected { color: var(--color-error); background: var(--error-bg); border-color: var(--error-border); }
