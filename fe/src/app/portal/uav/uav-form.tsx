@@ -260,7 +260,7 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
         </section>
       </fieldset>
 
-      <p className="uav-form-notice">{aircraft ? "Editing technical information may return the UAV to manager review, depending on the backend workflow." : "The UAV is created with Pending status and becomes operational after manager approval."}</p>
+      {aircraft && <p className="uav-form-notice">Editing technical information may return the UAV to manager review, depending on the backend workflow.</p>}
       {error && <p className="form-error" role="alert" aria-live="assertive">{error}</p>}
       <div className="form-actions">
         <Link className="module-secondary module-link" href={aircraft ? `/portal/uav/${aircraft.id}` : "/portal/uav"}>CANCEL</Link>

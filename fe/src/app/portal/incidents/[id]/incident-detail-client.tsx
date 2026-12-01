@@ -246,7 +246,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
     </nav>
 
     <section className={`${styles.alertBand} ${styles[`alert${severity}`] ?? ""}`}>
-      <div className={styles.alertIdentity}><i /><strong>{incident.severity.toUpperCase()} ALERT <em>{"//"}</em></strong></div>
+      <div className={styles.alertIdentity}><i /><strong>{incident.severity.toUpperCase()} ALERT</strong></div>
       <div className={styles.alertState}><span>STATE:</span><b>{incident.status.toUpperCase()}</b></div>
       <p>{handlingState}</p>
       <div className={styles.elapsed}><span>{elapsedLabel}</span><b>{elapsedValue}</b></div>

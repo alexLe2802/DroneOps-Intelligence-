@@ -244,7 +244,7 @@ export default function IncidentManagementClient({ account }: { account: Account
 
     {priorityIncident && priorityIncident.id !== dismissedPriorityId && <section className={styles.priorityBanner} aria-label="Priority incident alert">
       <div className={styles.prioritySignal}><i /><span>PRIORITY INCIDENT</span></div>
-      <div className={styles.priorityMessage}><b>{priorityIncident.title}</b><span>{priorityIncident.uavCode ?? "UNASSIGNED UAV"} / {priorityIncident.missionName || "MISSION UNAVAILABLE"} / {relativeAge(priorityIncident.createdAt).toUpperCase()}</span></div>
+      <div className={styles.priorityMessage}><b>{priorityIncident.title}</b></div>
       <StatusBadge value={priorityIncident.severity} />
       <Link className={styles.inspectPriority} href={`/portal/incidents/${encodeURIComponent(priorityIncident.id)}`}>INSPECT RECORD</Link>
       <button type="button" className={styles.dismissPriority} aria-label="Dismiss priority incident alert" title="Dismiss alert" onClick={() => setDismissedPriorityId(priorityIncident.id)}>&times;</button>
