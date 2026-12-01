@@ -507,6 +507,17 @@ export type BatteryAssessment = {
   baseBatteryPercent?: number | null; weatherAdjustmentPercent?: number | null;
   safetyReservePercent?: number | null; reasons?: string[];
 };
+export type AutomaticRecoveryPolicy = {
+  lowBatteryPercent: number;
+  criticalBatteryPercent: number;
+  landingReservePercent: number;
+  horizontalSpeedToleranceMetersPerSecond: number;
+  verticalSpeedToleranceMetersPerSecond: number;
+  altitudeToleranceMeters: number;
+  breachDwellSeconds: number;
+  fcVerificationRequired?: boolean;
+  executionEnabled?: boolean;
+};
 export type AiRisk = { category?: string; sourceIncidentIds?: string[]; severity: "Low" | "Moderate" | "High" | "Critical"; title: string; evidence: string; precaution: string };
 export type AiAssessment = {
   id: string; missionRef: string; missionVersion: number; provider: string; model: string;
@@ -515,9 +526,9 @@ export type AiAssessment = {
   status: "Pending" | "Available" | "Outdated" | "Failed" | "ProviderUnavailable";
   contextHash: string; isOutdated: boolean; outdatedReason: string | null;
   result: {
-    automaticFlightLimits?: AutomaticFlightLimits | null; cruiseSpeedMetersPerSecond?: number | null; maxSpeedMetersPerSecond?: number | null; battery?: BatteryAssessment | null; summary: string; risks: AiRisk[]; precautions: string[]; missingData: string[]; disclaimer: string;
+    automaticFlightLimits?: AutomaticFlightLimits | null; cruiseSpeedMetersPerSecond?: number | null; maxSpeedMetersPerSecond?: number | null; recoveryPolicy?: AutomaticRecoveryPolicy | null; battery?: BatteryAssessment | null; summary: string; risks: AiRisk[]; precautions: string[]; missingData: string[]; disclaimer: string;
     retrieval?: { method: string; featureSchema: string; maximumResults: number; usedFeatures?: string[]; missingFeatures?: string[]; targetFeatures?: Record<string, number | null> };
-    historicalFlights?: Array<{ missionId: string; missionName: string; similarityScore: number; features: Record<string, number | null>; usedFeatures?: string[]; incidentIds: string[] }>;
+    historicalFlights?: Array<{ missionId: string; missionName: string; similarityScore: number; componentScores?: Record<string, number>; plannedRoute?: { latitude: number; longitude: number }[]; recordedRoute?: { latitude: number; longitude: number }[]; features: Record<string, number | null>; usedFeatures?: string[]; incidentIds: string[] }>;
   } | null;
   errorCode: string | null; createdAt: string; completedAt: string | null;
 };

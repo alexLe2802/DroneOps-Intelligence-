@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { apiInstant } from "@/lib/portal/vietnam-time";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -222,6 +223,7 @@ export default function MissionApprovalsClient({ account }: { account: Account }
       <div className="approval-review-layout">
         <div className="approval-spatial-column">
           <div className="approval-request-context"><span>SELECTED REVIEW</span><strong>{selected.updateRequestId ? `${selected.isInitial ? "Initial submission" : "Proposed update"} · Request ${selected.updateRequestId.slice(0, 8).toUpperCase()}` : "Review details unavailable"}</strong><p>{selected.updateRequestId ? "Review the pilot's track record, aircraft specifications, proposed route, and validation evidence before recording your decision." : "Refresh to retrieve the review details. Decisions remain disabled until the plans are available."}</p></div>
+          <Link className="module-secondary module-link" href={"/portal/ai-assessment?" + new URLSearchParams({ missionId: selected.missionId, ...(selected.updateRequestId ? { updateRequestId: selected.updateRequestId } : {}) })}>Inspect risk assessment</Link>
           <MissionReviewAdvice key={aiReviewCacheKey} missionId={selected.missionId} cacheKey={aiReviewCacheKey} weatherExpiresAt={selected.validation?.weather?.expiresAt ?? null} />
           <ApprovalContextPanel key={`context-${selected.missionId}-${selected.updateRequestId}`} selected={selected} />
           <MissionPlanComparison key={selected.updateRequestId} missionId={selected.missionId} isInitial={selected.isInitial} current={selected.currentPlan} proposed={selected.proposedPlan} validation={selected.validation} />

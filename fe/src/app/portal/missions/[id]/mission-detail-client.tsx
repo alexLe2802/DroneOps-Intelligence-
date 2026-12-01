@@ -249,6 +249,7 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
       </div>
       <div className="heading-actions">
         <Link className="module-secondary module-link" href={isManager ? "/portal/mission-planning" : "/portal/missions"}>&lt; {isManager ? "MISSION PLANNING" : "MY MISSIONS"}</Link>
+        <Link className="module-secondary module-link" href={"/portal/ai-assessment?" + new URLSearchParams({ missionId: mission.id, ...(mission.pendingUpdate ? { updateRequestId: mission.pendingUpdate.id } : {}) })}>{isManager ? "Inspect risk assessment" : "Assess mission risks"}</Link>
         {canEdit && <Link className="module-primary module-link" href={`/portal/missions/${mission.id}/edit`}>EDIT PLAN</Link>}
         {actions?.review && <Link className="module-primary module-link" href={`/portal/mission-approvals?missionId=${encodeURIComponent(mission.id)}`}>REVIEW REQUEST</Link>}
         {currentStatus === "cancelled" && <Link className="module-secondary module-link" href={archiveHref(new URLSearchParams({ missionId: mission.id }))}>VIEW IN FLIGHT HISTORY</Link>}

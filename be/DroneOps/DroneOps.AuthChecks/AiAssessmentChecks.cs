@@ -27,8 +27,11 @@ internal static class AiAssessmentChecks
         var incident = new Incident { Id = Guid.NewGuid(), MissionId = previous.Id, Type = "CommunicationLoss", Title = "Radio link lost" };
         db.AddRange(aircraft, mission, previous, foreign, incident,
             new Incident { Id = Guid.NewGuid(), MissionId = foreign.Id, Type = "LowBattery", Title = "Private evidence" });
-        db.TelemetryRecords.Add(new TelemetryRecord { Id = Guid.NewGuid(), MissionId = previous.Id, UAVId = aircraft.Id,
-            Latitude = 10, Longitude = 106, Altitude = 30, SourceTimestamp = now.AddMinutes(-10) });
+        db.TelemetryRecords.AddRange(
+            new TelemetryRecord { Id = Guid.NewGuid(), MissionId = previous.Id, UAVId = aircraft.Id,
+                Latitude = 10, Longitude = 106, Altitude = 30, SourceTimestamp = now.AddMinutes(-15) },
+            new TelemetryRecord { Id = Guid.NewGuid(), MissionId = previous.Id, UAVId = aircraft.Id,
+                Latitude = 10.001m, Longitude = 106, Altitude = 30, SourceTimestamp = now.AddMinutes(-10) });
         var evidencePoor = new Mission { Id = Guid.NewGuid(), CreatedBy = owner, Status = "Completed", UAVId = aircraft.Id };
         db.Missions.Add(evidencePoor);
         await db.SaveChangesAsync();

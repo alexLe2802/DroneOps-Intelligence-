@@ -320,16 +320,17 @@ await ExpectThrowsAsync<ArgumentException>(
     }, pilotId),
     "invalid analytics date range is rejected");
 
-var similarityTarget = new FlightFeature(Guid.NewGuid(), "Target", 10, 106, 20, 80, uavId, 0, []);
+var similarityTarget = new FlightFeature(Guid.NewGuid(), "Target", 10, 106, 20, 80, uavId, 0, [], [new(10, 106), new(10, 106.2)]);
 var closestId = Guid.NewGuid();
 var similarityRank = HistoricalSimilarity.Rank(similarityTarget,
 [
-    new FlightFeature(closestId, "Closest", 10.001, 106.001, 21, 82, uavId, 1, [Guid.NewGuid()]),
-    new FlightFeature(Guid.NewGuid(), "Distant", 20, 116, 120, 500, Guid.NewGuid(), 4, [])
+    new FlightFeature(closestId, "Closest", 10, 106, 20, 80, uavId, 0, [Guid.NewGuid()], similarityTarget.Route),
+    new FlightFeature(Guid.NewGuid(), "Distant", 20, 116, 120, 500, Guid.NewGuid(), 4, [], [new(20, 116), new(20, 116.2)]),
+    similarityTarget with { MissionId = Guid.NewGuid(), Route = [new(10, 105.8), new(10, 106.2)] }
 ]);
 Check(similarityRank.Count == 2 && similarityRank[0].Flight.MissionId == closestId &&
       similarityRank[0].Score > similarityRank[1].Score,
-    "historical similarity ranking is deterministic and favors matching evidence");
+    "identical route outranks a crossing track with endpoints outside 10 km; distant flight excluded");
 Check(HistoricalSimilarity.Rank(similarityTarget, [], 5).Count == 0,
     "historical similarity returns explicit empty evidence without synthetic matches");
 var assessmentService = new AiAssessmentService(db);

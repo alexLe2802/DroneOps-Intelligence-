@@ -53,13 +53,18 @@ export async function getManagerMissions(): Promise<ManagerMission[]> {
   });
 }
 
-export type ValidationMissionOption = Pick<MissionDetail, "id" | "name" | "status">;
+export type ValidationMissionOption = Pick<MissionDetail, "id" | "name" | "status"> & { pilotName?: string | null };
 
 export async function getValidationMissionOptions(role: AccountRole): Promise<ValidationMissionOption[]> {
   const missions = role === "operation_manager"
     ? await getManagerMissions()
     : await getPilotMissions();
-  return missions.map(({ id, name, status }) => ({ id, name, status }));
+  return missions.map(mission => ({
+    id: mission.id,
+    name: mission.name,
+    status: mission.status,
+    ...("pilotName" in mission && typeof mission.pilotName === "string" ? { pilotName: mission.pilotName } : {}),
+  }));
 }
 
 export async function createMission(request: CreateMissionRequest): Promise<MissionDetail> {
@@ -220,11 +225,12 @@ export function rejectMission(missionId: string, reason: string, updateRequestId
   });
 }
 
-export async function getMission(id: string): Promise<MissionDetail> {
+export async function getMission(id: string, signal?: AbortSignal): Promise<MissionDetail> {
   let result: Partial<MissionDetail> & Pick<MissionDetail, "id" | "name" | "status">;
   try {
-    result = await api<Partial<MissionDetail> & Pick<MissionDetail, "id" | "name" | "status">>(`/missions/${encodeURIComponent(id)}`);
+    result = await api<Partial<MissionDetail> & Pick<MissionDetail, "id" | "name" | "status">>(`/missions/${encodeURIComponent(id)}`, { signal });
   } catch (error) {
+    if (signal?.aborted) throw error;
     if (error instanceof SyntaxError || (error instanceof ApiError && (error.status === 403 || error.status === 404))) {
       const summary = (await getPilotMissions()).find(mission => mission.id === id);
       if (summary) return summary;
@@ -449,8 +455,8 @@ export function createAiAssessment(request: AiAssessmentRequest): Promise<AiAsse
   return api<AiAssessment>("/ai/assessments", { method: "POST", body: JSON.stringify(request) });
 }
 
-export function getAiAssessments(missionRef: string): Promise<AiAssessment[]> {
-  return api<AiAssessment[]>(`/ai/assessments/mission/${encodeURIComponent(missionRef)}`);
+export function getAiAssessments(missionRef: string, signal?: AbortSignal): Promise<AiAssessment[]> {
+  return api<AiAssessment[]>(`/ai/assessments/mission/${encodeURIComponent(missionRef)}`, { signal });
 }
 
 export function analyzeMissionDraft(draft: DraftAnalysisRequest) {

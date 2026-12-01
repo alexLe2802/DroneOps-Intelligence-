@@ -68,7 +68,8 @@
 
 .streamState,
 .freshness,
-.commandTools button {
+.commandTools button,
+.commandTools a {
   min-height: 40px;
   display: inline-flex;
   align-items: center;
@@ -105,7 +106,8 @@
   color: var(--primary, #003d7e);
 }
 
-.commandTools button {
+.commandTools button,
+.commandTools a {
   cursor: pointer;
   background: #ffffff;
   border-color: var(--control-border, #8596ab);
@@ -113,9 +115,15 @@
   font-family: var(--font-body);
   font-size: 13.5px;
   font-weight: 600;
+  text-decoration: none;
 }
 
-.commandTools button:hover:not(:disabled) {
+.commandTools a {
+  grid-column: 1 / -1;
+}
+
+.commandTools button:hover:not(:disabled),
+.commandTools a:hover {
   background: var(--primary-container, #e8f1fc);
   border-color: var(--primary-action, #1754a1);
 }
