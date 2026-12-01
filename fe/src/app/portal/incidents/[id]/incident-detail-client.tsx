@@ -6,10 +6,9 @@ import {
   asEvidenceRecord,
   evidenceNumber,
   evidenceText,
+  explainIncidentTrigger,
   extractIncidentHighlight,
-  formatAppliedRuleName,
   formatIncidentTypeLabel,
-  formatRuleThreshold,
   formatSupplementaryTelemetryEntries,
   formatTransitionNotes,
   parsePreflightEvidence,
@@ -147,9 +146,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
   const detectedAt = evidenceText(evidence, "detectedAt");
   const sourceTimestamp = incident.sourceTimestamp ?? evidenceText(evidence, "sourceTimestamp");
   const receivedAt = incident.receivedAt ?? evidenceText(evidence, "receivedAt");
-  const appliedRule = incident.appliedRule?.trim();
-  const threshold = incident.threshold ?? null;
-  const formattedThreshold = formatRuleThreshold(appliedRule, threshold);
+  const triggerExplanation = explainIncidentTrigger(incident.type, evidence, incident.appliedRule, incident.threshold);
   const hasAnyTelemetryMetric = altitude !== null || speed !== null || battery !== null || heading !== null || temperature !== null || flightMode !== null;
 
   const handlingState = status === "open"
@@ -188,11 +185,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
         ? "amber"
         : "green";
 
-  const spotlightBadge = appliedRule
-    ? `${formatAppliedRuleName(appliedRule)}${formattedThreshold ? ` · ${formattedThreshold}` : ""}`
-    : preflight
-      ? `${preflight.stage} · ${preflightOutcomeLabel}`
-      : typeLabel;
+  const spotlightBadge = preflight ? `${preflight.stage} · ${preflightOutcomeLabel}` : typeLabel;
 
   function applyNoteTemplate(template: string) {
     if (!canDraftResolution) return;
@@ -280,6 +273,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
         <b>{spotlightBadge}</b>
       </header>
       <p className={styles.spotlightHeadline}>{highlight?.headline ?? incident.title}</p>
+      {triggerExplanation && <p className={styles.spotlightExplanation}>{triggerExplanation}</p>}
       {highlight && highlight.secondaryItems.length > 0 && (
         <ul className={styles.spotlightList}>
           {highlight.secondaryItems.map(item => <li key={item}>{item}</li>)}
@@ -367,13 +361,6 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
             <b>{hasFix ? `${latitude.toFixed(5)} N, ${longitude!.toFixed(5)} E` : "Position not captured"}</b>
             <small>SOURCE: {sourceId ?? "Unavailable"}</small>
           </div>
-          {(appliedRule || threshold !== null) && (
-            <div className={styles.rulePanel}>
-              <span>APPLIED MONITORING RULE</span>
-              {appliedRule && <b>{formatAppliedRuleName(appliedRule)}</b>}
-              {formattedThreshold !== null && <p>Threshold: {formattedThreshold}</p>}
-            </div>
-          )}
           {supplementaryEntries.length > 0 && (
             <div className={styles.streamPanel}>
               <header><span>SUPPLEMENTARY EVIDENCE</span><b>{supplementaryEntries.length} ITEM{supplementaryEntries.length === 1 ? "" : "S"}</b></header>

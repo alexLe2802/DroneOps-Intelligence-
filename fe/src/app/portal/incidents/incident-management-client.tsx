@@ -5,10 +5,9 @@ import {
   asEvidenceRecord,
   evidenceNumber,
   evidenceText,
+  explainIncidentTrigger,
   extractIncidentHighlight,
-  formatAppliedRuleName,
   formatIncidentTypeLabel,
-  formatRuleThreshold,
   incidentDescription,
   isPreflightIncidentType,
   parsePreflightEvidence,
@@ -167,17 +166,15 @@ export default function IncidentManagementClient({ account }: { account: Account
   const heading = evidenceNumber(snapshot, "headingDegrees");
   const flightMode = evidenceText(snapshot, "flightMode");
   const sourceId = evidenceText(snapshot, "sourceId");
-  const appliedRule = detail?.appliedRule?.trim() || evidenceText(snapshot, "appliedRule");
-  const threshold = detail?.threshold ?? evidenceNumber(snapshot, "threshold");
-  const formattedThreshold = formatRuleThreshold(appliedRule, threshold);
+  const triggerExplanation = selected
+    ? explainIncidentTrigger(selected.type, snapshot, detail?.appliedRule, detail?.threshold)
+    : null;
 
   const selectedLat = evidenceNumber(snapshot, "latitude") ?? selected?.latitude ?? null;
   const selectedLon = evidenceNumber(snapshot, "longitude") ?? selected?.longitude ?? null;
   const selectedHasFix = hasCoordinates(selectedLat, selectedLon);
 
   const telemetryHighlights: Array<readonly [string, string]> = [];
-  if (appliedRule) telemetryHighlights.push(["Monitoring Rule", formatAppliedRuleName(appliedRule)]);
-  if (formattedThreshold) telemetryHighlights.push(["Threshold", formattedThreshold]);
   if (sourceId) telemetryHighlights.push(["Source", sourceId]);
   if (flightMode) telemetryHighlights.push(["Flight Mode", flightMode]);
   const voltage = evidenceNumber(snapshot, "batteryVoltageVolts");
@@ -335,7 +332,10 @@ export default function IncidentManagementClient({ account }: { account: Account
               {selectedHighlight && (
                 <div className={styles.focusHeadline}>
                   <AlertTriangle size={16} aria-hidden="true" />
-                  <div><strong>{selectedHighlight.headline}</strong></div>
+                  <div>
+                    <strong>{selectedHighlight.headline}</strong>
+                    {triggerExplanation && <small>{triggerExplanation}</small>}
+                  </div>
                 </div>
               )}
               <div className={styles.focusMetrics}>

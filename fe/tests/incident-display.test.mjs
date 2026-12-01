@@ -9,9 +9,8 @@ const {
   incidentDescription,
   incidentDescriptionFindings,
   parsePreflightEvidence,
+  explainIncidentTrigger,
   extractIncidentHighlight,
-  formatAppliedRuleName,
-  formatRuleThreshold,
   formatSupplementaryTelemetryEntries,
   formatTransitionNotes,
   resolutionNoteTemplatesForType,
@@ -92,8 +91,30 @@ test("telemetry evidence formatter omits duplicate snapshot metrics and raw fenc
     ["Detected At", "VN:2026-12-01T03:49:29Z"],
     ["Active Mission Fences", "2 configured boundary zone(s)"],
   ]);
-  assert.equal(formatAppliedRuleName("ConfiguredMslRange"), "Configured MSL Altitude Range");
-  assert.equal(formatRuleThreshold("LowBattery", 0), "0%");
+});
+
+test("speed incident explains the recorded UAV limit with readable precision", () => {
+  const description = "Ground speed reached 17.53725748228611 m/s.";
+  assert.equal(extractIncidentHighlight("SpeedExceeded", description, null).headline, "Ground speed reached 17.54 m/s.");
+  assert.equal(formatTransitionNotes("Raised", description), "Ground speed reached 17.54 m/s.");
+  assert.equal(formatTransitionNotes("Acknowledged", description), description);
+  assert.equal(
+    explainIncidentTrigger("SpeedExceeded", { appliedRule: "UavMaximumGroundSpeed", threshold: 11.111111111111112 }),
+    "Two consecutive ground-speed readings exceeded the UAV's configured limit of 11.11 m/s at detection.",
+  );
+  assert.match(explainIncidentTrigger("SpeedExceeded", { threshold: 11 }, "UavMaximumGroundSpeed", 12), /limit of 12 m\/s/);
+});
+
+test("rule explanations distinguish altitude range, fences and timeouts, and omit unavailable rules", () => {
+  assert.match(explainIncidentTrigger("AltitudeExceeded", { appliedRule: "ConfiguredMslRange", threshold: 120 }), /upper bound was 120 m MSL/);
+  assert.match(explainIncidentTrigger("CommunicationLoss", { appliedRule: "CommunicationLoss", threshold: 25 }), /timeout .* was 25 s/);
+  assert.match(explainIncidentTrigger("LowBattery", { appliedRule: "LowBattery", threshold: 0 }), /below the alert threshold of 0%/);
+  assert.match(explainIncidentTrigger("GeofenceBreach", { appliedRule: "MissionGeofenceKeepIn" }), /areas saved for this mission/);
+  assert.match(explainIncidentTrigger("GeofenceBreach", { appliedRule: "GeofenceKeepIn" }), /configured operating boundaries/);
+  assert.equal(explainIncidentTrigger("SpeedExceeded", { appliedRule: "UavMaximumGroundSpeed" }), null);
+  assert.equal(explainIncidentTrigger("SpeedExceeded", { threshold: 11 }), null);
+  assert.equal(explainIncidentTrigger("SpeedExceeded", { appliedRule: "unknown", threshold: 11 }), null);
+  assert.equal(explainIncidentTrigger("PreflightValidation", { appliedRule: "LowBattery", threshold: 20 }), null);
 });
 
 test("escalation JSON notes format cleanly and templates match incident type", () => {
@@ -138,6 +159,8 @@ test("incident detail keeps Pilot acknowledge-only, highlights primary finding a
   const detailSource = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail-client.tsx", import.meta.url), "utf8");
   assert.match(detailSource, /!isManager[\s\S]*Only an Operations Manager may close the incident\.|isManager \? \([\s\S]*\) : \([\s\S]*Only an Operations Manager may close the incident\./);
   assert.match(detailSource, /PRIMARY FINDING/);
+  assert.match(detailSource, /PRIMARY FINDING[\s\S]*triggerExplanation[\s\S]*TELEMETRY FREEZE-FRAME/);
+  assert.doesNotMatch(detailSource, /APPLIED MONITORING RULE/);
   assert.match(detailSource, /RefreshCw/);
   assert.doesNotMatch(detailSource, /DUTY AUTHORITY|AUDIT INTEGRITY|Open Full Validation Results/);
   assert.doesNotMatch(detailSource, /Read-only Access/);
