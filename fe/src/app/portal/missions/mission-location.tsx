@@ -64,7 +64,7 @@ export function MissionLocation({ map, hasWaypoints }: { map: Leaflet.Map; hasWa
       setStatus("Locating…");
       setPosition(null);
       setRequest(value => value + 1);
-    }}>Show my location</button>
+    }}>Show your location</button>
     <span role="status">{status}</span>
   </div>;
 }
