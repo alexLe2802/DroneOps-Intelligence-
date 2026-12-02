@@ -162,8 +162,8 @@ test("incident detail keeps Pilot acknowledge-only, highlights primary finding a
   const detailSource = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail-client.tsx", import.meta.url), "utf8");
   assert.match(detailSource, /!isManager[\s\S]*Only an Operations Manager may close the incident\.|isManager \? \([\s\S]*\) : \([\s\S]*Only an Operations Manager may close the incident\./);
   assert.match(detailSource, /PRIMARY FINDING/);
-  assert.match(detailSource, /PRIMARY FINDING[\s\S]*triggerExplanation[\s\S]*TELEMETRY FREEZE-FRAME/);
-  assert.doesNotMatch(detailSource, /APPLIED MONITORING RULE/);
+  assert.match(detailSource, /PRIMARY FINDING[\s\S]*triggerExplanation[\s\S]*Telemetry at trigger/);
+  assert.doesNotMatch(detailSource, /APPLIED MONITORING RULE|RESOLUTION AUTHORITY|TRIGGER SAMPLE TIMESTAMP|TELEMETRY FREEZE-FRAME/);
   assert.match(detailSource, /RefreshCw/);
   assert.doesNotMatch(detailSource, /DUTY AUTHORITY|AUDIT INTEGRITY|Open Full Validation Results/);
   assert.doesNotMatch(detailSource, /Read-only Access/);
@@ -389,4 +389,15 @@ test("spatial incident UI always renders section, keeps planned markers distinct
   assert.match(cssSource, /\.spatialUnavailable/);
   assert.match(cssSource, /\.legendPlanned/);
   assert.match(cssSource, /\.spatialTimestamps b[\s\S]*white-space:\s*normal/);
+});
+
+test("incident list puts triage queue first, surfaces primary findings and shares unified spatial context", async () => {
+  const listSource = await readFile(new URL("../src/app/portal/incidents/incident-management-client.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(listSource, /API LINK ACTIVE|REGISTRY VOLUME|ACCESS SCOPE|TRIAGE ACTIVE|MITIGATION RECORDED|no flight GPS|PRE-FLIGHT CONTEXT/);
+  assert.match(listSource, /priorityFinding/);
+  assert.match(listSource, /triageWorkspace/);
+  assert.match(listSource, /resolveSpatialIncidentContext/);
+  assert.match(listSource, /formatCoordinatePair/);
+  assert.match(listSource, /RouteDeviation/);
+  assert.match(listSource, /filterPanel[\s\S]*triageWorkspace/);
 });
