@@ -332,45 +332,28 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             }
             if (await db.MissionUpdateRequests.AsNoTracking().AnyAsync(r => r.MissionId == id && r.Status == "Pending", ct))
                 throw new InvalidOperationException("A pending mission change must be reviewed before starting.");
-            var eligibilityBlock = await FlightEligibility.BlockingReasonAsync(db, mission, ct);
+            var eligibilityBlock = await FlightEligibility.BlockingReasonAsync(db, mission, ct, now.UtcDateTime);
             if (eligibilityBlock is not null)
                 throw new InvalidOperationException(eligibilityBlock);
             if (!CanStart(mission, state, ready, now))
                 throw new InvalidOperationException("Start Mission requires an approved mission before planned end time, fresh bound FC on the ground, verified FC flight limits, and passing FC pre-arm checks.");
             state.ApprovedPlanJson ??= JsonSerializer.Serialize(MissionPlans.Dto(mission), Json);
-            mission.StartTime = now.UtcDateTime;
-            var updatedPlanHash = MissionValidationService.Hash(mission);
-            await db.MissionValidationRuns.Where(r => r.Id == preflight.Id)
-                .ExecuteUpdateAsync(r => r.SetProperty(x => x.PlanHash, updatedPlanHash), ct);
-            var recompiled = MissionCommandCompiler.Compile(mission, state.Options!, state.Evidence?.FirmwareParameters);
-            if (!recompiled.CanEncode || recompiled.CompiledMissionHash == null)
-                throw new InvalidOperationException(string.Join(" ", recompiled.Errors));
-            var compiledHashChanged = recompiled.CompiledMissionHash != state.CompiledHash;
-            state.PlanHash = recompiled.SourcePlanHash;
-            state.CompiledHash = recompiled.CompiledMissionHash;
-            state.WaypointCommands = recompiled.WaypointCommands?.ToList() ?? [];
-            if (compiledHashChanged) state.UploadVerified = false;
+            // Start is an execution request for the reviewed route. Editing its schedule here
+            // would invalidate both the preflight evidence and the FC read-back for that route.
+            if (!ready.PreflightReady || !await db.MissionValidationRuns.AnyAsync(r => r.Id == preflight.Id && r.MissionId == id && r.PlanHash == ready.PlanHash, ct))
+                throw new InvalidOperationException("The validated plan has changed or expired. Refresh and review again.");
             row.ConfirmedAt = now;
-            row.ConfirmedPlanHash = updatedPlanHash;
+            row.ConfirmedPlanHash = ready.PlanHash;
             row.ConnectionId = state.ConnectionId;
             state.StartRequestedAt = now;
             state.StartOperationId = operationId;
             await db.SaveChangesAsync(ct);
             ready = await preparation.ReadAsync(mission, row, ct);
-            if (compiledHashChanged)
-            {
-                state.Stage = "AwaitingFcProfile";
-                state.Message = "Start Mission requested: start time updated; verifying FC flight limits and uploading mission before ARM.";
-            }
-            else if (!state.UploadVerified)
-            {
-                state.Queue("Upload", now);
-                state.Message = "Start Mission requested: uploading verified mission to FC before ARM.";
-            }
-            else
-            {
-                Dispatch(mission, state, ready, now, operationId);
-            }
+            // A second ground station may have changed the onboard mission since the
+            // last read-back. Bind this pilot request to a new verified transfer.
+            state.UploadVerified = false;
+            state.Queue("Upload", now);
+            state.Message = "Start requested. Uploading the reviewed route and verifying it on the FC before ARM.";
             return View(mission, state, ready, now);
         }, ct);
     }
@@ -755,7 +738,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         && mission.Status == "Approved" && now < ready.EndsAt
         && ready.DroneConnected && ready.OperatorOnline
         && state.Fresh(now) && state.OnGround(now) && state.PilotPresent(now)
-        && state.Pending == null
+        && state.Pending == null && state.StartRequestedAt == null
         && state.Evidence is { Armed: false, NavigationReady: true, PreArmReady: true }
         && state.Evidence.Firmware == "ArduPilot"
         && state.Stage is not ("Arming" or "ArmingTest" or "Countdown" or "Starting" or "AwaitingFlight" or "Running" or "Disarming" or "Landing" or "Completed" or "Aborted");

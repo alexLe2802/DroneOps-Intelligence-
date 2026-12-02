@@ -142,7 +142,15 @@ public sealed class FlightControlState
             _ => false
         };
         command.Result = verified ? "Succeeded" : "Unknown";
-        if (!verified) { Stage = command.Action == "LandAtWaypoint" ? "Running" : "Unknown"; LaunchAt = null; Message = "FC acknowledgement and observed aircraft state do not match."; return; }
+        if (!verified)
+        {
+            StartRequestedAt = null;
+            StartOperationId = null;
+            Stage = command.Action == "LandAtWaypoint" ? "Running" : "Unknown";
+            LaunchAt = null;
+            Message = "FC acknowledgement and observed aircraft state do not match.";
+            return;
+        }
         switch (command.Action)
         {
             case "Upload": UploadVerified = true; Stage = "Ready"; Message = "Mission uploaded and read-back verified on FC."; break;

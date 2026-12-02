@@ -13,7 +13,7 @@ internal static class FlightControlDatabaseChecks
     public static async Task RunAsync(AppDbContext db, IMissionValidationService validation, Guid id, Guid actor, Guid connection)
     {
         void Check(bool condition, string name) { if (!condition) throw new Exception("FAIL: " + name); Console.WriteLine("PASS: " + name); }
-        var start = DateTimeOffset.UtcNow.AddMinutes(-2);
+        var start = DateTimeOffset.UtcNow.AddMinutes(2);
         var limitsJson = JsonSerializer.Serialize(new AutomaticFlightLimits());
         await db.Missions.Where(m => m.Id == id).ExecuteUpdateAsync(s => s.SetProperty(m => m.StartTime, start.UtcDateTime)
             .SetProperty(m => m.EndTime, start.AddMinutes(10).UtcDateTime).SetProperty(m => m.Status, "Approved")
@@ -31,27 +31,31 @@ internal static class FlightControlDatabaseChecks
             new MissionCompileOptions("ArduPilot", AcceptanceRadiusMeters: 2, YawPolicy: "Autopilot"), default), Json);
         var hash = configured.GetProperty("compiledHash").GetString()!;
         var evidence = new FlightControllerEvidence(Guid.NewGuid(), "ArduPilot", false, 1, true, true, null, VerifiedEnvelopeHash: hash);
-        var upload = JsonSerializer.SerializeToElement(await controls.PollAsync(connection, evidence, null, default), Json).GetProperty("command").GetProperty("id").GetGuid();
-        evidence = evidence with { UploadedHash = hash };
-        await controls.PollAsync(connection, evidence, new(upload, true, hash), default);
-        await preparation.PresenceAsync(id, actor, default);
+        await controls.PollAsync(connection, evidence, null, default);
+        await controls.ReadAsync(id, actor, true, default);
         await controls.PollAsync(connection, evidence with { PreArmReady = false }, null, default);
         var rejected = false;
-        try { await preparation.ConfirmAsync(id, actor, ready.PlanHash, default); } catch (InvalidOperationException) { rejected = true; }
-        Check(rejected, "late agreement rejects failed FC pre-arm even with a verified upload");
+        try { await controls.StartMissionAsync(id, actor, Guid.NewGuid(), hash, default); } catch (InvalidOperationException) { rejected = true; }
+        Check(rejected, "Start rejects failed FC pre-arm checks");
         await controls.PollAsync(connection, evidence, null, default);
-        var unconfirmedArmRejected = false;
-        try { await controls.ActAsync(id, actor, "Arm", Guid.NewGuid(), hash, default); } catch (InvalidOperationException) { unconfirmedArmRejected = true; }
-        Check(unconfirmedArmRejected, "pilot ARM action rejects before pilot confirmation");
-        await preparation.ConfirmAsync(id, actor, ready.PlanHash, default);
-        clock.Now = DateTimeOffset.UtcNow;
-        await controls.ReadAsync(id, actor, true, default);
         var pilotArmOp = Guid.NewGuid();
-        await controls.ActAsync(id, actor, "Arm", pilotArmOp, hash, default);
-        var duplicateArmRejected = false;
-        try { await controls.ActAsync(id, actor, "Arm", Guid.NewGuid(), hash, default); } catch (InvalidOperationException) { duplicateArmRejected = true; }
-        Check(duplicateArmRejected, "pilot ARM action blocks duplicate dispatch attempts");
-        var arm = JsonSerializer.SerializeToElement(await controls.PollAsync(connection, evidence, null, default), Json);
+        var scheduledStart = (await db.Missions.AsNoTracking().SingleAsync(m => m.Id == id)).StartTime;
+        var accepted = JsonSerializer.SerializeToElement(await controls.StartMissionAsync(id, actor, pilotArmOp, hash, default), Json);
+        Check(accepted.GetProperty("stage").GetString() == "Uploading" && accepted.GetProperty("compiledHash").GetString() == hash,
+            "explicit early start queues upload of the reviewed plan");
+        Check((await db.Missions.AsNoTracking().SingleAsync(m => m.Id == id)).StartTime == scheduledStart,
+            "start keeps the approved schedule and preflight evidence");
+        var repeated = JsonSerializer.SerializeToElement(await controls.StartMissionAsync(id, actor, pilotArmOp, hash, default), Json);
+        Check(repeated.GetProperty("stage").GetString() == "Uploading" && !repeated.GetProperty("canArmTest").GetBoolean(),
+            "repeating the same request keeps the upload and excludes ground ARM tests");
+        var response = JsonSerializer.SerializeToElement(await controls.PollAsync(connection, evidence, null, default), Json);
+        var uploadCommand = response.GetProperty("command");
+        Check(uploadCommand.GetProperty("action").GetString() == "Upload" && response.GetProperty("mission").GetProperty("compiledMissionHash").GetString() == hash,
+            "gateway receives the expected route before ARM");
+        var upload = uploadCommand.GetProperty("id").GetGuid();
+        evidence = evidence with { UploadedHash = hash };
+        var arm = JsonSerializer.SerializeToElement(await controls.PollAsync(connection, evidence, new(upload, true, hash), default), Json);
+        Check(arm.GetProperty("command").GetProperty("action").GetString() == "Arm", "verified read-back dispatches ARM");
         var stored = JsonSerializer.Deserialize<FlightControlState>((await db.MissionAutomationStates.AsNoTracking().SingleAsync(s => s.MissionId == id)).ExecutionJson!, Json)!;
         var armId = stored.Commands.Single(c => c.Action == "Arm").Id;
         Check(armId == pilotArmOp, "pilot ARM action queues ARM with the pilot operation ID");

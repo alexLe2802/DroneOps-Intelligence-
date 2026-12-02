@@ -109,7 +109,7 @@ public sealed class MissionAutomationService(AppDbContext db, IMissionValidation
             && state.ConfirmedAt <= now && state.ConfirmedAt < end
             && connection != null && state.ConnectionId == connection.Id;
         var pendingProposal = await db.MissionUpdateRequests.AsNoTracking().AnyAsync(r => r.MissionId == id && r.Status == "Pending", ct);
-        var eligibilityBlock = await FlightEligibility.BlockingReasonAsync(db, mission, ct);
+        var eligibilityBlock = await FlightEligibility.BlockingReasonAsync(db, mission, ct, execution?.StartRequestedAt?.UtcDateTime);
         var confirmed = recorded && freshPreflight && !pendingProposal && eligibilityBlock is null;
         var reasons = new List<string>();
         if (eligibilityBlock is not null) reasons.Add(eligibilityBlock);
