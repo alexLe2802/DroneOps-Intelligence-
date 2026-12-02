@@ -436,6 +436,45 @@ class FlightControlTests(unittest.TestCase):
         self.assertFalse(self.control.evidence()['preArmReady'])
         self.assertTrue(self.control.evidence()['navigationReady'])
 
+    def test_optional_terrain_and_extension_bits_do_not_block_prearm_when_core_and_bit28_pass(self):
+        self.feed(autopilot=3, mode=5)
+        core_bits = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 21)
+        terrain_and_ext = (1 << 22) | (1 << 31)
+        # TERRAIN (bit 22) and EXTENSION_USED (bit 31) enabled but not marked healthy;
+        # all core sensors and PREARM_CHECK (bit 28) are healthy.
+        self.control.accept(message(
+            'SYS_STATUS',
+            onboard_control_sensors_enabled=core_bits | terrain_and_ext | (1 << 28),
+            onboard_control_sensors_health=core_bits | (1 << 28),
+        ), self.link)
+        ev = self.control.evidence()
+        self.assertTrue(ev['navigationReady'])
+        self.assertTrue(ev['preArmReady'])
+        self.assertIsNone(ev['preArmError'])
+
+        # Unhealthy core sensor (AHRS bit 21) must still fail both navigation and prearm with clear detail.
+        self.control.accept(message(
+            'SYS_STATUS',
+            onboard_control_sensors_enabled=core_bits | (1 << 28),
+            onboard_control_sensors_health=(core_bits & ~(1 << 21)) | (1 << 28),
+        ), self.link)
+        ev = self.control.evidence()
+        self.assertFalse(ev['navigationReady'])
+        self.assertFalse(ev['preArmReady'])
+        self.assertIn('AHRS', ev['preArmError'])
+
+        # Failing PREARM_CHECK (bit 28) must still fail prearm and surface recent PreArm STATUSTEXT.
+        self.control.accept(message('STATUSTEXT', text='PreArm: Compass not calibrated'), self.link)
+        self.control.accept(message(
+            'SYS_STATUS',
+            onboard_control_sensors_enabled=core_bits | (1 << 28),
+            onboard_control_sensors_health=core_bits,
+        ), self.link)
+        ev = self.control.evidence()
+        self.assertTrue(ev['navigationReady'])
+        self.assertFalse(ev['preArmReady'])
+        self.assertIn('PreArm: Compass not calibrated', ev['preArmError'])
+
 
 if __name__ == '__main__':
     unittest.main()
