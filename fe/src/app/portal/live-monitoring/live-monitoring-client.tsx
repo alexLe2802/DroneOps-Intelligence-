@@ -536,7 +536,7 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
       </div>
 
       <section className={styles.telemetrySection}>
-        <header><div><span>CORE UAV TELEMETRY</span><h2>Telemetric Matrix</h2></div><b>MAVLINK DATA / {streamState.toUpperCase()}</b></header>
+        <header><div><span>CORE UAV TELEMETRY</span></div><b>MAVLINK DATA / {streamState.toUpperCase()}</b></header>
         <div className={styles.telemetryGrid}>
           <article className={styles.telemetryCard}>
             <span>01. GEOLOCATION &amp; GPS</span>
