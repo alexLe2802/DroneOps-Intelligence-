@@ -169,22 +169,32 @@ export default function FlightControls({ missionId, planHash, confirmed, onExecu
         ? `${state.homeLatitudeDegrees.toFixed(7)}, ${state.homeLongitudeDegrees.toFixed(7)} · ${state.homeAltitudeMslMeters ?? "unknown"} m MSL`
         : "Waiting for fresh Home from the bound flight controller"}. This is the FC reference, not a map-click estimate.</p>
       {state.reason && <p className={styles.blockerSubtext}>{state.reason}</p>}
-      {!alertDetail && pendingChecks.length > 0 && (
-        <div className={styles.pendingHint} role="status">
-          <div className={styles.pendingHintHeader}>
-            <span className={styles.pendingBadge}>ACTION REQUIRED</span>
-            <strong>{pendingChecks.length} readiness {pendingChecks.length === 1 ? "check" : "checks"} still pending</strong>
+      {!alertDetail && state.readinessChecks && state.readinessChecks.length > 0 && (
+        pendingChecks.length > 0 ? (
+          <div className={styles.pendingHint} role="status">
+            <div className={styles.pendingHintHeader}>
+              <span className={styles.pendingBadge}>ACTION REQUIRED</span>
+              <strong>{pendingChecks.length} of {state.readinessChecks.length} readiness {pendingChecks.length === 1 ? "check" : "checks"} still pending</strong>
+            </div>
           </div>
-          <ul className={styles.pendingList}>
-            {pendingChecks.map(check => (
-              <li key={check.key}><strong>{check.label}:</strong> {check.detail}</li>
-            ))}
-          </ul>
-        </div>
+        ) : fresh ? (
+          <div className={styles.readyHint} role="status">
+            <div className={styles.readyHintHeader}>
+              <span className={styles.readyBadge}>ALL READY</span>
+              <strong>{state.readinessChecks.length}/{state.readinessChecks.length} readiness checks complete</strong>
+            </div>
+          </div>
+        ) : null
       )}
       {state.readinessChecks && <details className={styles.readiness} open>
-        <summary>Flight readiness <span>{state.readinessChecks.filter(check => check.satisfied && fresh).length}/{state.readinessChecks.length} conditions</span></summary>
-        <ul>{state.readinessChecks.map(check => <li key={check.key}><strong data-ready={check.satisfied && fresh}>{check.satisfied && fresh ? "Ready" : "Pending"}</strong><div><b>{check.label}</b><small>{!fresh ? "Waiting for a fresh server status" : check.detail}</small></div></li>)}</ul>
+        <summary>Flight readiness <span>{state.readinessChecks.filter(check => check.satisfied && fresh).length}/{state.readinessChecks.length} complete</span></summary>
+        <ul>{state.readinessChecks.map(check => {
+          const isReady = Boolean(check.satisfied && fresh);
+          return <li key={check.key} data-ready={isReady}>
+            <strong data-ready={isReady}>{isReady ? "✓ Complete" : "Pending"}</strong>
+            <div><b>{check.label}</b><small>{!fresh ? "Waiting for a fresh server status" : check.detail}</small></div>
+          </li>;
+        })}</ul>
       </details>}
       {state.recoveryAssessment && <details className={styles.readiness}>
         <summary>Recovery preparation <span>Planning only</span></summary>

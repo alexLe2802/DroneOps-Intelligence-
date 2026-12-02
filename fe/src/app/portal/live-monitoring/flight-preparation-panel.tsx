@@ -65,7 +65,24 @@ export default function FlightPreparationPanel({ missionId, onExecutionUpdate }:
     {!state && !error && <p>Checking the mission, drone and preflight data…</p>}
     {state && <>
       <p>Scheduled start: {formatVietnamDateTime(state.scheduledAt)} · {state.actualEndedAt ? "Actual mission end" : "Planned flight window ends"}: {formatVietnamDateTime(state.actualEndedAt ?? state.endsAt)}</p>
-      <p>Gateway: <strong>{state.gatewayConnected ? "Connected" : "Not connected"}</strong> · Telemetry: <strong>{state.droneConnected ? "Fresh" : "Waiting"}</strong> · Preflight: <strong>{state.preflightReady ? "Pass" : "Not ready"}</strong> · FC pre-arm: <strong>{state.preArmReady ? "Pass" : "Waiting for verified readiness"}</strong></p>
+      <div className={styles.statusStrip} role="group" aria-label="Core preflight connection and readiness status">
+        <div className={styles.statusCard} data-ready={state.gatewayConnected}>
+          <span className={styles.statusLabel}>GATEWAY</span>
+          <strong className={styles.statusValue}><i aria-hidden="true" />{state.gatewayConnected ? "Connected" : "Not connected"}</strong>
+        </div>
+        <div className={styles.statusCard} data-ready={state.droneConnected}>
+          <span className={styles.statusLabel}>TELEMETRY</span>
+          <strong className={styles.statusValue}><i aria-hidden="true" />{state.droneConnected ? "Fresh" : "Waiting"}</strong>
+        </div>
+        <div className={styles.statusCard} data-ready={state.preflightReady}>
+          <span className={styles.statusLabel}>PREFLIGHT</span>
+          <strong className={styles.statusValue}><i aria-hidden="true" />{state.preflightReady ? "Pass" : "Not ready"}</strong>
+        </div>
+        <div className={styles.statusCard} data-ready={state.preArmReady}>
+          <span className={styles.statusLabel}>FC PRE-ARM</span>
+          <strong className={styles.statusValue}><i aria-hidden="true" />{state.preArmReady ? "Pass" : "Waiting for readiness"}</strong>
+        </div>
+      </div>
       <p role="status">{state.actualEndedAt ? "The flight has ended; landing and disarm were confirmed by the bound flight controller." : !windowOpen ? "The planned flight window has ended." : !state.droneConnected || !state.preArmReady ? "Waiting for fresh drone data and FC pre-arm readiness." : "Ready to launch. Click ARM & START MISSION below whenever you are ready before the planned end time."}</p>
       <FlightControls missionId={missionId} planHash={state.planHash} confirmed={state.confirmationRecorded} onExecutionUpdate={onExecutionUpdate} />
     </>}
