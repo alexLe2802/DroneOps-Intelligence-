@@ -157,8 +157,8 @@ export default function MissionsClient() {
             const editable = ["draft", "rejected"].includes(normalizedStatus(mission.status));
             const missionState = missionBucket(mission.status);
             return <tr key={mission.id}>
-              <td><strong>{mission.name}</strong><small>{mission.description || "No mission description"}</small><code>#{mission.id.slice(0, 8).toUpperCase()}</code></td>
-              <td><b>{mission.uavCode ?? "UNASSIGNED"}</b><small>{mission.uavId ? mission.uavId.slice(0, 8).toUpperCase() : "NO AIRCRAFT ID"}</small></td>
+              <td><strong>{mission.name}</strong><small>{mission.description || "No mission description"}</small></td>
+              <td><b>{mission.uavCode ?? "UNASSIGNED"}</b>{mission.uavName && <small>{mission.uavName}</small>}</td>
               <td><b>{formatDate(mission.startTime)}</b><small>{mission.endTime ? `Ends ${formatDate(mission.endTime)}` : "No end time"}</small></td>
               <td><span className={`status status-${missionState}`}>{formatStatus(mission.status)}</span><small>{mission.status === "Awaiting Permit" ? "Permit correction required" : mission.status === "Permit Review" ? "Permit submitted" : missionState === "draft" ? "Validation required" : missionState === "pending" ? "Manager review" : missionState === "active" ? "Flight active" : missionState === "rejected" ? "Revision required" : "Lifecycle recorded"}</small></td>
               <td><b>Current plan</b><small>{normalizedStatus(mission.status) === "pendingreview" ? "Pending" : mission.status}</small></td>

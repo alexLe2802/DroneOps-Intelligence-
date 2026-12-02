@@ -366,12 +366,10 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
 
   return <div className={styles.monitor}>
     {canPrepare && mission?.id === selectedId && mission.uavId && mission.automaticFlightRequested
-      && (missionBoundOnline || currentStatusKey === "inprogress")
       && ["approved", "inprogress"].includes(currentStatusKey) && (
       <FlightPreparationPanel key={selectedId} missionId={selectedId} onExecutionUpdate={setExecMeta} />
     )}
     {canPrepare && mission?.id === selectedId && mission.uavId && !mission.automaticFlightRequested
-      && (missionBoundOnline || currentStatusKey === "inprogress")
       && ["approved", "inprogress"].includes(currentStatusKey) && (
       <section className={styles.manualControlWidget} aria-label="Manual flight controls">
         <div className={styles.manualControlHeader}>
@@ -381,7 +379,9 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
             <p>
               {currentStatusKey === "inprogress"
                 ? "Mission is active. Complete your manual flight and disarm the drone on the ground — the mission will complete automatically, or click End Mission after disarming."
-                : "Drone is connected to this mission. Click Start Mission whenever you are ready (early or after scheduled start). Connecting the drone alone does not start the mission."}
+                : missionBoundOnline
+                  ? "Drone is connected to this mission. Click Start Mission whenever you are ready. Connecting the drone alone does not start the mission."
+                  : "Connect the assigned drone to this mission on the Connect Drone page to enable Start Mission."}
             </p>
           </div>
           <div className={styles.manualControlActions}>
