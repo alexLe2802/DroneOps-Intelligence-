@@ -31,7 +31,17 @@ internal static class FlightControlDatabaseChecks
             new MissionCompileOptions("ArduPilot", AcceptanceRadiusMeters: 2, YawPolicy: "Autopilot"), default), Json);
         var hash = configured.GetProperty("compiledHash").GetString()!;
         var evidence = new FlightControllerEvidence(Guid.NewGuid(), "ArduPilot", false, 1, true, true, null, VerifiedEnvelopeHash: hash);
-        await controls.PollAsync(connection, evidence, null, default);
+        var initialPoll = JsonSerializer.SerializeToElement(await controls.PollAsync(connection, evidence, null, default), Json);
+        var initialUploadCommand = initialPoll.GetProperty("command");
+        Check(initialUploadCommand.GetProperty("action").GetString() == "Upload"
+            && initialPoll.GetProperty("mission").GetProperty("compiledMissionHash").GetString() == hash,
+            "connected disarmed FC uploads the approved route before scheduled start without arming");
+        var initialUploadId = initialUploadCommand.GetProperty("id").GetGuid();
+        evidence = evidence with { UploadedHash = hash };
+        var afterInitialUpload = JsonSerializer.SerializeToElement(await controls.PollAsync(connection, evidence, new(initialUploadId, true, hash), default), Json);
+        Check(afterInitialUpload.GetProperty("stage").GetString() == "Ready"
+            && afterInitialUpload.GetProperty("command").ValueKind == JsonValueKind.Null,
+            "early upload verifies read-back and waits in Ready without arming");
         await controls.ReadAsync(id, actor, true, default);
         await controls.PollAsync(connection, evidence with { PreArmReady = false }, null, default);
         var rejected = false;

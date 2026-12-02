@@ -449,14 +449,9 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                 state.Stage = "AwaitingFcProfile";
                 state.Message = evidence.FcProfileError ?? "Waiting for the gateway to apply and read back this exact FC operating envelope.";
             }
-            if (mission.Status == "Approved" && Enabled && now >= ready.ScheduledAt && now < ready.EndsAt && compatible && EnvelopeVerified(state) && !state.UploadVerified && state.Pending == null && state.OnGround(now)
+            if (mission.Status == "Approved" && Enabled && now < ready.EndsAt && compatible && EnvelopeVerified(state) && !state.UploadVerified && state.Pending == null && state.OnGround(now)
                 && evidence.Armed == false && state.Stage is "AwaitingGateway" or "AwaitingFcProfile" or "NeedsPlan" or "Cancelled")
                 state.Queue("Upload", now);
-            else if (mission.Status == "Approved" && Enabled && now < ready.ScheduledAt && compatible && EnvelopeVerified(state) && !state.UploadVerified && state.Pending == null && state.OnGround(now)
-                && evidence.Armed == false && state.Stage is "AwaitingGateway" or "AwaitingFcProfile" or "NeedsPlan")
-            {
-                state.Message = "FC flight limits verified. Click START MISSION to upload and start early, or wait for scheduled start time.";
-            }
             if (mission.Status == "Approved" && state.DispatchAttemptedAt == null
                 && (state.StartRequestedAt != null || (now >= ready.ScheduledAt && ready.ReadinessConfirmed)))
                 Dispatch(mission, state, ready, now, state.StartOperationId);
