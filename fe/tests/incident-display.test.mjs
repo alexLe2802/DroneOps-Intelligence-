@@ -14,6 +14,8 @@ const {
   formatCoordinatePair,
   formatSupplementaryTelemetryEntries,
   formatTransitionNotes,
+  describeIncidentTransition,
+  describeInitialIncidentTimeline,
   hasValidCoordinates,
   resolutionNoteTemplatesForType,
   resolveSpatialIncidentContext,
@@ -424,4 +426,76 @@ test("incident detail balances evidence and spatial panels across two columns wi
   assert.match(detailCss, /\[data-layout="no-map-manager"\]\s+\.actionPanel\s*\{[\s\S]*grid-row:\s*1\s*\/\s*span\s*2;/);
   assert.match(detailCss, /\[data-layout="no-map-compact"\]\s+\.spatialPanel\s*\{[\s\S]*grid-column:\s*1\s*\/\s*-1;/);
   assert.match(detailCss, /@media\s*\(max-width:\s*980px\)[\s\S]*grid-template-columns:\s*1fr;/);
+});
+
+test("timeline transitions translate system status arrows into clear human phrasing with restrained semantic styling", async () => {
+  const detailSource = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail-client.tsx", import.meta.url), "utf8");
+  const detailCss = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail.module.css", import.meta.url), "utf8");
+
+  const raised = describeIncidentTransition({
+    eventType: "Raised",
+    fromStatus: "",
+    toStatus: "Open",
+    changedByName: null,
+    notes: "Ground speed reached 17.537 m/s.",
+  });
+  assert.deepEqual(raised, {
+    badgeLabel: "Alert Opened",
+    title: "Alert opened automatically",
+    summary: "Ground speed reached 17.54 m/s.",
+    tone: "raised",
+  });
+
+  const recoveredOpen = describeIncidentTransition({
+    eventType: "Recovered",
+    fromStatus: "Open",
+    toStatus: "Open",
+    changedByName: null,
+    notes: "SpeedExceeded condition recovered for two consecutive telemetry samples.",
+  });
+  assert.equal(recoveredOpen.badgeLabel, "Recovered");
+  assert.equal(recoveredOpen.title, "Telemetry returned to normal · Still needs review");
+  assert.equal(recoveredOpen.summary, "Speed Exceeded condition cleared for two consecutive telemetry samples.");
+  assert.equal(recoveredOpen.tone, "recovered");
+
+  const recoveredAck = describeIncidentTransition({
+    eventType: "Recovered",
+    fromStatus: "Acknowledged",
+    toStatus: "Acknowledged",
+    changedByName: null,
+    notes: null,
+  });
+  assert.equal(recoveredAck.title, "Telemetry returned to normal · Awaiting Manager closure");
+
+  const acked = describeIncidentTransition({
+    eventType: "Acknowledged",
+    fromStatus: "Open",
+    toStatus: "Acknowledged",
+    changedByName: "UAV Operator Demo",
+    notes: null,
+  });
+  assert.equal(acked.title, "Acknowledged by UAV Operator Demo");
+  assert.equal(acked.tone, "acknowledged");
+
+  const resolved = describeIncidentTransition({
+    eventType: "Resolved",
+    fromStatus: "Acknowledged",
+    toStatus: "Resolved",
+    changedByName: "anhduc",
+    notes: "Flight path cleared by manager.",
+  });
+  assert.equal(resolved.title, "Closed & resolved by anhduc");
+  assert.equal(resolved.summary, "Flight path cleared by manager.");
+  assert.equal(resolved.tone, "resolved");
+
+  assert.equal(describeInitialIncidentTimeline("Open").title, "Alert opened automatically");
+  assert.equal(describeInitialIncidentTimeline("Acknowledged", "UAV Operator Demo").title, "Acknowledged by UAV Operator Demo");
+
+  assert.doesNotMatch(detailSource, /Detected →|fromStatus \|\| "Detected"/);
+  assert.match(detailSource, /describeIncidentTransition/);
+  assert.match(detailSource, /data-status=\{status\}/);
+  assert.match(detailCss, /\.timeline_raised/);
+  assert.match(detailCss, /\.timeline_recovered/);
+  assert.match(detailCss, /\.timelineItem header b[\s\S]*white-space:\s*nowrap;/);
+  assert.match(detailCss, /\.actionPanel\[data-status="open"\]/);
 });

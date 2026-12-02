@@ -4,6 +4,8 @@ import { apiInstant } from "@/lib/portal/vietnam-time";
 import IncidentDescription from "../../incident-description";
 import {
   asEvidenceRecord,
+  describeIncidentTransition,
+  describeInitialIncidentTimeline,
   evidenceNumber,
   evidenceText,
   explainIncidentTrigger,
@@ -11,10 +13,10 @@ import {
   formatCoordinatePair,
   formatIncidentTypeLabel,
   formatSupplementaryTelemetryEntries,
-  formatTransitionNotes,
   parsePreflightEvidence,
   resolutionNoteTemplatesForType,
   resolveSpatialIncidentContext,
+  type IncidentTimelineTone,
 } from "@/lib/portal/incident-display";
 
 import Link from "next/link";
@@ -541,28 +543,34 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
         )}
       </section>
 
-      <aside className={styles.actionPanel}>
+      <aside className={styles.actionPanel} data-status={status}>
         <PanelHeader label="Resolution & timeline" value={status === "resolved" ? "Closed" : incident.status} />
         <div className={styles.timeline}>
           <h2>TIMELINE</h2>
-          {history.length ? history.map(event => (
-            <TimelineItem
-              key={event.id}
-              time={event.createdAt}
-              label={formatIncidentTypeLabel(event.eventType)}
-              title={`${event.fromStatus || "Detected"} → ${event.toStatus} · ${event.changedByName ?? "System"}`}
-              text={formatTransitionNotes(event.eventType, event.notes)}
-              done
-            />
-          )) : (
-            <TimelineItem
-              time={incident.createdAt}
-              label="Created"
-              title={`Detected → ${incident.status} · System`}
-              text="Initial alert record created. No handling transitions logged yet."
-              done
-            />
-          )}
+          {history.length ? history.map(event => {
+            const transition = describeIncidentTransition(event);
+            return (
+              <TimelineItem
+                key={event.id}
+                time={event.createdAt}
+                label={transition.badgeLabel}
+                title={transition.title}
+                text={transition.summary}
+                tone={transition.tone}
+              />
+            );
+          }) : (() => {
+            const fallback = describeInitialIncidentTimeline(incident.status, incident.acknowledgedByName);
+            return (
+              <TimelineItem
+                time={incident.createdAt}
+                label={fallback.badgeLabel}
+                title={fallback.title}
+                text={fallback.summary}
+                tone={fallback.tone}
+              />
+            );
+          })()}
         </div>
 
         {status === "resolved" ? (
@@ -652,8 +660,29 @@ function MetricCard({ label, value, subValue, tone, highlighted = false }: {
   </article>;
 }
 
-function TimelineItem({ time, label, title, text, done }: { time: string | null; label: string; title: string; text: string; done: boolean }) {
-  return <article className={`${styles.timelineItem} ${done ? styles.timelineDone : ""}`}><i /><div><header><time>{formatDate(time)}</time><b>{label}</b></header><strong>{title}</strong><p>{text}</p></div></article>;
+function TimelineItem({
+  time,
+  label,
+  title,
+  text,
+  tone,
+}: {
+  time: string | null;
+  label: string;
+  title: string;
+  text: string;
+  tone: IncidentTimelineTone;
+}) {
+  return (
+    <article className={`${styles.timelineItem} ${styles[`timeline_${tone}`] ?? ""}`}>
+      <i aria-hidden="true" />
+      <div>
+        <header><time>{formatDate(time)}</time><b>{label}</b></header>
+        <strong>{title}</strong>
+        <p>{text}</p>
+      </div>
+    </article>
+  );
 }
 
 function DetailState({ title, description, loading = false, action }: { title: string; description: string; loading?: boolean; action?: React.ReactNode }) {

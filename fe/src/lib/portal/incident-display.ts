@@ -300,8 +300,15 @@ export function formatSupplementaryTelemetryEntries(
 export function formatTransitionNotes(eventType: string | null | undefined, notes: string | null | undefined): string {
   const trimmed = notes?.trim();
   if (!trimmed) return "No notes recorded.";
-  if ((eventType ?? "").toLowerCase() === "raised") return formatGroundSpeedObservation(trimmed);
-  if ((eventType ?? "").toLowerCase() === "escalated" && trimmed.startsWith("{")) {
+  const normalizedEvent = (eventType ?? "").toLowerCase();
+  if (normalizedEvent === "raised") return formatGroundSpeedObservation(trimmed);
+  if (normalizedEvent === "recovered") {
+    const recoveredMatch = /^([A-Za-z0-9_]+) condition recovered(.*)$/.exec(trimmed);
+    if (recoveredMatch) {
+      return `${formatIncidentTypeLabel(recoveredMatch[1])} condition cleared${recoveredMatch[2]}`;
+    }
+  }
+  if (normalizedEvent === "escalated" && trimmed.startsWith("{")) {
     try {
       const parsed = JSON.parse(trimmed) as { previous?: string; severity?: string };
       if (parsed.previous || parsed.severity) {
@@ -312,6 +319,117 @@ export function formatTransitionNotes(eventType: string | null | undefined, note
     }
   }
   return trimmed;
+}
+
+export type IncidentTimelineTone = "raised" | "recovered" | "escalated" | "acknowledged" | "resolved" | "info";
+
+export type IncidentTransitionPresentation = {
+  badgeLabel: string;
+  title: string;
+  summary: string;
+  tone: IncidentTimelineTone;
+};
+
+export function describeIncidentTransition(transition: {
+  eventType: string | null | undefined;
+  fromStatus?: string | null;
+  toStatus?: string | null;
+  changedByName?: string | null;
+  notes?: string | null;
+}): IncidentTransitionPresentation {
+  const eventType = (transition.eventType ?? "").trim();
+  const normalizedEvent = eventType.toLowerCase();
+  const fromStatus = (transition.fromStatus ?? "").trim();
+  const toStatus = (transition.toStatus ?? "").trim();
+  const toStatusLower = toStatus.toLowerCase();
+  const actor = transition.changedByName?.trim() || null;
+  const trimmedNotes = transition.notes?.trim() || "";
+
+  switch (normalizedEvent) {
+    case "raised":
+      return {
+        badgeLabel: "Alert Opened",
+        title: actor ? `Alert opened by ${actor}` : "Alert opened automatically",
+        summary: trimmedNotes ? formatTransitionNotes("Raised", trimmedNotes) : "Detected and flagged for operational review.",
+        tone: "raised",
+      };
+    case "recovered":
+      return {
+        badgeLabel: "Recovered",
+        title:
+          toStatusLower === "resolved"
+            ? "Condition returned to normal (already closed)"
+            : toStatusLower === "acknowledged"
+              ? "Telemetry returned to normal · Awaiting Manager closure"
+              : "Telemetry returned to normal · Still needs review",
+        summary: trimmedNotes
+          ? formatTransitionNotes("Recovered", trimmedNotes)
+          : "UAV telemetry returned within configured limits.",
+        tone: "recovered",
+      };
+    case "escalated":
+      return {
+        badgeLabel: "Escalated",
+        title: actor ? `Severity raised by ${actor}` : `Severity increased · Still ${toStatus || "Open"}`,
+        summary: trimmedNotes ? formatTransitionNotes("Escalated", trimmedNotes) : "Alert severity increased while open.",
+        tone: "escalated",
+      };
+    case "acknowledged":
+      return {
+        badgeLabel: "Acknowledged",
+        title: actor ? `Acknowledged by ${actor}` : "Acknowledged by operator",
+        summary: trimmedNotes || "Receipt confirmed; awaiting Operations Manager closure.",
+        tone: "acknowledged",
+      };
+    case "resolved":
+      return {
+        badgeLabel: "Resolved",
+        title: actor ? `Closed & resolved by ${actor}` : "Closed & resolved",
+        summary: trimmedNotes || "Incident closed without additional notes.",
+        tone: "resolved",
+      };
+    default: {
+      const statusChanged = fromStatus && toStatus && fromStatus.toLowerCase() !== toStatusLower;
+      const baseTitle = statusChanged
+        ? `${formatIncidentTypeLabel(fromStatus)} to ${formatIncidentTypeLabel(toStatus)}`
+        : formatIncidentTypeLabel(eventType || "Update");
+      return {
+        badgeLabel: formatIncidentTypeLabel(eventType || "Update"),
+        title: actor ? `${baseTitle} · ${actor}` : baseTitle,
+        summary: formatTransitionNotes(transition.eventType, transition.notes),
+        tone: "info",
+      };
+    }
+  }
+}
+
+export function describeInitialIncidentTimeline(
+  status: string | null | undefined,
+  acknowledgedByName?: string | null,
+): IncidentTransitionPresentation {
+  const normalizedStatus = (status ?? "").trim().toLowerCase();
+  if (normalizedStatus === "acknowledged") {
+    return {
+      badgeLabel: "Acknowledged",
+      title: acknowledgedByName?.trim() ? `Acknowledged by ${acknowledgedByName.trim()}` : "Acknowledged by operator",
+      summary: "Receipt confirmed; awaiting Operations Manager closure.",
+      tone: "acknowledged",
+    };
+  }
+  if (normalizedStatus === "resolved") {
+    return {
+      badgeLabel: "Resolved",
+      title: "Closed & resolved",
+      summary: "Resolution recorded; incident history is read-only.",
+      tone: "resolved",
+    };
+  }
+  return {
+    badgeLabel: "Alert Opened",
+    title: "Alert opened automatically",
+    summary: "Awaiting operator acknowledgement or Operations Manager closure.",
+    tone: "raised",
+  };
 }
 
 export type NoteTemplateOption = {
