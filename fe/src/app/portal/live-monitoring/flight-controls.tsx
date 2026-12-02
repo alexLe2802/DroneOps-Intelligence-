@@ -164,7 +164,7 @@ export default function FlightControls({ missionId, planHash, confirmed, onExecu
         {countdown ? <><strong>{seconds ? `TAKEOFF IN ${seconds}s` : "WAITING FOR FC MISSION START"}</strong><span>FC confirmed ARM. Keep this screen online and the takeoff area clear.</span></>
           : <><strong>{!fresh ? "FC STATUS STALE" : state.armed === true ? "ARMED" : state.armed === false ? "DISARMED" : "ARM STATUS UNKNOWN"}</strong><span>{state.message}</span></>}
       </div>
-      <p>FC mission: <strong>{state.uploadVerified ? "Upload and read-back verified" : "Not verified"}</strong>. Automatic ARM requires your agreement, passing FC pre-arm checks and a verified mission, including when connecting after the scheduled start.</p>
+      <p>FC mission: <strong>{!fresh ? "Status expired" : state.uploadVerified ? "Upload and read-back verified" : "Not verified"}</strong>. Automatic ARM requires your agreement, passing FC pre-arm checks and a verified mission, including when connecting after the scheduled start.</p>
       <p>FC Home: {fresh && state.homeLatitudeDegrees != null && state.homeLongitudeDegrees != null
         ? `${state.homeLatitudeDegrees.toFixed(7)}, ${state.homeLongitudeDegrees.toFixed(7)} · ${state.homeAltitudeMslMeters ?? "unknown"} m MSL`
         : "Waiting for fresh Home from the bound flight controller"}. This is the FC reference, not a map-click estimate.</p>
@@ -187,11 +187,11 @@ export default function FlightControls({ missionId, planHash, confirmed, onExecu
         ) : null
       )}
       {state.readinessChecks && <details className={styles.readiness} open>
-        <summary>Flight readiness <span>{state.readinessChecks.filter(check => check.satisfied && fresh).length}/{state.readinessChecks.length} complete</span></summary>
+        <summary>Flight readiness <span>{fresh ? `${state.readinessChecks.filter(check => check.satisfied).length}/${state.readinessChecks.length} complete` : "Status expired"}</span></summary>
         <ul>{state.readinessChecks.map(check => {
           const isReady = Boolean(check.satisfied && fresh);
           return <li key={check.key} data-ready={isReady}>
-            <strong data-ready={isReady}>{isReady ? "✓ Complete" : "Pending"}</strong>
+            <strong data-ready={isReady}>{!fresh ? "Unknown" : isReady ? "✓ Complete" : "Pending"}</strong>
             <div><b>{check.label}</b><small>{!fresh ? "Waiting for a fresh server status" : check.detail}</small></div>
           </li>;
         })}</ul>

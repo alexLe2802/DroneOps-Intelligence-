@@ -79,11 +79,11 @@ export default function FlightPreparationPanel({ missionId, onExecutionUpdate }:
           <strong className={styles.statusValue}><i aria-hidden="true" />{state.preflightReady ? "Pass" : "Not ready"}</strong>
         </div>
         <div className={styles.statusCard} data-ready={state.preArmReady}>
-          <span className={styles.statusLabel}>FC PRE-ARM</span>
+          <span className={styles.statusLabel}>FC LAUNCH READINESS</span>
           <strong className={styles.statusValue}><i aria-hidden="true" />{state.preArmReady ? "Pass" : "Waiting for readiness"}</strong>
         </div>
       </div>
-      <p role="status">{state.actualEndedAt ? "The flight has ended; landing and disarm were confirmed by the bound flight controller." : !windowOpen ? "The planned flight window has ended." : !state.droneConnected || !state.preArmReady ? "Waiting for fresh drone data and FC pre-arm readiness." : "Ready to launch. Click ARM & START MISSION below whenever you are ready before the planned end time."}</p>
+      <p role="status">{state.actualEndedAt ? "The flight has ended; landing and disarm were confirmed by the bound flight controller." : elapsed >= 15000 ? "Waiting for an updated preparation status." : !windowOpen ? "The planned flight window has ended." : !state.droneConnected || !state.preArmReady ? "See the flight readiness checks below for connection, pre-arm and mission read-back status." : "Ready to launch. Click ARM & START MISSION below whenever you are ready before the planned end time."}</p>
       <FlightControls missionId={missionId} planHash={state.planHash} confirmed={state.confirmationRecorded} onExecutionUpdate={onExecutionUpdate} />
     </>}
   </section>;

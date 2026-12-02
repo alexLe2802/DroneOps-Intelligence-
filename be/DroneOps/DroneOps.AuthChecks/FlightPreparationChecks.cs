@@ -156,26 +156,16 @@ internal static class FlightPreparationChecks
         var preflight = new PreflightStub(db);
         await preflight.RevalidateAsync(mission.Id, owner.Id, false, "Preflight");
         await reminders.ProcessConnectionAsync(connection.Id, default);
-        Check(await Count(FlightPreparationReminders.ConfirmType) == 1, "first ready connection creates an immediate confirmation notification");
-        await reminders.ProcessMissionAsync(mission.Id, default);
-        Check(await Count(FlightPreparationReminders.ConfirmType) == 1, "confirmation reminders do not repeat within two minutes");
-        await db.Notifications.Where(n => n.ReferenceId == mission.Id && n.Type == FlightPreparationReminders.ConfirmType)
-            .ExecuteUpdateAsync(s => s.SetProperty(n => n.CreatedAt, DateTimeOffset.UtcNow.AddSeconds(-121)).SetProperty(n => n.IsRead, true));
-        await reminders.ProcessMissionAsync(mission.Id, default);
-        Check(await Count(FlightPreparationReminders.ConfirmType) == 2, "unconfirmed ready mission is reminded after two minutes even if the earlier message was read");
+        Check(await Count(FlightPreparationReminders.ConfirmType) == 0, "a ready gateway uses the explicit Start Mission action without a confirmation reminder");
         db.ChangeTracker.Clear();
         var automation = new MissionAutomationService(db, preflight);
         var state = await automation.PresenceAsync(mission.Id, owner.Id, default);
         await automation.ConfirmAsync(mission.Id, owner.Id, state.PlanHash, default);
-        await db.Notifications.Where(n => n.ReferenceId == mission.Id && n.Type == FlightPreparationReminders.ConfirmType)
-            .ExecuteUpdateAsync(s => s.SetProperty(n => n.CreatedAt, DateTimeOffset.UtcNow.AddMinutes(-3)));
-        await reminders.ProcessMissionAsync(mission.Id, default);
-        Check(await Count(FlightPreparationReminders.ConfirmType) == 2, "a confirmed exact plan stops repeating reminders");
         await db.MissionValidationRuns.Where(r => r.MissionId == mission.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.CheckedAt, DateTimeOffset.UtcNow.AddSeconds(-61)));
         var stale = await automation.ReadAsync(mission.Id, owner.Id, default);
         Check(stale.ConfirmationRecorded && !stale.ReadinessConfirmed, "preflight cache expiry does not erase the user's confirmation");
         await reminders.ProcessMissionAsync(mission.Id, default);
-        Check(await Count(FlightPreparationReminders.ConfirmType) == 2, "preflight refresh alone does not create another confirm reminder");
+        Check(await Count(FlightPreparationReminders.ConfirmType) == 0, "preflight refresh alone does not create another confirm reminder");
         await db.DroneConnections.Where(c => c.Id == connection.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.LastGatewayAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
         await reminders.ProcessMissionAsync(mission.Id, default);
         Check(await Count(FlightPreparationReminders.ConnectType) == 1, "disconnecting again never sends a second connection reminder");
@@ -184,7 +174,7 @@ internal static class FlightPreparationChecks
         db.ChangeTracker.Clear();
         await preflight.RevalidateAsync(mission.Id, owner.Id, false, "Preflight");
         await reminders.ProcessConnectionAsync(connection.Id, default);
-        Check(await Count(FlightPreparationReminders.ConfirmType) == 3, "late connection still receives a confirmation reminder before EndTime");
+        Check(await Count(FlightPreparationReminders.ConfirmType) == 0, "late connection also uses explicit pilot controls");
         state = await automation.PresenceAsync(mission.Id, owner.Id, default);
         var late = await automation.ConfirmAsync(mission.Id, owner.Id, state.PlanHash, default);
         Check(late.ConfirmationRecorded && late.ReadinessConfirmed && !late.DispatchEnabled, "late manual confirmation is accepted but does not dispatch an aircraft command");
@@ -193,11 +183,11 @@ internal static class FlightPreparationChecks
         db.ChangeTracker.Clear();
         await reminders.ProcessMissionAsync(mission.Id, default);
         state = await automation.ReadAsync(mission.Id, owner.Id, default);
-        Check(!state.ConfirmationOpen && !state.ConfirmationRecorded && await Count(FlightPreparationReminders.ConfirmType) == 3, "ended flight window stops reminders and invalidates confirmation");
+        Check(!state.ConfirmationOpen && !state.ConfirmationRecorded && await Count(FlightPreparationReminders.ConfirmType) == 0, "ended flight window stops reminders and invalidates confirmation");
         await Reject<InvalidOperationException>(() => automation.ConfirmAsync(mission.Id, owner.Id, state.PlanHash, default), "ended mission rejects confirmation server-side");
         await db.Missions.Where(m => m.Id == mission.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.EndTime, DateTime.UtcNow.AddMinutes(30)).SetProperty(m => m.Status, "Completed"));
         await reminders.ProcessMissionAsync(mission.Id, default);
-        Check(await Count(FlightPreparationReminders.ConfirmType) == 3, "completed status stops reminders even before the scheduled end");
+        Check(await Count(FlightPreparationReminders.ConfirmType) == 0, "completed status stops reminders even before the scheduled end");
         Check(await db.Notifications.Where(n => n.ReferenceId == mission.Id).AllAsync(n => n.ActionUrl == $"/portal/live-monitoring?missionId={mission.Id}" && n.Message.Contains("GMT+7")), "existing notification API links to Live Monitoring and displays Vietnam schedule time");
     }
 
