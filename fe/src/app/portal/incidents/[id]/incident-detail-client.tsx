@@ -283,6 +283,11 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
     }
   }
 
+  const hasSpatialMap = spatialContext.kind === "telemetry" || spatialContext.kind === "planned";
+  const detailLayout = !hasSpatialMap
+    ? (isManager && status !== "resolved" ? "no-map-manager" : "no-map-compact")
+    : (isManager && status !== "resolved" ? "band-below" : "stacked-left");
+
   return <div className={styles.detailPage}>
     <nav className={styles.detailNavigation} aria-label="Incident detail navigation">
       <Link href="/portal/incidents"><ArrowLeft size={15} aria-hidden="true" /> Back to Incidents</Link>
@@ -332,7 +337,12 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
       </div>
     </section>
 
-    <div className={styles.investigationGrid} data-spatial-kind={spatialContext.kind}>
+    <div
+      className={styles.investigationGrid}
+      data-spatial-kind={spatialContext.kind}
+      data-has-map={hasSpatialMap}
+      data-layout={detailLayout}
+    >
       {preflight ? (
         <section className={styles.telemetryPanel}>
           <PanelHeader label="Pre-flight validation" value={preflightOutcomeLabel} />
@@ -407,7 +417,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
 
       <section className={styles.spatialPanel} aria-label="Spatial Incident Context">
         <PanelHeader
-          label="SPATIAL INCIDENT CONTEXT"
+          label="Spatial incident context"
           value={
             spatialContext.kind === "telemetry"
               ? (spatialContext.isCommunicationLoss ? "LAST KNOWN UAV POSITION" : "RECORDED UAV POSITION")
@@ -422,6 +432,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
               latitude={spatialContext.latitude}
               longitude={spatialContext.longitude}
               uavCode={incident.uavCode}
+              size="detail"
               markerKind={spatialContext.isCommunicationLoss ? "uav-last-known" : "uav-recorded"}
               markerBadge={incident.uavCode ? "UAV" : "!"}
               positionLabel={spatialContext.label}
@@ -460,6 +471,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
               latitude={spatialContext.latitude}
               longitude={spatialContext.longitude}
               uavCode={incident.uavCode}
+              size="detail"
               markerKind="planned-waypoint"
               markerBadge={spatialContext.markerBadge}
               positionLabel={spatialContext.label}

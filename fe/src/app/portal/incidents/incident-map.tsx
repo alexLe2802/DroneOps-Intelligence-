@@ -22,11 +22,14 @@ function escapeHtml(value: string) {
   ));
 }
 
+export type IncidentMapSize = "default" | "compact" | "detail";
+
 export default function IncidentMap({
   latitude,
   longitude,
   uavCode,
   compact = false,
+  size,
   markerKind = "uav-recorded",
   markerBadge,
   positionLabel,
@@ -37,15 +40,23 @@ export default function IncidentMap({
   longitude: number | null;
   uavCode: string | null;
   compact?: boolean;
+  size?: IncidentMapSize;
   markerKind?: IncidentMapMarkerKind;
   markerBadge?: string;
   positionLabel?: string;
   sampleTimestamp?: string | null;
   showHud?: boolean;
 }) {
+  const resolvedSize: IncidentMapSize = size ?? (compact ? "compact" : "default");
+  const sizeClass = resolvedSize === "compact"
+    ? styles.mapStageCompact
+    : resolvedSize === "detail"
+      ? styles.mapStageDetail
+      : "";
+
   if (!hasCoordinates(latitude, longitude) || longitude === null) {
     return <div className={styles.mapFrame}>
-      <div className={`${styles.mapStage} ${compact ? styles.mapStageCompact : ""} ${styles.mapStageUnavailable}`}>
+      <div className={`${styles.mapStage} ${sizeClass} ${styles.mapStageUnavailable}`}>
         <div className={styles.mapEmpty}><b>Location unavailable</b><span>No valid coordinates were recorded.</span></div>
       </div>
       {showHud && <div className={styles.mapHud}>
@@ -59,7 +70,7 @@ export default function IncidentMap({
     latitude={latitude}
     longitude={longitude}
     uavCode={uavCode}
-    compact={compact}
+    sizeClass={sizeClass}
     markerKind={markerKind}
     markerBadge={markerBadge}
     positionLabel={positionLabel}
@@ -72,7 +83,7 @@ function PositionedIncidentMap({
   latitude,
   longitude,
   uavCode,
-  compact = false,
+  sizeClass = "",
   markerKind = "uav-recorded",
   markerBadge,
   positionLabel,
@@ -82,7 +93,7 @@ function PositionedIncidentMap({
   latitude: number;
   longitude: number;
   uavCode: string | null;
-  compact?: boolean;
+  sizeClass?: string;
   markerKind?: IncidentMapMarkerKind;
   markerBadge?: string;
   positionLabel?: string;
@@ -206,7 +217,7 @@ function PositionedIncidentMap({
   }, [latitude, longitude, markerKind, ready, resolvedBadge, resolvedLabel, sampleTimestamp, uavCode]);
 
   return <div className={styles.mapFrame}>
-    <div className={`${styles.mapStage} ${compact ? styles.mapStageCompact : ""}`}>
+    <div className={`${styles.mapStage} ${sizeClass}`}>
       <div ref={containerRef} className={styles.mapCanvas} />
       {error && <div className={styles.mapError} role="alert">{error}</div>}
     </div>

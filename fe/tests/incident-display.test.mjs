@@ -401,3 +401,27 @@ test("incident list puts triage queue first, surfaces primary findings and share
   assert.match(listSource, /RouteDeviation/);
   assert.match(listSource, /filterPanel[\s\S]*triageWorkspace/);
 });
+
+test("incident detail balances evidence and spatial panels across two columns without stretching or losing context", async () => {
+  const detailSource = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail-client.tsx", import.meta.url), "utf8");
+  const detailCss = await readFile(new URL("../src/app/portal/incidents/[id]/incident-detail.module.css", import.meta.url), "utf8");
+  const mapSource = await readFile(new URL("../src/app/portal/incidents/incident-map.tsx", import.meta.url), "utf8");
+  const listCss = await readFile(new URL("../src/app/portal/incidents/incident-management.module.css", import.meta.url), "utf8");
+
+  assert.match(detailSource, /data-has-map=\{hasSpatialMap\}/);
+  assert.match(detailSource, /data-layout=\{detailLayout\}/);
+  assert.match(detailSource, /<PanelHeader label="Pre-flight validation"/);
+  assert.match(detailSource, /label="Spatial incident context"/);
+  assert.match(detailSource, /telemetryPanel[\s\S]*spatialPanel[\s\S]*actionPanel/);
+  assert.equal((detailSource.match(/size="detail"/g) ?? []).length, 2);
+
+  assert.match(mapSource, /mapStageDetail/);
+  assert.match(listCss, /\.mapStageDetail\s*\{\s*height:\s*315px;\s*\}/);
+
+  assert.match(detailCss, /\.telemetryPanel,\s*\.spatialPanel,\s*\.actionPanel[\s\S]*align-self:\s*start;/);
+  assert.match(detailCss, /\[data-layout="stacked-left"\]\s+\.spatialPanel\s*\{[\s\S]*grid-row:\s*1\s*\/\s*span\s*2;/);
+  assert.match(detailCss, /\[data-layout="band-below"\]\s+\.telemetryPanel\s*\{[\s\S]*grid-column:\s*1\s*\/\s*-1;/);
+  assert.match(detailCss, /\[data-layout="no-map-manager"\]\s+\.actionPanel\s*\{[\s\S]*grid-row:\s*1\s*\/\s*span\s*2;/);
+  assert.match(detailCss, /\[data-layout="no-map-compact"\]\s+\.spatialPanel\s*\{[\s\S]*grid-column:\s*1\s*\/\s*-1;/);
+  assert.match(detailCss, /@media\s*\(max-width:\s*980px\)[\s\S]*grid-template-columns:\s*1fr;/);
+});

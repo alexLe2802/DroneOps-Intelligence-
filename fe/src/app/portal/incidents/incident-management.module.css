@@ -401,6 +401,7 @@
 .mapFrame { display: grid; }
 .mapStage { position: relative; height: 372px; overflow: hidden; background: #e8eef6; }
 .mapStageCompact { height: 220px; }
+.mapStageDetail { height: 315px; }
 .mapCanvas { width: 100%; height: 100%; filter: none; }
 .mapStage :global(.leaflet-control-zoom a) { background: rgba(255, 255, 255, 0.96); border-color: var(--outline); color: var(--color-ink); }
 .mapStage :global(.leaflet-control-attribution) { background: rgba(255, 255, 255, 0.9); color: var(--muted); font-size: 11px; }
@@ -638,4 +639,5 @@
   .datePopover { left: 0; right: auto; }
   .incidentRow { grid-template-columns: 4px minmax(0, 1fr); }
   .rowAction { grid-column: 2; justify-self: start; }
+  .mapStageDetail { height: 240px; }
 }

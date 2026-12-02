@@ -131,18 +131,101 @@
 
 .investigationGrid {
   display: grid;
-  grid-template-columns: minmax(310px, 0.94fr) minmax(370px, 1.08fr) minmax(320px, 0.98fr);
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 16px;
   align-items: start;
   min-width: 0;
 }
 .telemetryPanel, .spatialPanel, .actionPanel {
   min-width: 0;
+  align-self: start;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
   box-shadow: var(--shadow-card);
   overflow: hidden;
+}
+.investigationGrid[data-layout="stacked-left"] .telemetryPanel {
+  grid-column: 1;
+  grid-row: 1;
+}
+.investigationGrid[data-layout="stacked-left"] .actionPanel {
+  grid-column: 1;
+  grid-row: 2;
+}
+.investigationGrid[data-layout="stacked-left"] .spatialPanel {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+.investigationGrid[data-layout="band-below"] {
+  grid-template-columns: minmax(0, 0.98fr) minmax(0, 1.02fr);
+  grid-template-rows: auto auto;
+}
+.investigationGrid[data-layout="band-below"] .telemetryPanel {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.investigationGrid[data-layout="band-below"] .metricGrid {
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+}
+.investigationGrid[data-layout="band-below"] .metricCard:last-child:nth-child(odd) {
+  grid-column: auto;
+}
+.investigationGrid[data-layout="band-below"] .panelTimestampRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 9px 14px;
+}
+.investigationGrid[data-layout="band-below"] .streamPanel > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+.investigationGrid[data-layout="band-below"] .spatialPanel {
+  grid-column: 1;
+  grid-row: 2;
+}
+.investigationGrid[data-layout="band-below"] .actionPanel {
+  grid-column: 2;
+  grid-row: 2;
+}
+.investigationGrid[data-layout="no-map-manager"] .telemetryPanel {
+  grid-column: 1;
+  grid-row: 1;
+}
+.investigationGrid[data-layout="no-map-manager"] .spatialPanel {
+  grid-column: 1;
+  grid-row: 2;
+}
+.investigationGrid[data-layout="no-map-manager"] .actionPanel {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+.investigationGrid[data-layout="no-map-compact"] {
+  grid-template-rows: auto auto;
+}
+.investigationGrid[data-layout="no-map-compact"] .telemetryPanel {
+  grid-column: 1;
+  grid-row: 1;
+}
+.investigationGrid[data-layout="no-map-compact"] .actionPanel {
+  grid-column: 2;
+  grid-row: 1;
+}
+.investigationGrid[data-layout="no-map-compact"] .spatialPanel {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+.investigationGrid[data-layout="no-map-compact"] .spatialUnavailable {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 14px 16px;
 }
 .panelHeader {
   min-height: 44px;
@@ -270,7 +353,7 @@
 }
 .spatialTimestamps {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
   gap: 1px;
   margin: 12px 12px 0;
   border: 1px solid var(--line);
@@ -474,12 +557,25 @@
 .detailState button { min-height: 40px; margin-top: 8px; padding: 0 18px; border: 1px solid var(--primary); border-radius: 6px; background: var(--primary); color: #ffffff; font-weight: 600; cursor: pointer; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (max-width: 1380px) {
-  .investigationGrid { grid-template-columns: minmax(310px, 0.95fr) minmax(370px, 1.05fr); }
-  .actionPanel { grid-column: 1 / -1; }
-}
-@media (max-width: 1050px) {
-  .investigationGrid { grid-template-columns: 1fr; }
+@media (max-width: 980px) {
+  .investigationGrid,
+  .investigationGrid[data-layout="band-below"],
+  .investigationGrid[data-layout="no-map-compact"] {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+  }
+  .investigationGrid[data-layout] .telemetryPanel,
+  .investigationGrid[data-layout] .spatialPanel,
+  .investigationGrid[data-layout] .actionPanel {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .investigationGrid[data-layout="band-below"] .metricGrid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .investigationGrid[data-layout="band-below"] .metricCard:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
   .heroTop { align-items: flex-start; flex-direction: column; }
 }
 @media (max-width: 600px) {
