@@ -1,6 +1,6 @@
 import { api, ApiError } from "@/lib/auth/client";
 import type { AccountRole } from "@/lib/auth/types";
-import type { DraftAnalysis, DraftAnalysisRequest, AiAssessment, AiAssessmentRequest, AssignedUav, CreateMissionRequest, CreateUavRequest, FlightHistoryItem, FlightTelemetryPoint, Geofence, GeofenceRequest, IncidentDetail, LiveMission, ManagerMission, MissionDecision, MissionDetail, MissionSuggestion, MissionTelemetry, MissionValidationResult, NotificationFeed, OperationalAnalytics, PagedIncidents, PagedPendingMissionApprovals, PagedResponse, PilotProfile, PortalNotification, PostFlightIncident, PostFlightReport, UpdateProfileRequest, UpdateUavRequest, UserProfile } from "./types";
+import type { DraftAnalysis, DraftAnalysisRequest, AiAssessment, AiAssessmentRequest, AssignedUav, CreateMissionRequest, CreateUavRequest, FlightHistoryItem, FlightTelemetryPoint, Geofence, GeofenceRequest, IncidentDetail, LiveMission, ManagerMission, MissionDecision, MissionDetail, MissionSuggestion, MissionTelemetry, MissionValidationResult, NotificationFeed, OperationalAnalytics, PagedIncidents, PagedPendingMissionApprovals, PagedResponse, PilotProfile, PortalNotification, PostFlightIncident, PostFlightReport, PostFlightTelemetryEvidence, UpdateProfileRequest, UpdateUavRequest, UserProfile } from "./types";
 
 type MissionApiRecord = Omit<MissionDetail, "uavCode" | "detailAvailable"> & { uavCode?: string | null };
 
@@ -418,6 +418,17 @@ export function getOperationalAnalytics(filters: Pick<FlightHistoryFilters, "uav
 
 export function getFlightTelemetry(missionId: string): Promise<FlightTelemetryPoint[]> {
   return api<FlightTelemetryPoint[]>(`/flight-history/${encodeURIComponent(missionId)}/telemetry`);
+}
+
+export function getPostFlightReportTelemetry(
+  missionId: string,
+  reportId: string,
+  signal?: AbortSignal,
+): Promise<PostFlightTelemetryEvidence> {
+  return api<PostFlightTelemetryEvidence>(
+    `/flight-history/${encodeURIComponent(missionId)}/report/${encodeURIComponent(reportId)}/telemetry`,
+    signal ? { signal } : undefined,
+  );
 }
 
 export function getPostFlightReport(missionId: string): Promise<PostFlightReport> {

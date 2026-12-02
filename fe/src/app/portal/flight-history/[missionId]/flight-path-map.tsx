@@ -1,34 +1,63 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { addBasemap } from "@/lib/maps/basemap";
 import type * as Leaflet from "leaflet";
 import type { FlightTelemetryPoint, PostFlightReport } from "@/lib/portal/types";
+import { buildTelemetryTrackSegments, hasValidTelemetryCoordinates, type TelemetryEvidenceProvenance } from "./debrief-telemetry";
 import styles from "../flight-history.module.css";
 
 const DEFAULT_CENTER: Leaflet.LatLngTuple = [10.7769, 106.7009];
-const positioned = (point: FlightTelemetryPoint) => point.latitude !== null && point.longitude !== null
-  && Number.isFinite(point.latitude) && Number.isFinite(point.longitude)
-  && Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180;
 
-export default function FlightPathMap({ telemetry, uavCode, planned }: { telemetry: FlightTelemetryPoint[]; uavCode: string; planned?: PostFlightReport["executionRoute"] }) {
+export default function FlightPathMap({
+  telemetry,
+  uavCode,
+  planned,
+  evidence,
+}: {
+  telemetry: FlightTelemetryPoint[];
+  uavCode: string;
+  planned?: PostFlightReport["executionRoute"];
+  evidence?: TelemetryEvidenceProvenance;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Leaflet.Map | null>(null);
   const layersRef = useRef<Leaflet.Layer[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
-  const points = telemetry.filter(positioned);
-  const missingRoute = telemetry.length === 0
+  const points = useMemo(() => telemetry.filter(hasValidTelemetryCoordinates), [telemetry]);
+  const segments = useMemo(() => buildTelemetryTrackSegments(telemetry), [telemetry]);
+  const missingRoute = evidence?.kind === "loading"
     ? {
-        title: "No flight telemetry received",
-        message: "This flight has no telemetry samples, so its route cannot be drawn.",
-        action: "Check the drone connection and telemetry ingestion for this flight.",
+        title: evidence.headline,
+        message: evidence.detail,
+        action: "Loading recorded telemetry samples for this report revision.",
       }
-    : {
-        title: "Position data is missing or invalid",
-        message: `None of the ${telemetry.length} telemetry samples contains a valid latitude and longitude pair.`,
-        action: "Check the GPS fields in the recorded telemetry, then regenerate the report after correcting the source data.",
-      };
+    : evidence?.kind === "unavailable" || evidence?.kind === "error"
+      ? {
+          title: evidence.headline,
+          message: evidence.detail,
+          action: "No recorded GPS track is drawn while telemetry evidence is unavailable for this revision.",
+        }
+      : telemetry.length === 0
+        ? {
+            title: "No telemetry samples in this report revision",
+            message: "This report revision contains zero telemetry samples, so no recorded GPS track can be drawn.",
+            action: "If late telemetry arrived, an Operations Manager can regenerate a new report revision.",
+          }
+        : {
+            title: "Position data is missing or invalid",
+            message: `None of the ${telemetry.length} report samples contains a valid latitude and longitude pair.`,
+            action: "All coordinates in this report revision are missing (null) or out of range.",
+          };
+
+  const bannerText = evidence?.kind === "loading"
+    ? `${uavCode || "UAV"} · LOADING REVISION TELEMETRY...`
+    : evidence?.kind === "unavailable" || evidence?.kind === "error"
+      ? `${uavCode || "UAV"} · EVIDENCE UNAVAILABLE · 0 POSITION FIXES`
+      : points.length
+        ? `${uavCode || "UAV"} · ${points.length}${points.length !== telemetry.length ? ` OF ${telemetry.length}` : ""} POSITION FIX${points.length === 1 ? "" : "ES"}`
+        : `0 OF ${telemetry.length} VALID POSITION FIXES`;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -53,29 +82,38 @@ export default function FlightPathMap({ telemetry, uavCode, planned }: { telemet
     if (!map || !ready) return;
     layersRef.current.forEach(layer => layer.remove());
     layersRef.current = [];
-    if (!points.length && !planned?.waypoints.length) { map.setView(DEFAULT_CENTER, 12, { animate: false }); return; }
+    if (!segments.length && !planned?.waypoints.length) { map.setView(DEFAULT_CENTER, 12, { animate: false }); return; }
     let cancelled = false;
     void import("leaflet").then(({ default: L }) => {
       if (cancelled || mapRef.current !== map) return;
       const stride = Math.max(1, Math.ceil(points.length / 1500));
-      const rendered = points.filter((_, index) => index % stride === 0 || index === points.length - 1);
-      const coordinates = rendered.map(point => [point.latitude!, point.longitude!] as Leaflet.LatLngTuple);
+      const segmentCoordsList = segments.map(segment =>
+        segment
+          .filter((_, index) => index % stride === 0 || index === segment.length - 1)
+          .map(point => [point.latitude!, point.longitude!] as Leaflet.LatLngTuple),
+      ).filter(coords => coords.length > 0);
+      const coordinates = segmentCoordsList.flat();
       const plannedCoordinates = (planned?.waypoints ?? []).map(p => [p.latitude, p.longitude] as Leaflet.LatLngTuple);
-      if(plannedCoordinates.length) layersRef.current.push(L.polyline(plannedCoordinates,{color:"#d97706",weight:3,dashArray:"8 8"}).bindTooltip("APPROVED EXECUTION ROUTE").addTo(map));
-      if(coordinates.length) {
-      const route = L.polyline(coordinates, { color: "#1754a1", weight: 4, opacity: .95 }).addTo(map);
-      const start = L.circleMarker(coordinates[0], { radius: 7, color: "#ffffff", weight: 2.5, fillColor: "#16a34a", fillOpacity: 1 }).bindTooltip("FLIGHT START").addTo(map);
-      const end = L.circleMarker(coordinates.at(-1)!, { radius: 7, color: "#ffffff", weight: 2.5, fillColor: "#dc2626", fillOpacity: 1 }).bindTooltip("FLIGHT END").addTo(map);
-      layersRef.current.push(route, start, end);
+      if (plannedCoordinates.length) layersRef.current.push(L.polyline(plannedCoordinates, { color: "#d97706", weight: 3, dashArray: "8 8" }).bindTooltip("APPROVED EXECUTION ROUTE").addTo(map));
+      if (coordinates.length) {
+        for (const segmentCoords of segmentCoordsList) {
+          const layer = segmentCoords.length >= 2
+            ? L.polyline(segmentCoords, { color: "#1754a1", weight: 4, opacity: 0.95 })
+            : L.circleMarker(segmentCoords[0], { radius: 4, color: "#ffffff", weight: 1.5, fillColor: "#1754a1", fillOpacity: 0.95 });
+          layersRef.current.push(layer.addTo(map));
+        }
+        const start = L.circleMarker(coordinates[0], { radius: 7, color: "#ffffff", weight: 2.5, fillColor: "#16a34a", fillOpacity: 1 }).bindTooltip("FLIGHT START").addTo(map);
+        const end = L.circleMarker(coordinates.at(-1)!, { radius: 7, color: "#ffffff", weight: 2.5, fillColor: "#dc2626", fillOpacity: 1 }).bindTooltip("FLIGHT END").addTo(map);
+        layersRef.current.push(start, end);
       }
-      map.fitBounds(L.latLngBounds([...coordinates,...plannedCoordinates]), { padding: [44, 44], maxZoom: 16, animate: false });
+      map.fitBounds(L.latLngBounds([...coordinates, ...plannedCoordinates]), { padding: [44, 44], maxZoom: 16, animate: false });
     });
     return () => { cancelled = true; };
-  }, [points, planned, ready]);
+  }, [points.length, segments, planned, ready]);
 
   return <div className={styles.flightMap}>
     <div ref={containerRef} className={styles.flightMapCanvas} />
-    <div className={styles.flightMapBanner}>{points.length ? `${uavCode || "UAV"} · ${points.length} POSITION FIXES` : `0 OF ${telemetry.length} VALID POSITION FIXES`}</div>
+    <div className={styles.flightMapBanner}>{bannerText}</div>
     {!points.length && !planned?.waypoints.length && <div className={styles.flightMapEmpty} role="status" aria-live="polite">
       <div>
         <span className={styles.flightMapEmptyIcon} aria-hidden="true">!</span>

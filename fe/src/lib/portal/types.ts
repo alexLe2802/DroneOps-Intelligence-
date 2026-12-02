@@ -440,7 +440,21 @@ export type OperationalAnalytics = {
 };
 export type FlightTelemetryPoint = {
   latitude: number | null; longitude: number | null; altitude: number | null;
-  speed: number | null; batteryLevel: number | null; recordedAt: string;
+  speed: number | null; batteryLevel: number | null; recordedAt: string | null;
+  trackSegmentIndex?: number | null;
+};
+export type TelemetryEvidenceStatus = "Exact" | "Reconstructed" | "Unavailable";
+export type PostFlightTelemetryEvidence = {
+  reportId: string;
+  revision: number;
+  generationStatus: string;
+  coveredTelemetryFrom: string | null;
+  coveredTelemetryThrough: string | null;
+  totalTelemetryRecords: number;
+  evidenceStatus: TelemetryEvidenceStatus | string;
+  unavailableReason: string | null;
+  telemetryGapThresholdSeconds?: number | null;
+  samples: FlightTelemetryPoint[];
 };
 export type PostFlightReport = {
   executionRoute?: { planHash: string; startedAt: string; altitudeReference: string | null; waypoints: Array<{ sequenceOrder: number; latitude: number; longitude: number; altitude: number | null }> } | null;
@@ -450,6 +464,10 @@ export type PostFlightReport = {
   generatedAt: string | null; failureReason: string | null;
   generationReason: string | null; uavName: string; uavCode: string; pilotName: string;
   startTime: string | null; endTime: string | null; totalFlightDurationMinutes: number;
+  flightDurationSource?: string | null;
+  telemetrySampleSpanMinutes?: number | null;
+  telemetryCoverageComplete?: boolean | null;
+  telemetryGapThresholdSeconds?: number | null;
   maxAltitude: number | null; avgAltitude: number | null; maxSpeed: number | null; avgSpeed: number | null;
   initialBatteryLevel: number | null; finalBatteryLevel: number | null; batteryConsumedPercentage: number | null;
   totalDistanceMeters: number | null; totalTelemetryRecords: number; totalIncidents: number;
