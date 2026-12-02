@@ -160,7 +160,8 @@ public sealed record FlightControllerEvidence(Guid GatewayInstance, string? Firm
     DroneOps.Domain.Entities.FirmwareParameterSnapshot? FirmwareParameters = null,
     decimal? HomeLatitudeDegrees = null, decimal? HomeLongitudeDegrees = null, decimal? HomeAltitudeMslMeters = null,
     string? VerifiedEnvelopeHash = null, string? FcProfileError = null,
-    int? MissionCurrent = null, bool MissionMode = false, int[]? ReachedCommands = null, DateTimeOffset? LandedObservedAtUtc = null);
+    int? MissionCurrent = null, bool MissionMode = false, int[]? ReachedCommands = null, DateTimeOffset? LandedObservedAtUtc = null,
+    string? PreArmError = null);
 
 public sealed record LandTarget(double Latitude, double Longitude, double AltitudeMeters, int HoverSeconds, int WaypointSequence);
 

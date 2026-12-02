@@ -773,6 +773,20 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
 
     private static bool EnvelopeVerified(FlightControlState state) => state.CompiledHash != null && state.Evidence?.VerifiedEnvelopeHash == state.CompiledHash;
 
+    private static string PreArmDetail(FlightControlState state, DateTimeOffset now)
+    {
+        if (!state.Fresh(now)) return "Waiting for fresh FC status from the bound drone";
+        if (state.Evidence?.PreArmReady == true && state.Evidence.NavigationReady && state.OnGround(now))
+            return "Fresh FC pre-arm and navigation checks; aircraft on ground";
+        if (!string.IsNullOrWhiteSpace(state.Evidence?.PreArmError))
+            return state.Evidence.PreArmError!;
+        if (!state.OnGround(now))
+            return "Aircraft must be on the ground (waiting for EXTENDED_SYS_STATE ON_GROUND)";
+        if (state.Evidence?.NavigationReady != true)
+            return "Waiting for FC navigation and core sensor readiness (GPS 3D fix, Home, healthy core sensors)";
+        return "FC pre-arm checks are not passing yet";
+    }
+
     private object View(Mission mission, FlightControlState state, FlightPreparation ready, DateTimeOffset now, TelemetryRecord? sample = null, MissionFlightExecution? execution = null) => new {
         automatic = true,
         missionStatus = mission.Status,
@@ -787,7 +801,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             new { key = "operator", label = "Pilot online", satisfied = ready.OperatorOnline, detail = "Keep Live Monitoring visible and online" },
             new { key = "preflight", label = "Preflight validation", satisfied = ready.PreflightReady, detail = "Fresh passing validation for this exact plan" },
             new { key = "fc-profile", label = "FC flight limits", satisfied = state.Fresh(now) && state.PlanHash == ready.PlanHash && EnvelopeVerified(state), detail = state.Evidence?.FcProfileError ?? "Gateway applies and reads back the supported FC profile before upload" },
-            new { key = "prearm", label = "FC pre-arm checks", satisfied = state.Fresh(now) && state.Evidence?.PreArmReady == true && state.Evidence.NavigationReady && state.OnGround(now), detail = "Fresh FC pre-arm and navigation checks; aircraft on ground" },
+            new { key = "prearm", label = "FC pre-arm checks", satisfied = state.Fresh(now) && state.Evidence?.PreArmReady == true && state.Evidence.NavigationReady && state.OnGround(now), detail = PreArmDetail(state, now) },
             new { key = "upload", label = "Mission read-back", satisfied = state.Fresh(now) && state.PlanHash == ready.PlanHash && state.UploadVerified, detail = "Uploaded items must match the compiled plan" }
         },
         enabled = Enabled, serverNow = now, scheduledAt = ready.ScheduledAt, endsAt = ready.EndsAt,

@@ -16,6 +16,30 @@ from arducopter_recovery import REQUIRED as ARDUCOPTER_RECOVERY_PARAMETERS
 from envelope_verifier import EnvelopeVerifier
 from arducopter47_adapter import ProfileError, canonical_mission_item
 
+# Core navigation & flight-control MAV_SYS_STATUS_SENSOR bits.
+# Non-core/optional or protocol bits (e.g. bit 22 TERRAIN which ArduCopter enables by
+# default even without terrain tiles, bit 31 EXTENSION_USED, bit 16 RC_RECEIVER,
+# bit 24 LOGGING, optional rangefinder/optical-flow/proximity) are excluded here and
+# remain enforced by the FC's own pre-arm check (bit 28 MAV_SYS_STATUS_PREARM_CHECK).
+CORE_NAV_SENSORS = (
+    (1 << 0, '3D_GYRO'),
+    (1 << 1, '3D_ACCEL'),
+    (1 << 2, '3D_MAG'),
+    (1 << 3, 'BARO'),
+    (1 << 5, 'GPS'),
+    (1 << 10, 'RATE_CTRL'),
+    (1 << 11, 'ATTITUDE_CTRL'),
+    (1 << 12, 'YAW_CTRL'),
+    (1 << 13, 'ALT_CTRL'),
+    (1 << 14, 'XY_CTRL'),
+    (1 << 15, 'MOTOR_OUT'),
+    (1 << 21, 'AHRS'),
+    (1 << 25, 'BATTERY'),
+)
+CORE_NAV_SENSOR_MASK = 0
+for _sensor_bit, _ in CORE_NAV_SENSORS:
+    CORE_NAV_SENSOR_MASK |= _sensor_bit
+
 
 class ControlBridge:
     def __init__(self):
@@ -40,6 +64,7 @@ class ControlBridge:
             evidence = self.evidence
             if time.monotonic() - self.evidence_at >= 3:
                 evidence = dict(evidence, armed=None, landedState=None, navigationReady=False, preArmReady=False,
+                    preArmError=None,
                     homeLatitudeDegrees=None, homeLongitudeDegrees=None, homeAltitudeMslMeters=None, verifiedEnvelopeHash=None)
             return {'evidence': dict(evidence, gatewayInstance=self.instance), 'report': self.report}
 
@@ -84,6 +109,7 @@ class FlightControl:
         self.land_phase = None
         self.land_phase_started = 0.0
         self.land_last_sent = 0.0
+        self.last_prearm_text = None
         self.envelope = EnvelopeVerifier(system, component, clock)
 
     def _supported_firmware_version(self, version_str):
@@ -116,15 +142,46 @@ class FlightControl:
         valid_home = bool(home and -900000000 <= home.latitude <= 900000000 and -1800000000 <= home.longitude <= 1800000000
                           and (home.latitude != 0 or home.longitude != 0))
         # Only multicopters with MISSION_INT capability are accepted by this profile.
-        # Bit 28 (MAV_SYS_STATUS_PREARM_CHECK) is evaluated separately in `prearm`
-        # so pre-arm readiness does not mask basic sensor/navigation status.
-        non_prearm_enabled = (health.onboard_control_sensors_enabled & ~(1 << 28)) if health else 0
+        # Check enabled core navigation/flight-control sensors here, and evaluate
+        # bit 28 (MAV_SYS_STATUS_PREARM_CHECK) explicitly in `prearm` so optional/protocol
+        # bits like TERRAIN (bit 22) or EXTENSION_USED (bit 31) do not falsely block arming
+        # when the FC's own pre-arm check is passing.
+        core_enabled = (health.onboard_control_sensors_enabled & CORE_NAV_SENSOR_MASK) if health else 0
+        unhealthy_core = (core_enabled & ~health.onboard_control_sensors_health) if health else 0
         navigation = bool(hb and hb.type in (2, 3, 4, 13, 14, 15, 29, 35) and gps and 3 <= gps.fix_type <= 8
                           and version and version.capabilities & 4 and valid_home
                           and health and health.onboard_control_sensors_enabled != 0
-                          and (health.onboard_control_sensors_health & non_prearm_enabled) == non_prearm_enabled)
+                          and unhealthy_core == 0)
         prearm = bool(navigation and health.onboard_control_sensors_enabled & (1 << 28)
                       and health.onboard_control_sensors_health & (1 << 28))
+        prearm_error = None
+        if not (navigation and prearm and landed and landed.landed_state == 1):
+            if not hb:
+                prearm_error = 'Waiting for FC HEARTBEAT.'
+            elif hb.type not in (2, 3, 4, 13, 14, 15, 29, 35):
+                prearm_error = 'Unsupported vehicle MAV_TYPE=%s; multicopter required.' % hb.type
+            elif not landed or landed.landed_state != 1:
+                prearm_error = 'Waiting for FC on-ground state (EXTENDED_SYS_STATE ON_GROUND).'
+            elif not gps:
+                prearm_error = 'Waiting for fresh GPS_RAW_INT.'
+            elif not (3 <= gps.fix_type <= 8):
+                prearm_error = 'Waiting for GPS 3D fix (fix_type=%s).' % gps.fix_type
+            elif not version or not (version.capabilities & 4):
+                prearm_error = 'Waiting for FC AUTOPILOT_VERSION with MISSION_INT capability.'
+            elif not valid_home:
+                prearm_error = 'Waiting for valid FC HOME_POSITION.'
+            elif not health or health.onboard_control_sensors_enabled == 0:
+                prearm_error = 'Waiting for fresh SYS_STATUS sensor health.'
+            elif unhealthy_core != 0:
+                names = [name for bit, name in CORE_NAV_SENSORS if unhealthy_core & bit]
+                prearm_error = 'Unhealthy FC sensors: %s.' % ', '.join(names)
+            elif not (health.onboard_control_sensors_enabled & (1 << 28)):
+                prearm_error = 'FC pre-arm check bit is not enabled in SYS_STATUS.'
+            elif not (health.onboard_control_sensors_health & (1 << 28)):
+                if self.last_prearm_text and self.clock() - self.last_prearm_text[1] <= 30:
+                    prearm_error = 'FC pre-arm check failing: %s' % self.last_prearm_text[0]
+                else:
+                    prearm_error = 'FC pre-arm check is not passing (check Mission Planner / FC messages).'
         parameters = {name: value for name, (value, seen, utc) in self.parameters.items() if self.clock() - seen <= 60}
         version_number = getattr(version, 'flight_sw_version', 0) if version else 0
         parameter_snapshot = None
@@ -134,7 +191,7 @@ class FlightControl:
                 'values': parameters, 'observedAtUtc': oldest}
         return {'firmware': firmware, 'armed': bool(hb.base_mode & 128) if hb else None,
                 'landedState': landed.landed_state if landed else None,
-                'navigationReady': navigation, 'preArmReady': prearm, 'uploadedHash': self.uploaded_hash,
+                'navigationReady': navigation, 'preArmReady': prearm, 'preArmError': prearm_error, 'uploadedHash': self.uploaded_hash,
                 'homeLatitudeDegrees': home.latitude / 1e7 if valid_home else None,
                 'homeLongitudeDegrees': home.longitude / 1e7 if valid_home else None,
                 'homeAltitudeMslMeters': home.altitude / 1000 if valid_home else None,
@@ -192,6 +249,12 @@ class FlightControl:
         self.envelope.accept(message, link)
         if kind == 'EXTENDED_SYS_STATE':
             self.landed_observed_at = dt.datetime.now(dt.timezone.utc).isoformat()
+        if kind == 'STATUSTEXT':
+            raw_text = getattr(message, 'text', '')
+            text = raw_text.decode('ascii', errors='ignore') if isinstance(raw_text, bytes) else str(raw_text)
+            text = text.split('\0')[0].strip()
+            if text and ('prearm' in text.lower() or 'arm:' in text.lower()):
+                self.last_prearm_text = (text[:180], self.clock())
         if kind == 'PARAM_VALUE':
             name = message.param_id.decode('ascii', errors='ignore') if isinstance(message.param_id, bytes) else message.param_id
             name = name.split('\0')[0]
