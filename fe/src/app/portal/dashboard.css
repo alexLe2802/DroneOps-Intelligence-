@@ -1138,10 +1138,16 @@
 
 .module-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px 20px;
   margin-bottom: 24px;
+}
+
+.module-heading > :first-child {
+  flex: 1 1 320px;
+  min-inline-size: 0;
 }
 
 .module-heading h1 {
@@ -1243,8 +1249,15 @@
 .uav-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  flex-wrap: balance;
+  align-items: safe center;
   gap: 10px;
+}
+
+.module-heading > .heading-actions {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  max-inline-size: 100%;
 }
 
 .heading-actions > :is(a, button) {
@@ -6353,6 +6366,14 @@
   .module-heading {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .module-heading > :first-child {
+    flex: 0 1 auto;
+  }
+
+  .module-heading > .heading-actions {
+    justify-content: flex-start;
   }
 
   .mission-altitude-card select,
