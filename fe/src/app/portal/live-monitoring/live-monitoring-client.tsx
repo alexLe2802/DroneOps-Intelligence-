@@ -51,13 +51,6 @@ const distanceMeters = (lat1: number, lon1: number, lat2: number, lon2: number) 
     + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(toRad(lon2 - lon1) / 2) ** 2;
   return 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, a))));
 };
-const formatElapsed = (ms: number) => {
-  const totalSec = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const s = totalSec % 60;
-  return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s` : `${m}m ${String(s).padStart(2, "0")}s`;
-};
 
 function telemetryFromMission(mission: LiveMission): MissionTelemetry {
   return {
@@ -321,12 +314,6 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
     }
   }
 
-  const actualStartedAt = telemetry?.executionStartedAt ?? execMeta?.actualStartedAt ?? null;
-  const elapsedFlightLabel = useMemo(() => {
-    if (!actualStartedAt || currentStatusKey !== "inprogress") return "Unavailable";
-    const startedMs = Date.parse(actualStartedAt);
-    return Number.isFinite(startedMs) ? formatElapsed(clock - startedMs) : "Unavailable";
-  }, [actualStartedAt, currentStatusKey, clock]);
   const distanceToHomeLabel = useMemo(() => {
     if (!hasTelemetryPosition(telemetry) || execMeta?.homeLatitudeDegrees == null || execMeta?.homeLongitudeDegrees == null) return "Unavailable";
     return `${distanceMeters(telemetry.latitude, telemetry.longitude, execMeta.homeLatitudeDegrees, execMeta.homeLongitudeDegrees).toFixed(1)} m`;
@@ -378,7 +365,7 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
             <h2>{currentStatusKey === "inprogress" ? "Manual Mission In Progress" : "Ready to Start Manual Mission"}</h2>
             <p>
               {currentStatusKey === "inprogress"
-                ? "Mission is active. Complete your manual flight and disarm the drone on the ground — the mission will complete automatically, or click End Mission after disarming."
+                ? "Mission is active. Complete your manual flight, land and disarm the drone, then click End Mission to finish."
                 : missionBoundOnline
                   ? "Drone is connected to this mission. Click Start Mission whenever you are ready. Connecting the drone alone does not start the mission."
                   : "Connect the assigned drone to this mission on the Connect Drone page to enable Start Mission."}
@@ -498,11 +485,9 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
             `Consumed / Est. rem: ${valueOr(batteryTelemetry?.batteryConsumedMah, " mAh", 0)} / ${valueOr(remainingChargeMah, " mAh", 0)}`,
             `Cells: ${cellVoltagesLabel}`,
           ]} />
-          <TelemetryCard index="05" label="THERMAL & FC HEALTH" value={valueOr(batteryTelemetry?.batteryTemperatureCelsius, " °C", 1)} lines={[
-            `FC board temp: ${valueOr(telemetry?.boardTemperatureCelsius, " °C", 1)}`,
+          <TelemetryCard index="05" label="ARM STATUS & FC HEALTH" value={arming.label} tone={arming.state === "armed" ? "good" : "default"} lines={[
             `Pre-arm checks: ${execMeta?.preArmReady == null ? "Unavailable" : execMeta.preArmReady ? "Pass" : "Not ready"}`,
             `Navigation ready: ${execMeta?.navigationReady == null ? "Unavailable" : execMeta.navigationReady ? "Ready" : "Pending"}`,
-            `Arm state: ${arming.label}`,
           ]} />
           <TelemetryCard index="06" label="FLIGHT NAVIGATION" value={sequence == null ? "Unavailable" : `Command ${sequence}`} lines={[
             `Flight mode: ${telemetry?.flightMode ?? "Unavailable"}`,
@@ -513,11 +498,6 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
             `Packet age: ${packetAge === null ? "Unavailable" : `${packetAge.toFixed(1)} s`}`,
             `Stream: ${streamState}`,
             `Source: ${telemetry?.sourceId ?? "Unavailable"}`,
-          ]} />
-          <TelemetryCard index="08" label="MISSION TIMING & HOME" value={elapsedFlightLabel} lines={[
-            `Operation: ${mission?.automaticFlightRequested ? "Automatic" : "Manual"}`,
-            `Planned: ${mission?.startTime ? formatVietnamTime(mission.startTime) : "--"} – ${mission?.endTime ? formatVietnamTime(mission.endTime) : "--"}`,
-            `FC Home: ${execMeta?.homeLatitudeDegrees != null && execMeta?.homeLongitudeDegrees != null ? `${execMeta.homeLatitudeDegrees.toFixed(5)}, ${execMeta.homeLongitudeDegrees.toFixed(5)}` : "Unavailable"}`,
           ]} />
         </div>
       </section>
