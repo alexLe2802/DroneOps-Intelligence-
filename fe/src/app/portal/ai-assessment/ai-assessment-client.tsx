@@ -1076,7 +1076,6 @@ export default function AiAssessmentClient({
                       <div><dt>Assessed context</dt><dd>{activeAssessment.contextType === "PendingProposal" ? "Pending proposal" : "Saved mission"}</dd></div>
                       {activeAssessment.updateRequestId && <div><dt>Proposal reference</dt><dd>{activeAssessment.updateRequestId}</dd></div>}
                       <div><dt>Provider</dt><dd>{readableIdentifier(activeAssessment.provider)}</dd></div>
-                      <div><dt>Method</dt><dd>{readableIdentifier(activeAssessment.model)}</dd></div>
                       <div><dt>Captured at</dt><dd>{formatVietnamDateTime(activeAssessment.completedAt ?? activeAssessment.createdAt)}</dd></div>
                     </dl>
                     <p className={styles.bodyCopy}>{result?.summary ?? activeAssessment.errorCode ?? "The selected assessment has no result payload."}</p>

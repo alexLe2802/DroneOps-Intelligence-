@@ -4,9 +4,9 @@ import Link from "next/link";
 import { api, ApiError } from "@/lib/auth/client";
 import { formatVietnamDateTime, formatVietnamTime } from "@/lib/portal/vietnam-time";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAssignedUav, getManagedUav, getLatestMissionTelemetry, getLiveMissions, getMission, getMissionIncidents, liveMissionStreamUrl } from "@/lib/portal/client";
+import { getDroneConnections, type DroneConnection } from "@/lib/portal/drone-connections";
 import type { AssignedUav, IncidentItem, LiveMission, MissionDetail, MissionTelemetry } from "@/lib/portal/types";
 import { hasTelemetryPosition } from "@/lib/portal/telemetry-position";
 import { armingDisplay } from "@/lib/portal/arming-state";
@@ -17,14 +17,6 @@ import MissionPlannerTools from "../missions/mission-planner-tools";
 import styles from "./live-monitoring.module.css";
 
 type StreamState = "connecting" | "live" | "reconnecting" | "closed";
-type DroneConnectionSummary = {
-  id: string;
-  uavId: string;
-  missionId: string | null;
-  state: string;
-  pairedAt: string | null;
-  revokedAt: string | null;
-};
 type ExecutionMeta = {
   automatic?: boolean;
   droneConnected?: boolean;
@@ -80,15 +72,13 @@ function telemetryFromMission(mission: LiveMission): MissionTelemetry {
 }
 
 export default function LiveMonitoringClient({ initialMissionId = "", canPrepare = false }: { initialMissionId?: string; canPrepare?: boolean }) {
-  const router = useRouter();
   const [missions, setMissions] = useState<LiveMission[] | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [mission, setMission] = useState<MissionDetail | null>(null);
   const [aircraft, setAircraft] = useState<AssignedUav | null>(null);
   const [telemetry, setTelemetry] = useState<MissionTelemetry | null>(null);
-  const [connections, setConnections] = useState<DroneConnectionSummary[]>([]);
+  const [connections, setConnections] = useState<DroneConnection[]>([]);
   const [execMeta, setExecMeta] = useState<ExecutionMeta | null>(null);
-  const [connectingMission, setConnectingMission] = useState(false);
   const [manualBusy, setManualBusy] = useState(false);
   const [manualNotice, setManualNotice] = useState("");
   const [manualError, setManualError] = useState("");
@@ -130,22 +120,11 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
     return () => window.clearInterval(timer);
   }, []);
 
-  const loadConnections = useCallback(async () => {
-    if (!canPrepare) return [];
-    try {
-      const list = await api<DroneConnectionSummary[]>("/drone-connections");
-      setConnections(list);
-      return list;
-    } catch {
-      return [];
-    }
-  }, [canPrepare]);
-
   useEffect(() => {
     if (!canPrepare) return;
     let active = true;
     const refresh = () => {
-      void api<DroneConnectionSummary[]>("/drone-connections")
+      void getDroneConnections()
         .then(list => { if (active) setConnections(list); })
         .catch(() => {});
     };
@@ -285,7 +264,7 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
   const connection = packetAge == null ? "offline" : packetAge > offlineAfter ? "offline" : packetAge > staleAfter ? "stale" : streamState === "live" ? "online" : "unknown";
   const isStandaloneSnapshot = Boolean(telemetry?.snapshotKind?.startsWith("Assigned UAV"));
   const boundConnectionActive = Boolean(mission?.id === selectedId && mission.uavId && connections.some(
-    c => c.uavId === mission.uavId && c.missionId === selectedId && !c.revokedAt && ["ReceivingTelemetry", "GatewayConnected"].includes(c.state),
+    c => c.uavId === mission.uavId && c.missionId === selectedId && !c.revokedAt && ["ReceivingTelemetry", "GatewayConnected"].includes(c.status),
   ));
   const missionBoundOnline = Boolean(
     mission?.id === selectedId && mission.uavId && (
@@ -304,40 +283,6 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
   const missionEnded = mission?.id === selectedId && (Boolean(mission.endTime && new Date(mission.endTime).getTime() <= clock)
     || ["completed", "cancelled", "aborted", "failed"].includes(statusKey(mission.status)));
   const currentStatusKey = statusKey(telemetry?.missionStatus ?? mission?.status ?? selected?.missionStatus);
-  const canConnectDroneToMission = Boolean(
-    canPrepare && mission?.id === selectedId && mission.uavId && !missionEnded && !missionBoundOnline
-    && ["approved", "inprogress"].includes(currentStatusKey),
-  );
-
-  async function handleConnectDroneWithMission() {
-    if (!mission?.uavId || !selectedId || connectingMission) return;
-    setConnectingMission(true);
-    setError("");
-    try {
-      const latestConnections = await loadConnections();
-      const isPairedNow = latestConnections.some(
-        c => c.uavId === mission.uavId && !c.revokedAt && Boolean(c.pairedAt) && ["ReceivingTelemetry", "GatewayConnected"].includes(c.state),
-      );
-      if (!isPairedNow) {
-        router.push("/portal/drone-connection");
-        return;
-      }
-      await api("/drone-connections", {
-        method: "POST",
-        body: JSON.stringify({ uavId: mission.uavId, missionId: selectedId }),
-      });
-      await loadConnections();
-      window.dispatchEvent(new Event("droneops:automation-refresh"));
-      window.setTimeout(() => {
-        void loadConnections();
-        void loadSelected();
-      }, 2500);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to connect drone with this mission.");
-    } finally {
-      setConnectingMission(false);
-    }
-  }
 
   async function handleManualStart() {
     if (!selectedId || manualBusy) return;
@@ -420,18 +365,6 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
   if (missions === null) return <section className={styles.state}><div className={styles.spinner} /><p>ESTABLISHING LIVE OPERATIONS LINK</p></section>;
 
   return <div className={styles.monitor}>
-    {canConnectDroneToMission && (
-      <section className={styles.missionConnectWidget} aria-label="Connect drone with mission">
-        <div>
-          <span className={styles.eyebrow}>MISSION DRONE LINK</span>
-          <h2>Connect Drone with Mission</h2>
-          <p>Attach the connected UAV ({mission?.uavCode ?? selected?.uavCode ?? "Assigned UAV"}) to this mission to enable live mission tracking and flight controls. If the drone is not paired yet, you will be redirected to Connect Drone.</p>
-        </div>
-        <button type="button" className="module-primary" disabled={connectingMission} onClick={() => void handleConnectDroneWithMission()}>
-          {connectingMission ? "CONNECTING DRONE…" : "CONNECT DRONE WITH MISSION"}
-        </button>
-      </section>
-    )}
     {canPrepare && mission?.id === selectedId && mission.uavId && mission.automaticFlightRequested
       && (missionBoundOnline || currentStatusKey === "inprogress")
       && ["approved", "inprogress"].includes(currentStatusKey) && (
@@ -536,7 +469,7 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
       </div>
 
       <section className={styles.telemetrySection}>
-        <header><div><span>CORE UAV TELEMETRY</span><h2>Telemetric Matrix</h2></div><b>MAVLINK DATA / {streamState.toUpperCase()}</b></header>
+        <header><div><span>CORE UAV TELEMETRY</span></div><b>MAVLINK DATA / {streamState.toUpperCase()}</b></header>
         <div className={styles.telemetryGrid}>
           <article className={styles.telemetryCard}>
             <span>01. GEOLOCATION &amp; GPS</span>
