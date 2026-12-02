@@ -165,6 +165,11 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             throw new InvalidOperationException("Connect the assigned drone to this mission before starting.");
         if (await db.MissionFlightExecutions.AnyAsync(e => e.UavId == connection.UavId && e.CompletedAt == null && e.MissionId != id, ct))
             throw new InvalidOperationException("Aircraft already has an active execution.");
+        var approvedPlanJson = JsonSerializer.Serialize(MissionPlans.Dto(mission), Json);
+        if (existing == null)
+        {
+            mission.StartTime = now.UtcDateTime;
+        }
         var execution = existing ?? new MissionFlightExecution
         {
             MissionId = mission.Id,
@@ -172,7 +177,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             ConnectionId = connection.Id,
             PlanHash = MissionValidationService.Hash(mission),
             CompiledHash = "",
-            ApprovedPlanJson = JsonSerializer.Serialize(MissionPlans.Dto(mission), Json),
+            ApprovedPlanJson = approvedPlanJson,
             WaypointCommandsJson = "[]",
             ReachedCommandsJson = "[]",
             StartedAt = now
@@ -332,14 +337,32 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
                 throw new InvalidOperationException(eligibilityBlock);
             if (!CanStart(mission, state, ready, now))
                 throw new InvalidOperationException("Start Mission requires an approved mission before planned end time, fresh bound FC on the ground, verified FC flight limits, and passing FC pre-arm checks.");
+            state.ApprovedPlanJson ??= JsonSerializer.Serialize(MissionPlans.Dto(mission), Json);
+            mission.StartTime = now.UtcDateTime;
+            var updatedPlanHash = MissionValidationService.Hash(mission);
+            await db.MissionValidationRuns.Where(r => r.Id == preflight.Id)
+                .ExecuteUpdateAsync(r => r.SetProperty(x => x.PlanHash, updatedPlanHash), ct);
+            var recompiled = MissionCommandCompiler.Compile(mission, state.Options!, state.Evidence?.FirmwareParameters);
+            if (!recompiled.CanEncode || recompiled.CompiledMissionHash == null)
+                throw new InvalidOperationException(string.Join(" ", recompiled.Errors));
+            var compiledHashChanged = recompiled.CompiledMissionHash != state.CompiledHash;
+            state.PlanHash = recompiled.SourcePlanHash;
+            state.CompiledHash = recompiled.CompiledMissionHash;
+            state.WaypointCommands = recompiled.WaypointCommands?.ToList() ?? [];
+            if (compiledHashChanged) state.UploadVerified = false;
             row.ConfirmedAt = now;
-            row.ConfirmedPlanHash = ready.PlanHash;
+            row.ConfirmedPlanHash = updatedPlanHash;
             row.ConnectionId = state.ConnectionId;
             state.StartRequestedAt = now;
             state.StartOperationId = operationId;
             await db.SaveChangesAsync(ct);
             ready = await preparation.ReadAsync(mission, row, ct);
-            if (!state.UploadVerified)
+            if (compiledHashChanged)
+            {
+                state.Stage = "AwaitingFcProfile";
+                state.Message = "Start Mission requested: start time updated; verifying FC flight limits and uploading mission before ARM.";
+            }
+            else if (!state.UploadVerified)
             {
                 state.Queue("Upload", now);
                 state.Message = "Start Mission requested: uploading verified mission to FC before ARM.";
@@ -505,7 +528,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         if (state.DispatchAttemptedAt != null || !CanArm(state, ready, now)) return;
         state.DispatchAttemptedAt = now; state.DispatchDeadline = now.AddSeconds(30) < ready.EndsAt ? now.AddSeconds(30) : ready.EndsAt;
         state.DispatchId = operationId ?? Guid.NewGuid();
-        state.ApprovedPlanJson = JsonSerializer.Serialize(MissionPlans.Dto(mission), Json);
+        state.ApprovedPlanJson ??= JsonSerializer.Serialize(MissionPlans.Dto(mission), Json);
         var armCommand = state.Queue("Arm", now, state.DispatchId);
         if (armCommand.ExpiresAt > state.DispatchDeadline.Value) armCommand.ExpiresAt = state.DispatchDeadline.Value;
     }
@@ -520,11 +543,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             return;
         }
         var started = state.Commands.Any(c => c.Action == "Start" && c.DeliveredAt != null);
-        if (execution == null && !started && evidence.Armed == true && (evidence.LandedState is 2 or 3 or null or 0))
-        {
-            await ReconcileObservedAsync(mission, connection, state, evidence, now, ct);
-            return;
-        }
+        // Connecting or arming on the ground before an explicit Start Mission never auto-starts an automatic mission.
         var bound = state.ConnectionId == connection.Id && state.CompiledHash != null && evidence.UploadedHash == state.CompiledHash;
         if (!bound) return; // Unknown outcome never authorizes another start.
         if (execution == null && started && evidence.Armed == true && evidence.LandedState is 2 or 3 && evidence.MissionMode
@@ -629,35 +648,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         }
         var airborne = evidence.Armed == true && (evidence.LandedState is 2 or 3
             || (evidence.LandedState is null or 0 && freshSample?.Armed == true && freshSample.Altitude is >= 1.5m));
-        // For manual missions, connecting or arming on the ground does NOT auto-start the mission.
-        // The pilot explicitly clicks Start Mission; automatic missions keep their existing observed-flight fallback.
-        if (execution == null && mission.AutomaticFlightRequested && mission.Status == "Approved"
-            && (mission.EndTime is null || now.UtcDateTime < mission.EndTime.Value)
-            && airborne)
-        {
-            if (await db.MissionFlightExecutions.AnyAsync(e => e.UavId == connection.UavId && e.CompletedAt == null, ct))
-                throw new InvalidOperationException("Aircraft already has an active execution.");
-            execution = new MissionFlightExecution
-            {
-                MissionId = mission.Id,
-                UavId = connection.UavId,
-                ConnectionId = connection.Id,
-                PlanHash = MissionValidationService.Hash(mission),
-                CompiledHash = "",
-                ApprovedPlanJson = JsonSerializer.Serialize(MissionPlans.Dto(mission), Json),
-                WaypointCommandsJson = "[]",
-                ReachedCommandsJson = "[]",
-                StartedAt = now
-            };
-            db.MissionFlightExecutions.Add(execution);
-            mission.Status = "InProgress";
-            state.FlightObservedAt = now;
-            state.SawArmedAfterStart = true;
-            state.LandedSamples = 0;
-            state.FirstLandedObservedAt = null;
-            state.Stage = "Running";
-            state.Message = "Trusted FC evidence confirms in-air flight execution.";
-        }
+        // Connecting or arming on the ground never auto-starts a mission; an explicit Start Mission is required first.
         if (execution == null || execution.CompletedAt != null || !string.IsNullOrEmpty(execution.CompiledHash)) return;
         if (evidence.Armed == true || freshSample?.Armed == true)
             state.SawArmedAfterStart = true;
