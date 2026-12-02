@@ -192,7 +192,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
         state.LandedSamples = 0;
         state.FirstLandedObservedAt = null;
         state.Stage = "Running";
-        state.Message = "Manual mission started. Fly the mission and disarm on the ground when finished.";
+        state.Message = "Manual mission started. Land and disarm the drone, then click End Mission to finish.";
         return new { started = true, missionStatus = mission.Status, startedAt = execution.StartedAt, stage = state.Stage, message = state.Message };
     }, ct, allowObservedOnly: true);
 
@@ -218,7 +218,7 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             if (isArmed)
                 throw new InvalidOperationException("The drone is currently ARMED (may still be in flight). Please land and disarm the drone first, then click End Mission again.");
 
-            var completedAt = state.FirstLandedObservedAt ?? now;
+            var completedAt = now;
             if (execution != null && completedAt < execution.StartedAt) completedAt = now;
             if (execution != null)
             {
@@ -690,6 +690,8 @@ public sealed class FlightControlService(AppDbContext db, MissionAutomationServi
             }
             state.LastTerminalObservationAt = now;
         }
+        // Manual missions stay InProgress until the pilot explicitly clicks End Mission.
+        if (!mission.AutomaticFlightRequested) return;
         if (state.LandedSamples >= 2)
         {
             var completedAt = state.FirstLandedObservedAt is { } first && first >= execution.StartedAt ? first : now;
