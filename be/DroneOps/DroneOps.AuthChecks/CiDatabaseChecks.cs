@@ -38,6 +38,13 @@ internal static class CiDatabaseChecks
             CREATE SCHEMA IF NOT EXISTS storage;
             CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL DEFAULT false,
                 file_size_limit bigint, allowed_mime_types text[]);
+            -- EnsureCreated includes the current model; exercise the actual upgrade from the prior release.
+            ALTER TABLE "PostFlightReport"
+                DROP COLUMN "TelemetrySampleIds",
+                DROP COLUMN "TelemetryGapThresholdSeconds",
+                DROP COLUMN "TelemetryCoverageComplete",
+                DROP COLUMN "TelemetrySampleSpanMinutes",
+                DROP COLUMN "FlightDurationSource";
             """);
         var directory = Path.Combine(root, "database", "migrations");
         var names = File.ReadAllLines(Path.Combine(root, "database", "migration-order.txt"))

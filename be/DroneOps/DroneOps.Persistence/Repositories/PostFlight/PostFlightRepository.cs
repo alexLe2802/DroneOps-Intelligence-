@@ -262,7 +262,8 @@ public class PostFlightRepository : IPostFlightRepository
     /// </summary>
     public Task<List<TelemetryRecord>> GetTelemetryByMissionIdAsync(
         Guid missionId, CancellationToken cancellationToken = default,
-        DateTimeOffset? from = null, DateTimeOffset? through = null)
+        DateTimeOffset? from = null, DateTimeOffset? through = null,
+        Guid? uavId = null, DateTimeOffset? receivedThrough = null, Guid[]? sampleIds = null)
     {
         var query = _context.TelemetryRecords
             .AsNoTracking()
@@ -271,9 +272,16 @@ public class PostFlightRepository : IPostFlightRepository
             query = query.Where(t => t.SourceTimestamp >= from.Value);
         if (through.HasValue)
             query = query.Where(t => t.SourceTimestamp <= through.Value);
+        if (uavId.HasValue)
+            query = query.Where(t => t.UAVId == uavId.Value);
+        if (receivedThrough.HasValue)
+            query = query.Where(t => t.ReceivedAt <= receivedThrough.Value);
+        if (sampleIds != null)
+            query = query.Where(t => sampleIds.Contains(t.Id));
 
         return query.OrderBy(t => t.SourceTimestamp)
             .ThenBy(t => t.ReceivedAt)
+            .ThenBy(t => t.Id)
             .ToListAsync(cancellationToken);
     }
 
@@ -420,6 +428,11 @@ public class PostFlightRepository : IPostFlightRepository
             .OrderByDescending(x => x.Revision)
             .ToListAsync(cancellationToken);
 
+    public Task<PostFlightReport?> GetReportRevisionAsync(
+        Guid missionId, Guid reportId, CancellationToken cancellationToken = default) =>
+        _context.PostFlightReports.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.MissionId == missionId && x.Id == reportId, cancellationToken);
+
     public Task<List<PostFlightReport>> GetReportsAwaitingGenerationAsync(
         int batchSize, CancellationToken cancellationToken = default)
     {
@@ -522,8 +535,13 @@ public class PostFlightRepository : IPostFlightRepository
             .Where(report => report.IsCurrent && report.GenerationStatus == "Available" && report.GeneratedAt != null)
             .Where(report => _context.TelemetryRecords.Any(record =>
                 record.MissionId == report.MissionId && record.IsValid &&
-                record.ReceivedAt > report.GeneratedAt &&
-                (!report.CoveredTelemetryThrough.HasValue || record.SourceTimestamp <= report.CoveredTelemetryThrough)))
+                (!report.CoveredTelemetryFrom.HasValue || record.SourceTimestamp >= report.CoveredTelemetryFrom) &&
+                (!report.CoveredTelemetryThrough.HasValue || record.SourceTimestamp <= report.CoveredTelemetryThrough) &&
+                (report.TelemetrySampleIds == null
+                    ? record.ReceivedAt > report.GeneratedAt
+                    : !report.TelemetrySampleIds.Contains(record.Id) &&
+                      _context.FlightCompletionEvents.Any(completion => completion.MissionId == report.MissionId &&
+                          completion.IsTrusted && completion.UAVId == record.UAVId))))
             .ToListAsync(cancellationToken);
 
         foreach (var report in candidates)
@@ -531,6 +549,21 @@ public class PostFlightRepository : IPostFlightRepository
 
         if (candidates.Count > 0)
             await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<bool> TrySaveReportGenerationAsync(PostFlightReport report, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException exception) when (exception.Entries.Count == 1 &&
+            ReferenceEquals(exception.Entries[0].Entity, report))
+        {
+            _context.Entry(report).State = EntityState.Detached;
+            return false;
+        }
     }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)

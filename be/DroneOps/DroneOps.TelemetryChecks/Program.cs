@@ -533,6 +533,59 @@ try
         } catch (UnauthorizedAccessException) { Check(true, "standalone credential cannot claim mission telemetry"); }
     }
 
+    var evidenceMissionId = Guid.NewGuid();
+    var reportId = Guid.NewGuid();
+    var sampleId = Guid.NewGuid();
+    var missingGpsId = Guid.NewGuid();
+    var sampleAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Missions.Add(new Mission { Id = evidenceMissionId, CreatedBy = pilotId, UAVId = fixtureUavId, Name = "Report evidence fixture", Status = "Completed" });
+        db.TelemetryRecords.AddRange(
+            new TelemetryRecord { Id = sampleId, MissionId = evidenceMissionId, UAVId = fixtureUavId, SourceTimestamp = sampleAt, Latitude = 0, Longitude = 106, Altitude = 0, Speed = 0, BatteryLevel = 0 },
+            new TelemetryRecord { Id = missingGpsId, MissionId = evidenceMissionId, UAVId = fixtureUavId, SourceTimestamp = sampleAt.AddSeconds(1) },
+            new TelemetryRecord { Id = Guid.NewGuid(), MissionId = evidenceMissionId, UAVId = fixtureUavId, SourceTimestamp = sampleAt.AddMinutes(-10), Latitude = 10, Longitude = 106 });
+        db.PostFlightReports.Add(new PostFlightReport { Id = reportId, MissionId = evidenceMissionId, GenerationStatus = "Available", GeneratedAt = sampleAt.AddSeconds(2), CoveredTelemetryFrom = sampleAt, CoveredTelemetryThrough = sampleAt.AddSeconds(1), TelemetryGapThresholdSeconds = 25, TelemetrySampleIds = [sampleId, missingGpsId], TotalTelemetryRecords = 2 });
+        db.FlightCompletionEvents.Add(new FlightCompletionEvent { Id = Guid.NewGuid(), MissionId = evidenceMissionId, UAVId = fixtureUavId, SourceId = "fixture", IdempotencyKey = "report-fixture", EventType = "MISSION_COMPLETED", CompletedAt = sampleAt.AddSeconds(1), IsTrusted = true });
+        await db.SaveChangesAsync();
+    }
+
+    var reportPath = $"/api/flight-history/{evidenceMissionId}/report";
+    var evidencePath = $"{reportPath}/{reportId}/telemetry";
+    client.DefaultRequestHeaders.Authorization = null;
+    Check((await client.GetAsync(evidencePath)).StatusCode == HttpStatusCode.Unauthorized, "report evidence requires authentication over HTTP");
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(Guid.NewGuid(), "uav_operator"));
+    Check((await client.GetAsync(evidencePath)).StatusCode == HttpStatusCode.Forbidden, "an unrelated operator cannot read the report telemetry");
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(pilotId, "uav_operator"));
+    Check((await client.GetAsync($"/api/flight-history/{missionId}/report/{reportId}/telemetry")).StatusCode == HttpStatusCode.NotFound,
+        "a report ID paired to another authorized mission returns 404");
+    var evidence = await Json(await client.GetAsync(evidencePath));
+    var samples = evidence.GetProperty("samples");
+    Check(evidence.GetProperty("reportId").GetGuid() == reportId && evidence.GetProperty("revision").GetInt32() == 1 &&
+          evidence.GetProperty("generationStatus").GetString() == "Available" && evidence.GetProperty("evidenceStatus").GetString() == "Exact" &&
+          evidence.GetProperty("unavailableReason").ValueKind == JsonValueKind.Null && evidence.GetProperty("totalTelemetryRecords").GetInt32() == 2 &&
+          evidence.GetProperty("telemetryGapThresholdSeconds").GetInt32() == 25 && evidence.GetProperty("coveredTelemetryFrom").GetDateTimeOffset() == sampleAt &&
+          evidence.GetProperty("coveredTelemetryThrough").GetDateTimeOffset() == sampleAt.AddSeconds(1) && samples.GetArrayLength() == 2,
+        "owner receives the documented camelCase evidence contract with only revision samples");
+    var measurements = new[] { "latitude", "altitude", "speed", "batteryLevel" };
+    Check(samples[0].GetProperty("recordedAt").GetDateTimeOffset() == sampleAt && samples[0].GetProperty("trackSegmentIndex").GetInt32() == 0 &&
+          measurements.All(field => samples[0].GetProperty(field).GetDecimal() == 0) &&
+          measurements.Append("longitude").All(field => samples[1].GetProperty(field).ValueKind == JsonValueKind.Null) &&
+          !samples[1].TryGetProperty("trackSegmentIndex", out _), "wire contract preserves zero values, null measurements and optional GPS segment index");
+    var regeneratePath = $"/api/flight-history/{evidenceMissionId}/regenerate";
+    Check((await client.PostAsJsonAsync(regeneratePath, new { reason = "Fixture" })).StatusCode == HttpStatusCode.Forbidden,
+        "the operator owner cannot regenerate a report");
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(managerId, "operation_manager"));
+    Check((await client.GetAsync(evidencePath)).StatusCode == HttpStatusCode.OK, "manager can read a report outside personal ownership");
+    using var regeneration = await client.PostAsJsonAsync(regeneratePath, new { reason = "Fixture" });
+    Check(regeneration.StatusCode == HttpStatusCode.Accepted, "manager can regenerate a report");
+    var newReportId = (await Json(regeneration)).GetProperty("data").GetProperty("reportId").GetGuid();
+    var pendingEvidence = await Json(await client.GetAsync($"{reportPath}/{newReportId}/telemetry"));
+    Check(pendingEvidence.GetProperty("evidenceStatus").GetString() == "Unavailable" &&
+          pendingEvidence.GetProperty("unavailableReason").GetString() == "ReportNotReady" && pendingEvidence.GetProperty("samples").GetArrayLength() == 0,
+        "queued revision never falls back to another revision or mission-wide telemetry");
+
     if (args.Length == 2 && args[0] == "--gateway")
     {
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(pilotId,"uav_operator"));

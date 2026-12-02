@@ -84,7 +84,7 @@ public sealed class PostFlightService : IPostFlightService
                 HasReport = report?.GenerationStatus is "Available" or "Outdated",
                 ReportStatus = report?.GenerationStatus ?? (cancelledWithoutFlight ? "NotApplicable" : "NotQueued"),
                 ReportRevision = report?.Revision,
-                TelemetryCoverageComplete = report?.GenerationStatus == "Available"
+                TelemetryCoverageComplete = report?.GenerationStatus == "Available" && report.TelemetryCoverageComplete == true
             });
         }
 
@@ -217,8 +217,12 @@ public sealed class PostFlightService : IPostFlightService
             await _repository.AddReportAsync(report, cancellationToken);
             await _repository.SaveChangesAsync(cancellationToken);
         }
-        await GenerateReportAsync(report, mission, cancellationToken);
-        return MapToReportResponse(report, mission);
+        if (await GenerateReportAsync(report, mission, cancellationToken))
+            return MapToReportResponse(report, mission);
+
+        var saved = await _repository.GetReportRevisionAsync(missionId, report.Id, cancellationToken)
+            ?? throw new KeyNotFoundException("Post-flight report revision was not found for this mission.");
+        return MapToReportResponse(saved, mission);
     }
 
     public async Task<int> ProcessQueuedReportsAsync(
@@ -229,12 +233,8 @@ public sealed class PostFlightService : IPostFlightService
         var processed = 0;
         foreach (var report in reports)
         {
-            await WithMissionLockAsync(report.MissionId, async () =>
-            {
-                await GenerateReportAsync(report, report.Mission, cancellationToken);
-                return true;
-            });
-            processed++;
+            if (await WithMissionLockAsync(report.MissionId, () => GenerateReportAsync(report, report.Mission, cancellationToken)))
+                processed++;
         }
         await _repository.MarkReportsOutdatedForLateTelemetryAsync(cancellationToken);
         return processed;
@@ -272,45 +272,65 @@ public sealed class PostFlightService : IPostFlightService
         });
     }
 
-    private async Task GenerateReportAsync(
+    private async Task<bool> GenerateReportAsync(
         PostFlightReport report,
         Mission mission,
         CancellationToken cancellationToken)
     {
         if (report.GenerationStatus != "Queued" &&
             !(report.GenerationStatus == "Generating" &&
-              report.GenerationStartedAt < DateTimeOffset.UtcNow.AddMinutes(-5))) return;
+              report.GenerationStartedAt < DateTimeOffset.UtcNow.AddMinutes(-5))) return false;
         report.GenerationStatus = "Generating";
         report.GenerationStartedAt = DateTimeOffset.UtcNow;
         report.FailureReason = null;
-        await _repository.SaveChangesAsync(cancellationToken);
+        if (!await _repository.TrySaveReportGenerationAsync(report, cancellationToken))
+            return false;
 
         try
         {
-            var completion = await _repository.GetTrustedCompletionEventAsync(mission.Id, cancellationToken);
-            var scheduledCompletion = false; // Legacy schedule-only reports are no longer accepted.
-            if (completion == null && !scheduledCompletion)
-                throw new InvalidOperationException("Trusted completion evidence is missing.");
-            var coveredThrough = completion?.CompletedAt ?? report.CoveredTelemetryThrough
-                ?? throw new InvalidOperationException("The completed flight window is missing.");
+            var completion = await _repository.GetTrustedCompletionEventAsync(mission.Id, cancellationToken)
+                ?? throw new InvalidOperationException("Trusted completion evidence is missing.");
+            var coveredThrough = completion.CompletedAt;
+            var execution = await _repository.GetExecutionAsync(mission.Id, cancellationToken);
+            DateTimeOffset? verifiedStart = execution is not null && execution.UavId == completion.UAVId &&
+                execution.CompletedAt == coveredThrough && execution.StartedAt < coveredThrough
+                ? execution.StartedAt : null;
+            var coveredFrom = verifiedStart ?? report.CoveredTelemetryFrom;
             var telemetry = await _repository.GetTelemetryByMissionIdAsync(
-                mission.Id, cancellationToken, from: report.CoveredTelemetryFrom, through: coveredThrough);
+                mission.Id, cancellationToken, from: coveredFrom, through: coveredThrough,
+                uavId: completion.UAVId);
             if (telemetry.Count == 0)
                 throw new InvalidOperationException("No valid telemetry is available for the completed flight window.");
             var incidents = await _repository.GetIncidentsByMissionIdAsync(mission.Id, cancellationToken);
             PopulateReport(report, mission, telemetry, incidents);
+            report.TelemetryGapThresholdSeconds = _communicationLossSeconds;
+            report.TelemetryCoverageComplete = verifiedStart.HasValue
+                ? HasCompleteTelemetryCoverage(telemetry, verifiedStart.Value, coveredThrough, _communicationLossSeconds)
+                : null;
+            report.TelemetrySampleSpanMinutes = Math.Round((telemetry[^1].SourceTimestamp - telemetry[0].SourceTimestamp).TotalMinutes, 2);
+            report.TotalFlightDurationMinutes = verifiedStart.HasValue
+                ? Math.Round((coveredThrough - verifiedStart.Value).TotalMinutes, 2)
+                : report.TelemetrySampleSpanMinutes.Value;
+            report.FlightDurationSource = verifiedStart.HasValue ? "ExecutionWindow" : "TelemetrySpan";
+            report.TelemetrySampleIds = telemetry.Select(record => record.Id).ToArray();
+            report.CoveredTelemetryFrom = coveredFrom;
             report.CoveredTelemetryThrough = coveredThrough;
             report.GenerationStatus = "Available";
             report.GeneratedAt = DateTimeOffset.UtcNow;
             report.FailedAt = null;
-            await _repository.SaveChangesAsync(cancellationToken);
+            return await _repository.TrySaveReportGenerationAsync(report, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             report.GenerationStatus = "Failed";
+            report.TelemetrySampleIds = null;
+            report.TelemetryCoverageComplete = null;
+            report.TelemetryGapThresholdSeconds = null;
+            report.TelemetrySampleSpanMinutes = null;
+            report.FlightDurationSource = null;
             report.FailedAt = DateTimeOffset.UtcNow;
             report.FailureReason = exception.Message.Length <= 500 ? exception.Message : exception.Message[..500];
-            await _repository.SaveChangesAsync(cancellationToken);
+            return await _repository.TrySaveReportGenerationAsync(report, cancellationToken);
         }
     }
 
@@ -363,12 +383,68 @@ public sealed class PostFlightService : IPostFlightService
     {
         await GetAuthorizedMissionAsync(missionId, currentUserId, isManager, cancellationToken);
         var records = await _repository.GetTelemetryByMissionIdAsync(missionId, cancellationToken);
-        return records.Select(record => new FlightTelemetryPointResponse
-        {
-            Latitude = record.Latitude, Longitude = record.Longitude, Altitude = record.Altitude,
-            Speed = record.Speed, BatteryLevel = record.BatteryLevel, RecordedAt = record.SourceTimestamp
-        }).ToList();
+        return records.Select(record => MapToTelemetryPoint(record)).ToList();
     }
+
+    public async Task<PostFlightTelemetryEvidenceResponse> GetReportTelemetryEvidenceAsync(
+        Guid missionId, Guid reportId, Guid? currentUserId, bool isManager,
+        CancellationToken cancellationToken = default)
+    {
+        var mission = await GetAuthorizedMissionAsync(missionId, currentUserId, isManager, cancellationToken);
+        var report = await _repository.GetReportRevisionAsync(missionId, reportId, cancellationToken)
+            ?? throw new KeyNotFoundException("Post-flight report revision was not found for this mission.");
+        var response = new PostFlightTelemetryEvidenceResponse(
+            report.Id, report.Revision, report.GenerationStatus, report.CoveredTelemetryFrom,
+            report.CoveredTelemetryThrough, report.TotalTelemetryRecords);
+        var gapThreshold = report.TelemetryGapThresholdSeconds ?? _communicationLossSeconds;
+        if (report.GenerationStatus is not ("Available" or "Outdated"))
+            return response with { UnavailableReason = "ReportNotReady" };
+
+        if (report.TelemetrySampleIds is { } ids)
+        {
+            var records = await _repository.GetTelemetryByMissionIdAsync(missionId, cancellationToken, sampleIds: ids);
+            return records.Count > 0 && records.Count == ids.Length && records.Count == report.TotalTelemetryRecords
+                ? WithTelemetryTrack(response, records, "Exact", gapThreshold)
+                : response with { UnavailableReason = "SnapshotIncomplete" };
+        }
+
+        // Legacy revisions did not store membership. Matching counts alone cannot prove the exact set.
+        if (report.CoveredTelemetryFrom is not { } from || report.CoveredTelemetryThrough is not { } through ||
+            report.GeneratedAt is not { } generatedAt || report.TotalTelemetryRecords <= 0)
+            return response with { UnavailableReason = "LegacyEvidenceUnverifiable" };
+
+        var completion = await _repository.GetTrustedCompletionEventAsync(missionId, cancellationToken);
+        var uavId = completion?.UAVId ?? mission.UAVId;
+        if (uavId is null)
+            return response with { UnavailableReason = "LegacyEvidenceUnverifiable" };
+
+        var candidates = await _repository.GetTelemetryByMissionIdAsync(
+            missionId, cancellationToken, from: from, through: through, uavId: uavId, receivedThrough: generatedAt);
+        return candidates.Count == report.TotalTelemetryRecords
+            ? WithTelemetryTrack(response, candidates, "Reconstructed", gapThreshold)
+            : response with { UnavailableReason = "LegacyEvidenceUnverifiable" };
+    }
+
+    private static PostFlightTelemetryEvidenceResponse WithTelemetryTrack(
+        PostFlightTelemetryEvidenceResponse response, IReadOnlyList<TelemetryRecord> records,
+        string evidenceStatus, int gapThreshold)
+    {
+        var trackSegments = new int?[records.Count];
+        CalculateRecordedDistance(records, gapThreshold, trackSegments);
+        return response with
+        {
+            EvidenceStatus = evidenceStatus,
+            TelemetryGapThresholdSeconds = gapThreshold,
+            Samples = records.Select((record, index) => MapToTelemetryPoint(record, trackSegments[index])).ToArray()
+        };
+    }
+
+    private static FlightTelemetryPointResponse MapToTelemetryPoint(TelemetryRecord record, int? trackSegmentIndex = null) => new()
+    {
+        Latitude = record.Latitude, Longitude = record.Longitude, Altitude = record.Altitude,
+        Speed = record.Speed, BatteryLevel = record.BatteryLevel, RecordedAt = record.SourceTimestamp,
+        TrackSegmentIndex = trackSegmentIndex
+    };
 
     public async Task<List<Incident>> GetIncidentsAsync(
         Guid missionId, Guid? currentUserId, bool isManager,
@@ -479,7 +555,8 @@ public sealed class PostFlightService : IPostFlightService
 
     private static RecordedDistance CalculateRecordedDistance(
         IReadOnlyList<TelemetryRecord> telemetry,
-        int communicationLossSeconds)
+        int communicationLossSeconds,
+        int?[]? trackSegments = null)
     {
         decimal meters = 0;
         var validSegments = 0;
@@ -487,9 +564,11 @@ public sealed class PostFlightService : IPostFlightService
         double excludedGapSeconds = 0;
         var missingGpsSamples = 0;
         var invalidTelemetrySamples = 0;
+        var segmentIndex = -1;
         TelemetryRecord? previous = null;
-        foreach (var point in telemetry)
+        for (var index = 0; index < telemetry.Count; index++)
         {
+            var point = telemetry[index];
             if (!point.IsValid)
             {
                 invalidTelemetrySamples++;
@@ -503,6 +582,7 @@ public sealed class PostFlightService : IPostFlightService
                 previous = null;
                 continue;
             }
+            var startsSegment = previous == null;
             if (previous != null)
             {
                 var gap = (point.SourceTimestamp - previous.SourceTimestamp).TotalSeconds;
@@ -516,8 +596,11 @@ public sealed class PostFlightService : IPostFlightService
                 {
                     excludedSegments++;
                     if (gap > 0) excludedGapSeconds += gap;
+                    startsSegment = true;
                 }
             }
+            if (startsSegment) segmentIndex++;
+            if (trackSegments != null) trackSegments[index] = segmentIndex;
             previous = point;
         }
         return new(Math.Round(meters, 2), validSegments, excludedSegments, excludedGapSeconds,
@@ -571,15 +654,28 @@ public sealed class PostFlightService : IPostFlightService
         };
     }
 
-    private static void PopulateReport(
+    private static bool HasCompleteTelemetryCoverage(
+        IReadOnlyList<TelemetryRecord> telemetry, DateTimeOffset start, DateTimeOffset end, int gapThreshold)
+    {
+        var first = telemetry[0].SourceTimestamp;
+        var last = telemetry[^1].SourceTimestamp;
+        if (last <= first || (first - start).TotalSeconds > gapThreshold || (end - last).TotalSeconds > gapThreshold)
+            return false;
+
+        for (var i = 1; i < telemetry.Count; i++)
+        {
+            if ((telemetry[i].SourceTimestamp - telemetry[i - 1].SourceTimestamp).TotalSeconds > gapThreshold)
+                return false;
+        }
+        return true;
+    }
+
+    private void PopulateReport(
         PostFlightReport report,
         Mission mission,
         IReadOnlyList<TelemetryRecord> telemetry,
         IReadOnlyList<Incident> incidents)
     {
-        var firstAt = telemetry[0].SourceTimestamp;
-        var lastAt = telemetry[^1].SourceTimestamp;
-        report.TotalFlightDurationMinutes = Math.Round(Math.Max(0, (lastAt - firstAt).TotalMinutes), 2);
         var altitudes = telemetry.Where(x => x.Altitude.HasValue).Select(x => x.Altitude!.Value).ToList();
         report.MaxAltitude = altitudes.Count == 0 ? null : altitudes.Max();
         report.AvgAltitude = altitudes.Count == 0 ? null : Math.Round(altitudes.Average(), 2);
@@ -592,16 +688,8 @@ public sealed class PostFlightService : IPostFlightService
         report.BatteryConsumedPercentage = report.InitialBatteryLevel.HasValue && report.FinalBatteryLevel.HasValue
             ? Math.Max(0, report.InitialBatteryLevel.Value - report.FinalBatteryLevel.Value) : null;
 
-        decimal distance = 0;
-        TelemetryRecord? previous = null;
-        foreach (var point in telemetry.Where(x => x.Latitude.HasValue && x.Longitude.HasValue))
-        {
-            if (previous != null)
-                distance += CalculateDistanceMeters(previous.Latitude!.Value, previous.Longitude!.Value,
-                    point.Latitude!.Value, point.Longitude!.Value);
-            previous = point;
-        }
-        report.TotalDistanceMeters = Math.Round(distance, 2);
+        var track = CalculateRecordedDistance(telemetry, _communicationLossSeconds);
+        report.TotalDistanceMeters = track.ValidSegments > 0 ? track.Meters : null;
         report.TotalTelemetryRecords = telemetry.Count;
         report.TotalIncidents = incidents.Count;
         report.SafetyEvaluation = BuildSafetyEvaluation(incidents);
@@ -678,6 +766,10 @@ public sealed class PostFlightService : IPostFlightService
         StartTime = report.CoveredTelemetryFrom?.UtcDateTime ?? mission.StartTime,
         EndTime = mission.EndTime,
         TotalFlightDurationMinutes = report.TotalFlightDurationMinutes,
+        FlightDurationSource = report.FlightDurationSource,
+        TelemetrySampleSpanMinutes = report.TelemetrySampleSpanMinutes,
+        TelemetryCoverageComplete = report.TelemetryCoverageComplete,
+        TelemetryGapThresholdSeconds = report.TelemetryGapThresholdSeconds,
         MaxAltitude = report.MaxAltitude,
         AvgAltitude = report.AvgAltitude,
         MaxSpeed = report.MaxSpeed,

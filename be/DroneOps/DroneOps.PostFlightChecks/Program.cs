@@ -19,6 +19,12 @@ if (args.Length == 2 && args[0] == "--analytics-postgres")
     return;
 }
 
+if (args.Length == 1 && args[0] == "--lifecycle-postgres")
+{
+    await PostFlightPostgresChecks.RunIsolatedAsync();
+    return;
+}
+
 if (args.Length == 2 && args[0] == "--lifecycle-postgres")
 {
     await PostFlightPostgresChecks.RunAsync(Path.GetFullPath(args[1]));
@@ -26,6 +32,7 @@ if (args.Length == 2 && args[0] == "--lifecycle-postgres")
 }
 
 await OperatorAllocationChecks.RunAsync();
+await PostFlightCoverageChecks.RunAsync();
 
 var cancellationOptions = new DbContextOptionsBuilder<AppDbContext>()
     .UseInMemoryDatabase($"cancellation-history-checks-{Guid.NewGuid()}")
@@ -129,6 +136,9 @@ var queued = await service.RecordTrustedCompletionAsync("completion-1", new Reco
 });
 Check(queued.GenerationStatus == "Queued", "trusted completion queues report revision 1");
 Check((await db.Missions.FindAsync(missionId))!.Status == "Completed", "trusted event completes mission");
+var queuedEvidence = await service.GetReportTelemetryEvidenceAsync(missionId, queued.ReportId, pilotId, false);
+Check(queuedEvidence.EvidenceStatus == "Unavailable" && queuedEvidence.UnavailableReason == "ReportNotReady" &&
+      queuedEvidence.Samples.Count == 0, "queued reports do not expose mission telemetry as report evidence");
 
 var duplicate = await service.RecordTrustedCompletionAsync("completion-1", new RecordFlightCompletionRequest
 {
@@ -152,6 +162,17 @@ Check(report.GenerationStatus == "Available" && report.Revision == 1, "report be
 Check(report.TotalTelemetryRecords == 2 && report.TotalIncidents == 1, "report consolidates evidence");
 Check((await service.GetTelemetryPlaybackAsync(missionId, pilotId, false)).Count == 4,
     "generation filters the report window without reducing the existing playback evidence");
+var firstEvidence = await service.GetReportTelemetryEvidenceAsync(missionId, report.ReportId, pilotId, false);
+Check(firstEvidence.EvidenceStatus == "Exact" && firstEvidence.ReportId == report.ReportId &&
+      firstEvidence.TotalTelemetryRecords == firstEvidence.Samples.Count &&
+      firstEvidence.Samples.Select(sample => sample.RecordedAt).SequenceEqual(new[] { now.AddMinutes(-10), now }),
+     "report evidence returns exactly the generating samples at both coverage boundaries");
+await ExpectThrowsAsync<UnauthorizedAccessException>(
+    () => service.GetReportTelemetryEvidenceAsync(missionId, report.ReportId, Guid.NewGuid(), false),
+    "report telemetry evidence enforces operator ownership");
+await ExpectThrowsAsync<KeyNotFoundException>(
+    () => service.GetReportTelemetryEvidenceAsync(noTelemetryMissionId, report.ReportId, pilotId, false),
+    "a report ID cannot be used through a different mission");
 Check(report.TotalFlightDurationMinutes == 10 && report.BatteryConsumedPercentage == 30,
     "report metrics use covered telemetry window");
 Check(report.ExecutionRoute is null, "legacy flight without execution snapshot does not borrow the current mission route");
@@ -184,14 +205,29 @@ Check((await service.GetFlightHistoryAsync(new GetFlightHistoryRequest {UavId=ua
     "exact mission filter cannot bypass ownership");
 
 var generatedAt = report.GeneratedAt!.Value;
+var beforeWindow = Sample(missionId, now.AddMinutes(-25), armed: true, 99m, 5m, 75);
+beforeWindow.ReceivedAt = generatedAt.AddSeconds(1);
+var otherUav = Sample(missionId, now.AddMinutes(-7), armed: true, 99m, 5m, 75);
+otherUav.UAVId = Guid.NewGuid();
+var invalid = Sample(missionId, now.AddMinutes(-7), armed: true, 99m, 5m, 75);
+invalid.IsValid = false;
+db.TelemetryRecords.AddRange(beforeWindow, otherUav, invalid);
+await db.SaveChangesAsync();
+await service.ProcessQueuedReportsAsync();
+Check((await service.GetReportByMissionIdAsync(missionId, pilotId, false)).GenerationStatus == "Available",
+    "samples outside the report window, from another UAV or invalid do not make the report outdated");
+
 var late = Sample(missionId, now.AddMinutes(-5), armed: true, 50m, 5m, 75);
-late.ReceivedAt = generatedAt.AddTicks(1);
+late.ReceivedAt = generatedAt.AddTicks(-1);
 db.TelemetryRecords.Add(late);
 await db.SaveChangesAsync();
 await service.ProcessQueuedReportsAsync();
 report = await service.GetReportByMissionIdAsync(missionId, pilotId, false);
 Check(report.GenerationStatus == "Outdated", "late telemetry marks current report outdated");
-await Task.Delay(10);
+var outdatedEvidence = await service.GetReportTelemetryEvidenceAsync(missionId, report.ReportId, pilotId, false);
+Check(outdatedEvidence.EvidenceStatus == "Exact" && outdatedEvidence.GenerationStatus == "Outdated" &&
+      outdatedEvidence.Samples.Select(sample => sample.RecordedAt).SequenceEqual(firstEvidence.Samples.Select(sample => sample.RecordedAt)),
+    "late telemetry never changes the evidence of the original report, even after a delayed database commit");
 
 var regenerated = await service.RegenerateReportAsync(missionId,
     new RegeneratePostFlightReportRequest { Reason = "Include late telemetry" }, managerId);
@@ -204,6 +240,34 @@ Check(revisions.Count == 2 && revisions.Single(x => x.Revision == 1).IsCurrent =
     "older report revision is preserved");
 Check(revisions.Single(x => x.Revision == 2).TotalTelemetryRecords == 3,
     "regenerated report includes late telemetry");
+var secondEvidence = await service.GetReportTelemetryEvidenceAsync(missionId, regenerated.ReportId, managerId, true);
+Check(secondEvidence.EvidenceStatus == "Exact" && secondEvidence.Samples.Count == 3 &&
+      secondEvidence.Samples[1].RecordedAt == late.SourceTimestamp,
+     "the regenerated report pins its own evidence and is accessible to a manager");
+Check((await service.GetReportTelemetryEvidenceAsync(missionId, report.ReportId, pilotId, false)).Samples.Count == 2,
+     "reading a specific old revision does not fall back to the current revision");
+
+var firstReportRow = await db.PostFlightReports.FindAsync(report.ReportId) ?? throw new Exception("Missing report fixture");
+var persistedIds = firstReportRow.TelemetrySampleIds!;
+firstReportRow.TelemetrySampleIds = [persistedIds[0], Guid.NewGuid()];
+await db.SaveChangesAsync();
+var incomplete = await service.GetReportTelemetryEvidenceAsync(missionId, report.ReportId, pilotId, false);
+Check(incomplete.EvidenceStatus == "Unavailable" && incomplete.UnavailableReason == "SnapshotIncomplete" &&
+      incomplete.Samples.Count == 0, "missing exact evidence is disclosed rather than filled with another sample");
+
+firstReportRow.TelemetrySampleIds = null;
+await db.SaveChangesAsync();
+var ambiguousLegacy = await service.GetReportTelemetryEvidenceAsync(missionId, report.ReportId, pilotId, false);
+Check(ambiguousLegacy.EvidenceStatus == "Unavailable" && ambiguousLegacy.UnavailableReason == "LegacyEvidenceUnverifiable" &&
+      ambiguousLegacy.Samples.Count == 0, "legacy playback fails closed when scoped candidates disagree with the stored count");
+late.ReceivedAt = generatedAt.AddSeconds(1);
+await db.SaveChangesAsync();
+var reconstructed = await service.GetReportTelemetryEvidenceAsync(missionId, report.ReportId, pilotId, false);
+Check(reconstructed.EvidenceStatus == "Reconstructed" && reconstructed.Samples.Count == 2,
+     "legacy evidence is labelled reconstructed when time, UAV and stored count agree");
+firstReportRow.TelemetrySampleIds = persistedIds;
+db.TelemetryRecords.RemoveRange(beforeWindow, otherUav, invalid);
+await db.SaveChangesAsync();
 
 (await db.Missions.FindAsync(noTelemetryMissionId))!.Status = "InProgress";
 await db.SaveChangesAsync();
@@ -216,6 +280,8 @@ await service.ProcessQueuedReportsAsync();
 var failedReport = await service.GetReportByMissionIdAsync(noTelemetryMissionId, pilotId, false);
 Check(failedReport.GenerationStatus == "Failed" && !string.IsNullOrWhiteSpace(failedReport.FailureReason),
     "generation failure is explicit and flight evidence is preserved");
+Check((await service.GetReportTelemetryEvidenceAsync(noTelemetryMissionId, failedReport.ReportId, pilotId, false)).Samples.Count == 0,
+     "failed reports expose no report telemetry evidence");
 Check(await db.FlightCompletionEvents.AnyAsync(x => x.MissionId == noTelemetryMissionId) &&
       await db.PostFlightReports.AnyAsync(x => x.MissionId == noTelemetryMissionId),
     "generation failure retains trusted completion evidence and report state");

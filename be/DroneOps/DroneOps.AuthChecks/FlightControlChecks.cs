@@ -50,6 +50,9 @@ internal static class FlightControlChecks
         state = Ready(); command = state.Queue("Arm", now); command.DeliveredAt = now;
         state.EvidenceAt = now.AddSeconds(8); state.PilotAt = now.AddSeconds(8);
         state.Tick(now.AddSeconds(8), true);
+        Check(state.Stage == "Arming" && command.Result == null && state.Pending == command, "arm command stays pending within the 15s WAN window");
+        state.EvidenceAt = now.AddSeconds(15); state.PilotAt = now.AddSeconds(15);
+        state.Tick(now.AddSeconds(15), true);
         Check(state.Stage == "Unknown" && command.Result == "Unknown" && state.Pending == null, "timeout records unknown outcome without replay");
         state = Ready(); command = state.Queue("Upload", now); command.DeliveredAt = now;
         state.Complete(command.Id, true, "different-hash", now);

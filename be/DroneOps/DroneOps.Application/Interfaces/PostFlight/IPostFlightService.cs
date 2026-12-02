@@ -63,6 +63,13 @@ public interface IPostFlightService
         bool isManager,
         CancellationToken cancellationToken = default);
 
+    Task<PostFlightTelemetryEvidenceResponse> GetReportTelemetryEvidenceAsync(
+        Guid missionId,
+        Guid reportId,
+        Guid? currentUserId,
+        bool isManager,
+        CancellationToken cancellationToken = default);
+
     // Lấy danh sách sự cố trong chuyến bay (SCR-12 / UC-16)
     Task<List<Incident>> GetIncidentsAsync(
         Guid missionId,

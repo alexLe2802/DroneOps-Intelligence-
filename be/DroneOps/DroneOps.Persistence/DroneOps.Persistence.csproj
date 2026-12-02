@@ -34,6 +34,7 @@
 		<EmbeddedResource Include="../../../database/migrations/006_post_flight_integrity.sql" LogicalName="DroneOps.Persistence.Migrations.006_post_flight_integrity.sql" />
 		<EmbeddedResource Include="../../../database/migrations/007_post_flight_lifecycle.sql" LogicalName="DroneOps.Persistence.Migrations.007_post_flight_lifecycle.sql" />
 		<EmbeddedResource Include="../../../database/migrations/20261029000100_post_flight_execution_snapshot.sql" LogicalName="DroneOps.Persistence.Migrations.20261029000100_post_flight_execution_snapshot.sql" />
+		<EmbeddedResource Include="../../../database/migrations/20261202000100_post_flight_telemetry_evidence.sql" LogicalName="DroneOps.Persistence.Migrations.20261202000100_post_flight_telemetry_evidence.sql" />
 		<EmbeddedResource Include="../../../database/migrations/20261030000100_versioned_operational_restrictions.sql" LogicalName="DroneOps.Persistence.MissionRestrictions.sql" />
 		<EmbeddedResource Include="../../../database/migrations/20261030000200_account_profile_workflows.sql" LogicalName="DroneOps.Persistence.AccountWorkflows.sql" />
 		<EmbeddedResource Include="../../../database/migrations/008_realtime_incident_lifecycle.sql" LogicalName="DroneOps.Persistence.Migrations.008_realtime_incident_lifecycle.sql" />

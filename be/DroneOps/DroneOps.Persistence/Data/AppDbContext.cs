@@ -116,6 +116,8 @@ public class AppDbContext : DbContext
             .HasIndex(x => x.MissionId)
             .HasFilter("\"IsCurrent\" = TRUE")
             .IsUnique();
+        modelBuilder.Entity<PostFlightReport>().Property(x => x.GenerationStatus).IsConcurrencyToken();
+        modelBuilder.Entity<PostFlightReport>().Property(x => x.GenerationStartedAt).IsConcurrencyToken();
         modelBuilder.Entity<FlightCompletionEvent>()
             .HasIndex(x => x.IdempotencyKey)
             .IsUnique();

@@ -29,7 +29,8 @@ public interface IPostFlightRepository
 
     Task<List<TelemetryRecord>> GetTelemetryByMissionIdAsync(
         Guid missionId, CancellationToken cancellationToken = default,
-        DateTimeOffset? from = null, DateTimeOffset? through = null);
+        DateTimeOffset? from = null, DateTimeOffset? through = null,
+        Guid? uavId = null, DateTimeOffset? receivedThrough = null, Guid[]? sampleIds = null);
 
     Task<List<TelemetryRecord>> GetTelemetryForAnalyticsAsync(Guid missionId, CancellationToken cancellationToken = default);
 
@@ -49,6 +50,8 @@ public interface IPostFlightRepository
 
     Task<PostFlightReport?> GetReportByMissionIdAsync(Guid missionId, CancellationToken cancellationToken = default);
 
+    Task<PostFlightReport?> GetReportRevisionAsync(Guid missionId, Guid reportId, CancellationToken cancellationToken = default);
+
     Task<List<PostFlightReport>> GetReportRevisionsAsync(Guid missionId, CancellationToken cancellationToken = default);
 
     Task<List<PostFlightReport>> GetReportsAwaitingGenerationAsync(int batchSize, CancellationToken cancellationToken = default);
@@ -67,6 +70,8 @@ public interface IPostFlightRepository
         Guid? pilotUserId, CancellationToken cancellationToken = default);
 
     Task MarkReportsOutdatedForLateTelemetryAsync(CancellationToken cancellationToken = default);
+
+    Task<bool> TrySaveReportGenerationAsync(PostFlightReport report, CancellationToken cancellationToken = default);
 
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }

@@ -117,6 +117,19 @@ public class PostFlightController : ControllerBase
         catch (Exception ex) { return ToErrorResult(ex); }
     }
 
+    [HttpGet("{missionId:guid}/report/{reportId:guid}/telemetry")]
+    public async Task<IActionResult> GetReportTelemetryEvidence(
+        Guid missionId, Guid reportId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var currentUserId = TryGetUserId(out var userId) ? userId : (Guid?)null;
+            return Ok(await _service.GetReportTelemetryEvidenceAsync(
+                missionId, reportId, currentUserId, IsManager(), cancellationToken));
+        }
+        catch (Exception ex) { return ToErrorResult(ex); }
+    }
+
     /// <summary>
     /// Xem danh sách sự cố đã xảy ra trong chuyến bay (SCR-12 / UC-16)
     /// </summary>
