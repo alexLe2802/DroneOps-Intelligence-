@@ -35,11 +35,6 @@ const formatDate = (value: string | null) => value
 
 const escapeCsv = (value: string | number | null) => `"${String(value ?? "").replaceAll('"', '""')}"`;
 const initials = (value: string) => value.split(/\s+/).filter(Boolean).slice(-2).map(part => part[0]?.toUpperCase()).join("") || "--";
-const missionDuration = (mission: ManagerMission) => {
-  if (!mission.startTime || !mission.endTime) return "Not scheduled";
-  const minutes = Math.max(0, Math.round((new Date(mission.endTime).getTime() - new Date(mission.startTime).getTime()) / 60000));
-  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes} min`;
-};
 const validationLabel = (mission: ManagerMission) => {
   const evidence = mission.pendingUpdate?.validation ?? mission.validation;
   if (evidence?.stale) return "Stale evidence";
@@ -211,14 +206,14 @@ export default function MissionPlanningClient() {
             <td><b className="mission-code">#{item.id.slice(0, 8).toUpperCase()}</b></td>
             <td><strong>{item.name}</strong><small>{item.description || "No mission brief provided"}</small></td>
             <td><b>{item.uavCode || "Unassigned"}</b><small>{item.uavName || "No aircraft record"}{item.uavStatus ? ` · ${item.uavStatus}` : ""}</small></td>
-            <td><div className="registry-pilot"><i>{initials(item.pilotName ?? "")}</i><span><b>{item.pilotName || "Pilot unavailable"}</b><small>{item.createdBy ? `User ${item.createdBy.slice(0, 8).toUpperCase()}` : "Creator unavailable"}</small></span></div></td>
+            <td><div className="registry-pilot"><i>{initials(item.pilotName ?? "")}</i><span><b>{item.pilotName || "Pilot unavailable"}</b></span></div></td>
             <td><b>{formatDate(item.startTime)}</b><small>{item.endTime ? `End ${formatDate(item.endTime)}` : "End not scheduled"}</small></td>
-            <td><b>{item.waypoints.length} waypoint{item.waypoints.length === 1 ? "" : "s"}</b><small>{item.altitudeReference || "Alt ref N/A"}{" · "}{missionDuration(item)}</small></td>
+            <td><b>{item.waypoints.length} waypoint{item.waypoints.length === 1 ? "" : "s"}</b></td>
             <td><span className={`registry-state ${itemBucket}`}>{formatStatus(item.status)}</span><small>{validationLabel(item)}</small></td>
             <td><Link href={pendingReview ? `/portal/mission-approvals?missionId=${encodeURIComponent(item.id)}` : `/portal/missions/${encodeURIComponent(item.id)}`}>{pendingReview ? "Review" : "Open"} <span aria-hidden="true">→</span></Link></td>
           </tr>;
         })}
-        {visible.length === 0 && <tr><td className="mission-registry-empty" colSpan={8}>No mission records match the selected filters.</td></tr>}</tbody>
+          {visible.length === 0 && <tr><td className="mission-registry-empty" colSpan={8}>No mission records match the selected filters.</td></tr>}</tbody>
       </table></div>
       <footer><div className="manifest-range"><span>Showing <strong>{rangeStart}-{rangeEnd}</strong> of <strong>{filtered.length}</strong> flight plans</span><em><small>PAGE SIZE</small><strong>{PAGE_SIZE}</strong></em></div><nav aria-label="Mission registry pages"><button type="button" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setPage(value => Math.max(1, value - 1))}>&lt;</button>{pageNumbers.map(number => <button type="button" key={number} className={number === currentPage ? "current" : ""} aria-current={number === currentPage ? "page" : undefined} onClick={() => setPage(number)}>{number}</button>)}<button type="button" aria-label="Next page" disabled={currentPage === totalPages} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>&gt;</button></nav></footer>
     </section>
