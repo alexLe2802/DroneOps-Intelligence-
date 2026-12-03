@@ -11,6 +11,13 @@ import type { PostFlightIncident, PostFlightReport } from "@/lib/portal/types";
 import { ModuleError, ModuleLoading } from "../../module-state";
 import FlightPathMap from "./flight-path-map";
 import {
+  formatDebriefIncidentSummary,
+  formatGroupStatusSummary,
+  formatIncidentOccurrenceWindow,
+  groupPostFlightIncidents,
+  summarizeIncidentKpi,
+} from "./debrief-incidents";
+import {
   applyTelemetryEvidenceError,
   applyTelemetryEvidenceSuccess,
   buildTelemetryTrackSegments,
@@ -40,6 +47,7 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
   const [telemetryState, setTelemetryState] = useState<TelemetryEvidenceLoadState | null>(null);
   const [evidenceExpanded, setEvidenceExpanded] = useState(false);
   const [showAllSamples, setShowAllSamples] = useState(false);
+  const [expandedIncidentTypes, setExpandedIncidentTypes] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
   const [reason, setReason] = useState("");
@@ -114,6 +122,12 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
       ?? (data.report.reportId === selectedReportId ? data.report : data.report);
   }, [data, selectedReportId]);
 
+  const incidentsUnavailable = data ? data.unavailable.includes("Incidents") : false;
+  const incidentGroups = useMemo(
+    () => (data && !incidentsUnavailable ? groupPostFlightIncidents(data.incidents) : []),
+    [data, incidentsUnavailable],
+  );
+
   useEffect(() => {
     const status = activeReport?.generationStatus;
     if (status !== "Queued" && status !== "Generating") return;
@@ -127,6 +141,10 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [dialogOpen]);
+
+  function toggleIncidentType(typeKey: string) {
+    setExpandedIncidentTypes(current => ({ ...current, [typeKey]: !current[typeKey] }));
+  }
 
   function selectRevision(reportId: string) {
     if (activeReport?.reportId === reportId) return;
@@ -169,6 +187,13 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
   const { rows: visibleRows, totalCount, hasMore, isPreviewTruncated, summaryText } = sliceReportTelemetryRows(samples, showAllSamples);
   const validGpsCount = samples.filter(hasValidTelemetryCoordinates).length;
   const safetyTone = classifySafetyEvaluationTone(activeReport.safetyEvaluation);
+  const incidentKpi = summarizeIncidentKpi(incidentGroups, activeReport.totalIncidents, incidentsUnavailable);
+  const summaryNarrative = formatDebriefIncidentSummary(
+    activeReport.summary,
+    incidentGroups,
+    incidents.length,
+    incidentsUnavailable,
+  );
   const evidenceData = telemetryState?.reportId === activeReport.reportId ? telemetryState.data : null;
   const coveredThrough = evidenceData?.coveredTelemetryThrough ?? activeReport.coveredTelemetryThrough;
   const coveredRecordsCount = evidenceData?.totalTelemetryRecords ?? activeReport.totalTelemetryRecords;
@@ -196,7 +221,11 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
       <article><span>TRACK DISTANCE</span><strong>{activeReport.totalDistanceMeters == null ? "N/A" : `${(activeReport.totalDistanceMeters / 1000).toFixed(2)} km`}</strong></article>
       <article><span>MAX ALTITUDE</span><strong>{metric(activeReport.maxAltitude, "m")}</strong></article>
       <article><span>BATTERY USE</span><strong>{activeReport.batteryConsumedPercentage == null ? "N/A" : `${activeReport.batteryConsumedPercentage}%`}</strong></article>
-      <article><span>INCIDENT RECORDS</span><strong className={activeReport.totalIncidents ? styles.metricAlert : ""}>{activeReport.totalIncidents}</strong></article>
+      <article>
+        <span>INCIDENT TYPES</span>
+        <strong className={incidentKpi.tone === "alert" ? styles.metricAlert : incidentKpi.tone === "warning" || incidentKpi.tone === "unavailable" ? styles.metricWarning : ""}>{incidentKpi.value}</strong>
+        <small>{incidentKpi.detail}</small>
+      </article>
     </section>
 
     <section className={styles.reportGrid}>
@@ -210,7 +239,26 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
             <span>SAFETY EVALUATION</span>
             <strong>{activeReport.safetyEvaluation || "Not evaluated"}</strong>
           </div>
-          <p>{activeReport.summary || "The generated report does not include a narrative summary."}</p>
+          <p>{summaryNarrative}</p>
+          {!incidentsUnavailable && incidentGroups.length > 0 && (
+            <div className={styles.incidentTypesSummary} aria-label="Incident types encountered">
+              <span>
+                INCIDENT TYPES ENCOUNTERED ({incidentGroups.length} {incidentGroups.length === 1 ? "TYPE" : "TYPES"} · {incidents.length} {incidents.length === 1 ? "RECORD" : "RECORDS"})
+              </span>
+              <ul>
+                {incidentGroups.map(group => {
+                  const severityKey = group.highestSeverity?.toLowerCase() ?? "";
+                  return (
+                    <li key={group.typeKey} className={styles[severityKey] ?? ""}>
+                      <b>{group.highestSeverity || "Unrated"}</b>
+                      <span>{group.typeLabel}</span>
+                      {group.count > 1 && <em>×{group.count}</em>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           <dl className={styles.summaryMetaGrid}>
             <div><dt>Generation reason</dt><dd>{activeReport.generationReason || "Not recorded"}</dd></div>
             <div><dt>Generated at</dt><dd>{dateTime(activeReport.generatedAt)}</dd></div>
@@ -332,7 +380,101 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
 
       <aside className={styles.reportAside}>
         <article className={styles.identityPanel}><header><span>FLIGHT RECORD</span><b>MS-{activeReport.missionId.slice(0, 8).toUpperCase()}</b></header><dl><div><dt>AIRFRAME</dt><dd>{activeReport.uavCode || "N/A"}<small>{activeReport.uavName || "Aircraft unavailable"}</small></dd></div><div><dt>PILOT IN COMMAND</dt><dd>{activeReport.pilotName || "N/A"}</dd></div><div><dt>MISSION STATUS</dt><dd>{activeReport.status}</dd></div></dl></article>
-        <article className={styles.incidentPanel}><header><span>INCIDENT CROSS-REFERENCES</span><b>{unavailable.includes("Incidents") ? "Unavailable" : incidents.length}</b></header>{incidents.length ? <ul>{incidents.map(incident => <li key={incident.id}><div><span className={styles[incident.severity?.toLowerCase() ?? ""]}>{incident.severity || "Unrated"}</span><b>{incident.title}</b><small>{incident.type}{" · "}{dateTime(incident.createdAt)}</small></div><Link href={`/portal/incidents/${encodeURIComponent(incident.id)}`}>OPEN</Link></li>)}</ul> : <p>{unavailable.includes("Incidents") ? "Incident source unavailable; no incident count can be inferred." : "No incidents are associated with this flight."}</p>}</article>
+        <article className={styles.incidentPanel}>
+          <header>
+            <span>INCIDENT CROSS-REFERENCES</span>
+            <b className={!incidentsUnavailable && incidents.length > 0 ? styles.incidentHeaderSummary : undefined}>
+              {incidentsUnavailable
+                ? "Unavailable"
+                : incidents.length === 0
+                  ? "0"
+                  : `${incidentGroups.length} ${incidentGroups.length === 1 ? "type" : "types"} · ${incidents.length} ${incidents.length === 1 ? "record" : "records"}`}
+            </b>
+          </header>
+          {incidentGroups.length ? (
+            <ul className={styles.incidentGroupList}>
+              {incidentGroups.map(group => {
+                if (group.count === 1) {
+                  const incident = group.items[0];
+                  const severityKey = incident.severity?.toLowerCase() ?? "";
+                  return (
+                    <li key={group.typeKey} className={styles.incidentGroupItem}>
+                      <div className={styles.incidentGroupHeader}>
+                        <div className={styles.incidentGroupMeta}>
+                          <div className={styles.incidentBadgeRow}>
+                            <span className={`${styles.severityPill} ${styles[severityKey] ?? ""}`}>{incident.severity || "Unrated"}</span>
+                            <span className={styles.statusPill}>{incident.status || "Open"}</span>
+                          </div>
+                          <b>{incident.title || group.typeLabel}</b>
+                          <small>{group.typeLabel}{" · "}{dateTime(incident.createdAt)}</small>
+                        </div>
+                        <Link className={styles.incidentOpenLink} href={`/portal/incidents/${encodeURIComponent(incident.id)}`}>OPEN</Link>
+                      </div>
+                    </li>
+                  );
+                }
+
+                const isExpanded = Boolean(expandedIncidentTypes[group.typeKey]);
+                const panelId = `incident-group-${group.typeKey.replace(/[^a-z0-9_-]/g, "-")}`;
+                const severityKey = group.highestSeverity?.toLowerCase() ?? "";
+                const showSubtitle = group.hasDistinctTitles
+                  ? `Latest: ${group.representativeTitle}`
+                  : group.representativeTitle.toLowerCase() !== group.typeLabel.toLowerCase()
+                    ? group.representativeTitle
+                    : null;
+
+                return (
+                  <li key={group.typeKey} className={styles.incidentGroupItem}>
+                    <div className={styles.incidentGroupHeader}>
+                      <div className={styles.incidentGroupMeta}>
+                        <div className={styles.incidentBadgeRow}>
+                          <span className={`${styles.severityPill} ${styles[severityKey] ?? ""}`}>{group.highestSeverity || "Unrated"}</span>
+                          <span className={styles.repeatCountPill}>×{group.count}</span>
+                          <span className={styles.statusPill}>{formatGroupStatusSummary(group)}</span>
+                        </div>
+                        <b>{group.typeLabel}</b>
+                        {showSubtitle && <small className={styles.incidentGroupSubtitle}>{showSubtitle}</small>}
+                        <small>{formatIncidentOccurrenceWindow(group.earliestCreatedAt, group.latestCreatedAt)}</small>
+                      </div>
+                      <button
+                        type="button"
+                        className={styles.incidentExpandButton}
+                        aria-expanded={isExpanded}
+                        aria-controls={panelId}
+                        onClick={() => toggleIncidentType(group.typeKey)}
+                      >
+                        <span>{isExpanded ? "Hide" : `View ${group.count}`}</span>
+                        <ChevronDown size={14} aria-hidden="true" className={isExpanded ? styles.chevronOpen : styles.chevronClosed} />
+                      </button>
+                    </div>
+                    {isExpanded && (
+                      <ol id={panelId} className={styles.incidentOccurrenceList}>
+                        {group.items.map((incident, index) => {
+                          const itemSeverityKey = incident.severity?.toLowerCase() ?? "";
+                          return (
+                            <li key={incident.id} className={styles.incidentOccurrenceRow}>
+                              <div className={styles.incidentOccurrenceMeta}>
+                                <div className={styles.incidentBadgeRow}>
+                                  <span className={`${styles.severityPill} ${styles[itemSeverityKey] ?? ""}`}>{incident.severity || "Unrated"}</span>
+                                  <small>#{group.count - index} · {incident.status || "Open"}</small>
+                                </div>
+                                <strong>{incident.title || group.typeLabel}</strong>
+                                <time>{dateTime(incident.createdAt)}</time>
+                              </div>
+                              <Link className={styles.incidentOpenLink} href={`/portal/incidents/${encodeURIComponent(incident.id)}`}>OPEN</Link>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p>{incidentsUnavailable ? "Incident source unavailable; no incident count can be inferred." : "No incidents are associated with this flight."}</p>
+          )}
+        </article>
         <article className={styles.revisionPanel}>
           <header><span>IMMUTABLE REPORT REVISIONS</span><b>{revisions.length}</b></header>
           <ol>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { formatIncidentTypeLabel } from "@/lib/portal/incident-display";
 import type { OperationalAnalytics } from "@/lib/portal/types";
 import { archiveHref, analyticsQuery } from "@/lib/portal/analytics-scope";
 import styles from "./analytics.module.css";
@@ -27,7 +28,7 @@ export default function AnalyticsDetails({ data, scope }: { data: OperationalAna
         <tbody>{newestFirst.map(row => <tr key={row.date}><th scope="row">{row.date}</th><td>{row.totalFlights}</td><td>{row.completedFlights}</td><td>{row.failedOrAbortedFlights}</td><td>{row.totalFlights ? `${(row.completedFlights / row.totalFlights * 100).toFixed(1)}%` : "Unavailable"}</td><td><Link href={dayLink(row.date)}>Flights on {row.date}</Link></td></tr>)}</tbody></table>
       {!data.completionTrend.length && <p>No started flights in this window.</p>}
     </div>
-    <div className={styles.breakdowns}>{[["Incident type", data.incidentTypeBreakdown], ["Incident severity", data.incidentSeverityBreakdown], ["Excluded reports", data.excludedReportReasons]].map(([title, values]) => <div key={String(title)}><h3>{String(title)}</h3><dl>{Object.entries(values).map(([key, count]) => <div key={key}><dt>{key}</dt><dd>{count}</dd></div>)}</dl>{!Object.keys(values).length && <p>No recorded entries in this scope.</p>}</div>)}</div>
+    <div className={styles.breakdowns}>{[["Incident type", data.incidentTypeBreakdown], ["Incident severity", data.incidentSeverityBreakdown], ["Excluded reports", data.excludedReportReasons]].map(([title, values]) => <div key={String(title)}><h3>{String(title)}</h3><dl>{Object.entries(values).map(([key, count]) => <div key={key}><dt>{title === "Incident type" ? formatIncidentTypeLabel(key) : key}</dt><dd>{count}</dd></div>)}</dl>{!Object.keys(values).length && <p>No recorded entries in this scope.</p>}</div>)}</div>
     <h3>Coverage and exclusions</h3>
     <dl className={styles.coverage}>{Object.entries({ "Valid GPS segments": c.validDistanceSegments, "Excluded GPS segments": c.excludedDistanceSegments, "Excluded gaps (seconds)": c.excludedGapSeconds, "Missing GPS samples": c.missingGpsSamples, "Invalid telemetry samples": c.invalidTelemetrySamples, "Flights without valid GPS coverage": c.missionsWithoutValidGpsCoverage, "Flights without available reports": c.missionsWithoutAvailableReport }).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
   </section>;
