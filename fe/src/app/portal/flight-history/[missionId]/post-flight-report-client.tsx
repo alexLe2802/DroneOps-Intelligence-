@@ -224,7 +224,7 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
       <article>
         <span>INCIDENT TYPES</span>
         <strong className={incidentKpi.tone === "alert" ? styles.metricAlert : incidentKpi.tone === "warning" || incidentKpi.tone === "unavailable" ? styles.metricWarning : ""}>{incidentKpi.value}</strong>
-        <small>{incidentKpi.detail}</small>
+        {incidentKpi.detail && <small>{incidentKpi.detail}</small>}
       </article>
     </section>
 

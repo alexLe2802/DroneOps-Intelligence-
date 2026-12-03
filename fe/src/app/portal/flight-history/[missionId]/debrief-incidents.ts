@@ -20,7 +20,7 @@ export type PostFlightIncidentGroup = {
 
 export type IncidentKpiSummary = {
   value: string;
-  detail: string;
+  detail: string | null;
   tone: "alert" | "clear" | "warning" | "unavailable";
 };
 
@@ -141,10 +141,6 @@ export function groupPostFlightIncidents(incidents: readonly PostFlightIncident[
   });
 }
 
-export function formatIncidentTypeCountBadge(group: Pick<PostFlightIncidentGroup, "typeLabel" | "count">): string {
-  return group.count > 1 ? `${group.typeLabel} ×${group.count}` : group.typeLabel;
-}
-
 export function formatGroupStatusSummary(group: Pick<PostFlightIncidentGroup, "count" | "openCount" | "acknowledgedCount" | "resolvedCount" | "items">): string {
   if (group.count === 1) {
     return group.items[0]?.status?.trim() || "Unknown";
@@ -201,16 +197,13 @@ export function summarizeIncidentKpi(
       value: "0",
       detail: reportTotalIncidents > 0
         ? `Snapshot recorded ${reportTotalIncidents}; none currently linked`
-        : "No incidents recorded",
+        : null,
       tone: reportTotalIncidents > 0 ? "warning" : "clear",
     };
   }
-  const visibleLimit = 3;
-  const shown = groups.slice(0, visibleLimit).map(formatIncidentTypeCountBadge);
-  const overflow = groups.length > visibleLimit ? ` +${groups.length - visibleLimit} more` : "";
   return {
     value: `${groups.length} ${groups.length === 1 ? "type" : "types"}`,
-    detail: `${shown.join(" · ")}${overflow}`,
+    detail: null,
     tone: "alert",
   };
 }

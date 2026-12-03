@@ -85,7 +85,7 @@ test("groups repeated incident records by type while keeping distinct types sepa
   const kpi = debriefIncidents.summarizeIncidentKpi(groups, 3, false);
   assert.deepEqual(kpi, {
     value: "2 types",
-    detail: "Pre-flight Validation · Route Deviation ×2",
+    detail: null,
     tone: "alert",
   });
 
@@ -124,7 +124,7 @@ test("collapses 15 repeated route deviation records into 1 incident type in KPI 
   const kpi = debriefIncidents.summarizeIncidentKpi(groups, 15, false);
   assert.deepEqual(kpi, {
     value: "1 type",
-    detail: "Route Deviation ×15",
+    detail: null,
     tone: "alert",
   });
 
@@ -184,7 +184,7 @@ test("handles unavailable incident source, zero incidents, snapshot mismatch, cu
   });
   assert.deepEqual(debriefIncidents.summarizeIncidentKpi([], 0, false), {
     value: "0",
-    detail: "No incidents recorded",
+    detail: null,
     tone: "clear",
   });
   assert.deepEqual(debriefIncidents.summarizeIncidentKpi([], 2, false), {
@@ -201,7 +201,7 @@ test("handles unavailable incident source, zero incidents, snapshot mismatch, cu
   ]);
   assert.deepEqual(debriefIncidents.summarizeIncidentKpi(manyTypes, 4, false), {
     value: "4 types",
-    detail: "Low Battery · Speed Exceeded · Route Deviation +1 more",
+    detail: null,
     tone: "alert",
   });
 
