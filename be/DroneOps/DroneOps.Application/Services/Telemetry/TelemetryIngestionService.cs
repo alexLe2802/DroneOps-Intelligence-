@@ -389,14 +389,16 @@ public class TelemetryIngestionService : ITelemetryIngestionService
     {
         var recentCutoff = DateTimeOffset.UtcNow.AddMinutes(-30);
 
-        // Nhiệm vụ đang bay HOẶC vừa có telemetry tươi — loại Draft/Rejected/Completed.
+        // Nhiệm vụ đang bay HOẶC vừa có telemetry tươi — loại các trạng thái chưa sẵn sàng hoặc đã kết thúc.
         var query = _context.Missions
             .AsNoTracking()
             .Where(m =>
                 m.Status != "Draft" &&
                 m.Status != "Rejected" &&
                 m.Status != "Completed" &&
-                m.Status != "Cancelled")
+                m.Status != "Cancelled" &&
+                m.Status != "Aborted" &&
+                m.Status != "Failed")
             .Where(m =>
                 ActiveMissionStatuses.Contains(m.Status) ||
                 _context.TelemetryRecords.Any(t =>
