@@ -109,7 +109,7 @@ export default function FlightHistoryClient({ initialQuery = "", role = "uav_ope
   }, [role]);
   const base = sourceView ? "/portal/flight-history/sources" : "/portal/flight-history";
   const result = registry?.scope === scope ? registry.data : null;
-  const showRegistryFirst = !!params.get("missionId") || params.get("status") === "Cancelled";
+  const showRegistryFirst = !!params.get("missionId");
   function pageHref(value: number) { const p = new URLSearchParams(scope); p.set("page",String(value)); return archiveHref(p,base); }
   if (error) return <ModuleError error={error} retry={() => setRefresh(v=>v+1)} />;
   if (!result) return <ModuleLoading label="Loading flight archive" />;
