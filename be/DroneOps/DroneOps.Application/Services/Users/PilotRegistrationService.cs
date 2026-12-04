@@ -433,7 +433,7 @@ public class PilotRegistrationService : IPilotRegistrationService
                 <p style='margin: 0; color: #70757a; font-size: 13px;'>Best regards,<br/><strong>DroneOps Intelligence Team</strong></p>
             </div>";
 
-        await _emailService.SendEmailAsync(registration.Email, emailSubject, emailBody);
+        await _emailService.SendEmailAsync(registration.Email, emailSubject, emailBody, "PilotApplication");
         _cache.Set(cacheKey, otpCode, TimeSpan.FromMinutes(10));
         _cache.Set($"PILOT_FIRST_LOGIN_RESEND_{cleanEmail}", true, TimeSpan.FromSeconds(60));
 
@@ -459,7 +459,7 @@ public class PilotRegistrationService : IPilotRegistrationService
             var cooldown = $"PILOT_FIRST_LOGIN_RESEND_{cleanEmail}";
             if (_cache.TryGetValue(cooldown, out _)) throw new Exception("Wait 60 seconds before requesting another OTP.");
             var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
-            await _emailService.SendEmailAsync(cleanEmail, "DroneOps - First-Time Login OTP", $"<p>Your activation OTP is <strong>{code}</strong>. It expires in 10 minutes. Any previous code is no longer valid.</p>");
+            await _emailService.SendEmailAsync(cleanEmail, "DroneOps - First-Time Login OTP", $"<p>Your activation OTP is <strong>{code}</strong>. It expires in 10 minutes. Any previous code is no longer valid.</p>", "FirstLoginOtp");
             _cache.Set($"PILOT_FIRST_LOGIN_OTP_{cleanEmail}", code, TimeSpan.FromMinutes(10));
             _cache.Set(cooldown, true, TimeSpan.FromSeconds(60));
         }
@@ -574,7 +574,7 @@ public class PilotRegistrationService : IPilotRegistrationService
                 <p style='margin: 0; color: #70757a; font-size: 13px;'>Best regards,<br/><strong>DroneOps Intelligence Team</strong></p>
             </div>";
 
-        await _emailService.SendEmailAsync(registration.Email, emailSubject, emailBody);
+        await _emailService.SendEmailAsync(registration.Email, emailSubject, emailBody, "PilotApplication");
 
         return true;
     }

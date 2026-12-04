@@ -835,7 +835,8 @@ public sealed class UserService : IUserService
         await _emailService.SendEmailAsync(
             cleanNewEmail,
             "DroneOps - Email Change Verification Code",
-            emailBody);
+            emailBody,
+            "EmailChange");
 
         _cache.Set(cacheKey, cacheEntry, TimeSpan.FromMinutes(10));
         _cache.Set(rateLimitKey, true, TimeSpan.FromSeconds(60));
@@ -957,7 +958,7 @@ public sealed class UserService : IUserService
             await transaction.CommitAsync(ct);
         });
         var body=$"<span style='font-size: 28px; font-weight: bold'>{code}</span>";
-        try{await _emailService.SendEmailAsync(newEmail,"DroneOps - Email Change Verification Code",body);}
+        try{await _emailService.SendEmailAsync(newEmail,"DroneOps - Email Change Verification Code",body,"EmailChange");}
         catch
         {
             var challenge=await _db.EmailChangeChallenges.SingleAsync(x=>x.Id==id,ct);challenge.Status="DeliveryFailed";

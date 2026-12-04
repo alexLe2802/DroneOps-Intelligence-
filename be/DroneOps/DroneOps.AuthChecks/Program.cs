@@ -11,6 +11,12 @@ using DroneOps.Application.Validators.Users;
 using DroneOps.Domain;
 using Microsoft.AspNetCore.Authorization;
 
+if (args.Length == 1 && args[0] == "--email-service")
+{
+    await EmailServiceChecks.RunAsync();
+    return;
+}
+
 if (args.Length == 1 && args[0] == "--gemini-fallback")
 {
     await GeminiFallbackChecks.RunAsync();

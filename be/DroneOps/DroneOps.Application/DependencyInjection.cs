@@ -69,7 +69,10 @@ public static class DependencyInjection
         services.Configure<MissionWeatherOptions>(
             configuration.GetSection("MissionWeather"));
 
-        services.AddScoped<IEmailService, EmailService>();
+        services.AddHttpClient<IEmailService, EmailService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IPilotRegistrationService, PilotRegistrationService>();

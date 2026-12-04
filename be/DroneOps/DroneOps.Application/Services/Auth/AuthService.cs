@@ -318,7 +318,8 @@ public class AuthService : IAuthService
         await _emailService.SendEmailAsync(
             cleanEmail,
             $"DroneOps - {roleDisplayName} Verification Code",
-            emailBody);
+            emailBody,
+            "RegistrationOtp");
 
         return $"Verification code has been sent to your email for {roleDisplayName} registration.";
     }
@@ -474,7 +475,8 @@ public class AuthService : IAuthService
         await _emailService.SendEmailAsync(
             cleanEmail,
             "DroneOps - Password Reset Code",
-            emailBody);
+            emailBody,
+            "PasswordReset");
 
         return true;
     }
