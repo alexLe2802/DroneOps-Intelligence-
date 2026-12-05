@@ -203,15 +203,16 @@ public class PilotRegistrationController : ControllerBase
     [AllowAnonymous]
     [HttpPost("first-time-login/resend-otp")]
     [EnableRateLimiting("login")]
-    public async Task<IActionResult> ResendFirstLoginOtp([FromBody] DroneOps.Application.DTOs.Request.Auth.LoginRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> ResendFirstLoginOtp([FromBody] PilotActivationRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
+        if (request.ActivationToken is null && (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password)))
             return BadRequest(new { message = "Email and password are required." });
         try
         {
-            await _service.ResendFirstLoginOtpAsync(request.Email, request.Password, cancellationToken);
+            await _service.ResendFirstLoginOtpAsync(request, cancellationToken);
             return Ok(new { message = "A new OTP has been emailed. It expires in 10 minutes.", expiresInSeconds = 600, retryAfterSeconds = 60 });
         }
+        catch (UnauthorizedAccessException e) { return Conflict(new { code = "activation_session_expired", message = e.Message }); }
         catch (Exception e) { return BadRequest(new { message = e.Message }); }
     }
 
@@ -224,6 +225,10 @@ public class PilotRegistrationController : ControllerBase
         {
             var result = await _service.FirstTimeLoginAsync(request, cancellationToken);
             return Ok(result);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Conflict(new { code = "activation_session_expired", message = ex.Message });
         }
         catch (Exception ex)
         {

@@ -81,7 +81,16 @@ public class AuthService : IAuthService
 
         if (user.RequiresFirstLogin)
         {
-            return new LoginResponse { RequiresFirstLogin = true };
+            if (!user.IsActive || CanonicalRoles.Normalize(user.Role?.Name ?? string.Empty) != "uav_operator")
+                return null;
+
+            var now = DateTime.UtcNow;
+            return new LoginResponse
+            {
+                RequiresFirstLogin = true,
+                ActivationToken = PilotActivationTicket.Issue(user, _jwtSettings, now),
+                ExpiresAt = now + PilotActivationTicket.Lifetime
+            };
         }
 
         var expiresAt = DateTime.UtcNow.AddMinutes(_jwtSettings.ExpirationMinutes);

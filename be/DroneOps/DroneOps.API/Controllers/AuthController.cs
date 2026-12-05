@@ -18,6 +18,7 @@ public class AuthController : ControllerBase
 
     [AllowAnonymous]
     [HttpPost("login")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Login(
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
@@ -41,7 +42,14 @@ public class AuthController : ControllerBase
             });
         }
 
-        if (result.RequiresFirstLogin) return Ok(new { code = "first_login_required", requiresFirstLogin = true, message = "Enter the OTP from your approval email to activate your account." });
+        if (result.RequiresFirstLogin) return Ok(new
+        {
+            code = "first_login_required",
+            requiresFirstLogin = true,
+            activationToken = result.ActivationToken,
+            activationExpiresAt = result.ExpiresAt,
+            message = "Enter the OTP from your approval email to activate your account."
+        });
         return Ok(result);
     }
 

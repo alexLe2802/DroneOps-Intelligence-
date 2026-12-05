@@ -7,6 +7,7 @@ using DroneOps.Application.Interfaces.Auth;
 using DroneOps.Application.Interfaces.Storage;
 using DroneOps.Application.Interfaces.Users;
 using DroneOps.Application.Interfaces.Notifications;
+using DroneOps.Application.Services.Auth;
 using DroneOps.Application.Settings;
 using DroneOps.Domain;
 using DroneOps.Domain.Entities;
@@ -429,13 +430,12 @@ public class PilotRegistrationService : IPilotRegistrationService
     // Sau khi thành công, hệ thống xóa OTP và trả về Token JWT
     // =========================================================================
     private static readonly SemaphoreSlim ResendLock = new(1, 1);
-    public async Task ResendFirstLoginOtpAsync(string email, string password, CancellationToken cancellationToken = default)
+    private static readonly object OtpAttemptsLock = new();
+
+    public async Task ResendFirstLoginOtpAsync(PilotActivationRequest request, CancellationToken cancellationToken = default)
     {
-        var cleanEmail = email.Trim().ToLowerInvariant();
-        var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email.ToLower() == cleanEmail, cancellationToken);
-        if (user is null || !BCrypt.Net.BCrypt.Verify(password, user.PasswordHash))
-            throw new Exception("Invalid email or password.");
-        if (!user.RequiresFirstLogin) throw new Exception("This account is already activated. Sign in normally.");
+        var user = await ResolveActivationUserAsync(request, isResend: true, cancellationToken);
+        var cleanEmail = user.Email.Trim().ToLowerInvariant();
         await ResendLock.WaitAsync(cancellationToken);
         try
         {
@@ -484,50 +484,37 @@ public class PilotRegistrationService : IPilotRegistrationService
 
     public async Task<LoginResponse> FirstTimeLoginAsync(PilotFirstTimeLoginRequest request, CancellationToken cancellationToken = default)
     {
-        var cleanEmail = request.Email.Trim().ToLowerInvariant();
-
-        // 1. Kiểm tra tài khoản tồn tại
-        var user = await _context.Users
-            .Include(u => u.Role)
-            .FirstOrDefaultAsync(u => u.Email.ToLower() == cleanEmail, cancellationToken);
-
-        if (user == null)
-        {
-            throw new Exception("Invalid email or password.");
-        }
-
-        // 2. Xác thực mật khẩu cá nhân mà Pilot đã tự đặt
-        var isPasswordValid = BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash);
-        if (!isPasswordValid)
-        {
-            throw new Exception("Invalid password.");
-        }
-
-        if (!user.RequiresFirstLogin)
-            throw new Exception("This account is already activated. Sign in normally.");
+        var user = await ResolveActivationUserAsync(request, isResend: false, cancellationToken);
+        var cleanEmail = user.Email.Trim().ToLowerInvariant();
         var attemptsKey = $"PILOT_FIRST_LOGIN_ATTEMPTS_{cleanEmail}";
-        if (_cache.Get<int>(attemptsKey) >= 5)
-            throw new Exception("Too many incorrect OTP attempts. Try again in 15 minutes.");
-
-        // 3. Kiểm tra mã OTP gửi về email
         var cacheKey = $"PILOT_FIRST_LOGIN_OTP_{cleanEmail}";
-        if (!_cache.TryGetValue(cacheKey, out string? cachedOtp) || string.IsNullOrEmpty(cachedOtp))
+        lock (OtpAttemptsLock)
         {
-            throw new Exception("OTP code has expired or this account has already completed first-time activation. Please log in normally.");
-        }
+            var failedAttempts = _cache.Get<int>(attemptsKey);
+            if (failedAttempts >= 5)
+                throw new InvalidOperationException("Too many incorrect OTP attempts. Try again in 15 minutes.");
 
-        if (!string.Equals(cachedOtp, request.Otp.Trim(), StringComparison.OrdinalIgnoreCase))
-        {
-            _cache.Set(attemptsKey, _cache.Get<int>(attemptsKey) + 1, TimeSpan.FromMinutes(15));
-            throw new Exception("Invalid OTP code. Please check your email and try again.");
+            if (!_cache.TryGetValue(cacheKey, out string? cachedOtp) || string.IsNullOrEmpty(cachedOtp))
+                throw new InvalidOperationException("OTP code has expired. Request a new one on the activation screen.");
+
+            if (!string.Equals(cachedOtp, request.Otp.Trim(), StringComparison.Ordinal))
+            {
+                _cache.Set(attemptsKey, failedAttempts + 1, TimeSpan.FromMinutes(15));
+                throw new InvalidOperationException("Invalid OTP code. Please check your email and try again.");
+            }
         }
 
         // 4. Xác thực thành công -> Xóa mã OTP khỏi Cache (các lần sau không cần OTP nữa)
-        var activated = await _context.Users.Where(u => u.Id == user.Id && u.RequiresFirstLogin)
+        var activated = await _context.Users
+            .Where(u => u.Id == user.Id && u.IsActive && u.RequiresFirstLogin && u.RoleId == user.RoleId
+                && u.Email == user.Email && u.PasswordHash == user.PasswordHash)
             .ExecuteUpdateAsync(update => update.SetProperty(u => u.RequiresFirstLogin, false), cancellationToken);
-        if (activated != 1) throw new Exception("This account is already activated. Sign in normally.");
-        _cache.Remove(cacheKey);
-        _cache.Remove(attemptsKey);
+        if (activated != 1) throw new InvalidOperationException("Account details changed or activation already completed. Sign in again.");
+        lock (OtpAttemptsLock)
+        {
+            _cache.Remove(cacheKey);
+            _cache.Remove(attemptsKey);
+        }
 
         // 5. Tạo JWT Token đăng nhập trực tiếp vào hệ thống
         var expiresAt = DateTime.UtcNow.AddMinutes(_jwtSettings.ExpirationMinutes);
@@ -545,6 +532,35 @@ public class PilotRegistrationService : IPilotRegistrationService
                 Role = CanonicalRoles.Normalize(user.Role?.Name ?? "uav_operator")
             }
         };
+    }
+
+    private async Task<User> ResolveActivationUserAsync(PilotActivationRequest request, bool isResend, CancellationToken cancellationToken)
+    {
+        var users = _context.Users.AsNoTracking().Include(u => u.Role);
+        User? user;
+        if (request.ActivationToken is { } token)
+        {
+            var ticket = PilotActivationTicket.Read(token, _jwtSettings);
+            user = ticket is null ? null : await users.FirstOrDefaultAsync(u => u.Id == ticket.AccountId, cancellationToken);
+            if (ticket is null || user is null || !ticket.MatchesCredentials(user, _jwtSettings))
+                throw new UnauthorizedAccessException("Your activation session expired. Return to sign in to continue.");
+        }
+        else
+        {
+            // Preserve email/password activation for direct API clients and during the web rollout.
+            var email = request.Email.Trim().ToLowerInvariant();
+            user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, cancellationToken);
+            if (user is null)
+                throw new InvalidOperationException("Invalid email or password.");
+            if (!BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+                throw new InvalidOperationException(isResend ? "Invalid email or password." : "Invalid password.");
+        }
+
+        if (!user.IsActive || CanonicalRoles.Normalize(user.Role?.Name ?? string.Empty) != "uav_operator")
+            throw new InvalidOperationException("This activation is for active UAV Operator accounts.");
+        if (!user.RequiresFirstLogin)
+            throw new InvalidOperationException("This account is already activated. Sign in normally.");
+        return user;
     }
 
     // =========================================================================

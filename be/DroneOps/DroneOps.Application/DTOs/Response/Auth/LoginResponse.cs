@@ -1,8 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace DroneOps.Application.DTOs.Response.Auth;
 
 public class LoginResponse
 {
     public bool RequiresFirstLogin { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActivationToken { get; set; }
 
     public string AccessToken { get; set; } = string.Empty;
 
