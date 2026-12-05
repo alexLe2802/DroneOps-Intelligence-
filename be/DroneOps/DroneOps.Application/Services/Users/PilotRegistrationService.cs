@@ -408,34 +408,22 @@ public class PilotRegistrationService : IPilotRegistrationService
         registration.RejectReason = null;
         await _repository.SaveChangesAsync();
 
-        // Sinh mã OTP 6 số xác thực đăng nhập lần đầu
-        var otpCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
-        var cacheKey = $"PILOT_FIRST_LOGIN_OTP_{cleanEmail}";
-
-        // Lưu mã OTP vào Cache (hiệu lực 10 phút để Pilot có thời gian vào kích hoạt)
-
-
-        // Gửi email chúc mừng và cung cấp mã OTP kích hoạt lần đầu
-        var emailSubject = "[DroneOps] Pilot Registration Approved - First-Time Login OTP";
+        // Gửi email chúc mừng và hướng dẫn đăng nhập lần đầu (OTP sẽ được gửi khi Pilot bấm đăng nhập)
+        var emailSubject = "[DroneOps] Pilot Registration Approved - Ready to Sign In";
         var emailBody = $@"
             <div style='font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px;'>
                 <h2 style='color: #1a73e8; border-bottom: 2px solid #1a73e8; padding-bottom: 10px;'>Congratulations, {registration.FullName}!</h2>
-                <p>Your application to join the <strong>DroneOps Intelligence</strong> pilot team has been approved.</p>
-                <p>For security purposes, first-time authentication requires two-factor verification (2FA):</p>
+                <p>Your application to join the <strong>DroneOps Intelligence</strong> pilot team has been approved. You can now sign in to the portal.</p>
                 <div style='background-color: #f1f3f4; padding: 15px; border-left: 4px solid #1a73e8; border-radius: 4px; margin: 15px 0;'>
                     <p style='margin: 0 0 8px 0;'><strong>Account (Email):</strong> {registration.Email}</p>
-                    <p style='margin: 0 0 8px 0;'><strong>Password:</strong> <em>The password you created during registration</em></p>
-                    <p style='margin: 0;'><strong>First-Time Login OTP:</strong> <span style='font-size: 24px; font-weight: bold; color: #d93025; letter-spacing: 4px;'>{otpCode}</span></p>
+                    <p style='margin: 0;'><strong>Password:</strong> <em>The password you created during registration</em></p>
                 </div>
-                <p>This OTP expires in 10 minutes. You can request a new code on the activation screen.</p>
-                <p><em>Please proceed to the First-Time Login screen, enter your registered Email, Password, and the OTP code above to activate your account.</em></p>
+                <p>For security purposes, when you sign in for the first time, we will immediately send a 6-digit OTP to this email address to complete your account activation.</p>
                 <br/>
                 <p style='margin: 0; color: #70757a; font-size: 13px;'>Best regards,<br/><strong>DroneOps Intelligence Team</strong></p>
             </div>";
 
         await _emailService.SendEmailAsync(registration.Email, emailSubject, emailBody, "PilotApplication");
-        _cache.Set(cacheKey, otpCode, TimeSpan.FromMinutes(10));
-        _cache.Set($"PILOT_FIRST_LOGIN_RESEND_{cleanEmail}", true, TimeSpan.FromSeconds(60));
 
         return true;
     }
@@ -456,11 +444,23 @@ public class PilotRegistrationService : IPilotRegistrationService
         await ResendLock.WaitAsync(cancellationToken);
         try
         {
+            var otpKey = $"PILOT_FIRST_LOGIN_OTP_{cleanEmail}";
             var cooldown = $"PILOT_FIRST_LOGIN_RESEND_{cleanEmail}";
             if (_cache.TryGetValue(cooldown, out _)) throw new Exception("Wait 60 seconds before requesting another OTP.");
-            var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
-            await _emailService.SendEmailAsync(cleanEmail, "DroneOps - First-Time Login OTP", $"<p>Your activation OTP is <strong>{code}</strong>. It expires in 10 minutes. Any previous code is no longer valid.</p>", "FirstLoginOtp");
-            _cache.Set($"PILOT_FIRST_LOGIN_OTP_{cleanEmail}", code, TimeSpan.FromMinutes(10));
+
+            // Immediately invalidate the previous OTP as soon as a resend is accepted.
+            _cache.TryGetValue(otpKey, out string? previousOtp);
+            _cache.Remove(otpKey);
+
+            string code;
+            do
+            {
+                code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+            }
+            while (string.Equals(code, previousOtp, StringComparison.Ordinal));
+
+            await _emailService.SendEmailAsync(cleanEmail, "DroneOps - First-Time Login OTP", $"<p>Your new activation OTP is <strong>{code}</strong>. It expires in 10 minutes. Any previous code is no longer valid.</p>", "FirstLoginOtp");
+            _cache.Set(otpKey, code, TimeSpan.FromMinutes(10));
             _cache.Set(cooldown, true, TimeSpan.FromSeconds(60));
         }
         finally { ResendLock.Release(); }

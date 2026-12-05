@@ -8,7 +8,7 @@ import type { AuthSession } from "@/lib/auth/types";
 export default function FirstTimeForm() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [cooldown, setCooldown] = useState(0);
+  const [cooldown, setCooldown] = useState(60);
   useEffect(() => { if (!cooldown) return; const timer = window.setTimeout(() => setCooldown(value => value - 1), 1000); return () => window.clearTimeout(timer); }, [cooldown]);
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -39,8 +39,8 @@ export default function FirstTimeForm() {
     finally { pending.current = false; setBusy(false); }
   }
   return <form className="email-login-form" onSubmit={submit} aria-busy={busy}>
-    <label htmlFor="activation-otp">APPROVAL OTP</label><input id="activation-otp" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required disabled={busy} placeholder="6-digit code" />
-    <p className="auth-feedback">The OTP emailed when your account was approved expires in 10 minutes. If it has expired or you did not receive it, request a new code. Check Spam/Junk too.</p>
+    <label htmlFor="activation-otp">FIRST-TIME LOGIN OTP</label><input id="activation-otp" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required disabled={busy} placeholder="6-digit code" />
+    <p className="auth-feedback">A 6-digit OTP was sent to your email when you signed in (expires in 10 minutes). You can request a new code every 60 seconds; requesting a new code immediately expires the previous one. Check Spam/Junk too.</p>
     {notice && <p className="auth-feedback" role="status">{notice}</p>}
     <button type="button" className="button secondary" disabled={busy || cooldown > 0} onClick={() => void resend()}>{cooldown ? `RESEND OTP IN ${cooldown}s` : "RESEND OTP"}</button>
     {error && <p className="auth-error" role="alert">{error}</p>}

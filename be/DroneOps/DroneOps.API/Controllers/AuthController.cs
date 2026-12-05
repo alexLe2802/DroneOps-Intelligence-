@@ -41,7 +41,7 @@ public class AuthController : ControllerBase
             });
         }
 
-        if (result.RequiresFirstLogin) return Ok(new { code = "first_login_required", requiresFirstLogin = true, message = "Enter the OTP from your approval email to activate your account." });
+        if (result.RequiresFirstLogin) return Ok(new { code = "first_login_required", requiresFirstLogin = true, message = "A 6-digit activation OTP has been sent to your email. Enter it to activate your account." });
         return Ok(result);
     }
 
