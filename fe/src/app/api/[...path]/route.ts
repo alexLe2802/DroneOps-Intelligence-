@@ -1,10 +1,19 @@
-import { activationCookie, createActivation, getActivation, clearActivation } from "@/lib/auth/pending-activation";
+import { activationCookie, activationCookieOptions, readActivationToken } from "@/lib/auth/pending-activation";
 import { NextRequest, NextResponse } from "next/server";
 import { accessCookie, backendUrl, sessionFromToken } from "@/lib/auth/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const allowed = /^(drone-connections(?:\/aircraft|\/[0-9a-f-]{36})?|users\/[0-9a-f-]{36}\/(avatar|credentials)|users\/pilot-update-requests(?:\/[0-9a-f-]{36}(?:\/(?:approve|reject))?)?|users\/change-email\/(request|confirm)|auth\/(login|google-login|forgot-password|reset-password|me|sessions|logout|logout-all)|auth\/sessions\/[0-9a-f-]{36}|notifications(?:\/unread-count|\/read-all|\/[0-9a-f-]{36}\/(?:read|seen))?|accounts|accounts\/[0-9a-f-]{36}\/access|pilot-registrations|pilot-registrations\/with-files|pilot-registrations\/first-time-login(?:\/resend-otp)?|pilot-registrations\/[0-9a-f-]{36}(?:\/(?:approve|reject))?|users(?:\/(profile|pilot-profile|avatar))?|uavs(?:\/myUAV|\/[0-9a-f-]{36}(?:\/image)?)?|admin\/uavs(?:\/(?:pending|[0-9a-f-]{36}(?:\/(?:approve|activate|reject|deactivate))?))?|missions(?:\/my|\/validate|\/pending-approvals|\/[0-9a-f-]{36}(?:\/(?:approve|reject|submit|cancel|confirm-high-risk|cancel-high-risk|telemetry\/latest|start|history|validation(?:\/runs\/[0-9a-f-]{36})?|weather(?:\/refresh)?))?)?|live\/(?:missions|stream)|incidents(?:\/rules|\/alerts\/unread|\/alerts\/[0-9a-f-]{36}\/read|\/[0-9a-f-]{36}(?:\/(?:acknowledge|resolve|history))?)?|mission-suggestions(?:\/analyze|\/mine|\/[0-9a-f-]{36})?|geofences(?:\/[0-9a-f-]{36}(?:\/revisions)?)?|flight-history(?:\/analytics|\/[0-9a-f-]{36}\/(?:finalize|regenerate|report(?:\/revisions|\/[0-9a-f-]{36}\/telemetry)?|telemetry|incidents))?|ai\/mission-review\/[0-9a-f-]{36}|ai\/assessments|ai\/assessments\/mission\/[A-Za-z0-9_-]{1,80})$/;
+
+function expiredActivation() {
+  const response = NextResponse.json({
+    code: "activation_session_expired",
+    message: "Your activation session expired. Return to sign in to continue.",
+  }, { status: 409, headers: { "Cache-Control": "no-store" } });
+  response.cookies.set(activationCookie, "", { ...activationCookieOptions, maxAge: 0 });
+  return response;
+}
 
 async function forward(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const path = (await context.params).path.join("/");
@@ -37,8 +46,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
   }
   if (path === "auth/logout" && request.method === "POST") {
     const response = NextResponse.json({ message: "Signed out of this browser." });
-    clearActivation(request.cookies.get(activationCookie)?.value);
-    response.cookies.set(activationCookie, "", { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 0 });
+    response.cookies.set(activationCookie, "", { ...activationCookieOptions, maxAge: 0 });
     response.cookies.set(accessCookie, "", { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 0 });
     return response;
   }
@@ -48,6 +56,8 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
   const uavImageUpload = ["POST", "PUT"].includes(request.method) && /^uavs\/[0-9a-f-]{36}\/image$/.test(path);
   const mediaUpload = uavImageUpload || (request.method === "POST" && ["pilot-registrations/with-files", "users/avatar", "users/pilot-update-requests"].includes(path));
   const liveStream = request.method === "GET" && path === "live/stream";
+  const verifyOtp = path === "pilot-registrations/first-time-login";
+  const activationRequest = request.method === "POST" && (verifyOtp || path === "pilot-registrations/first-time-login/resend-otp");
   const missionWorkflow = path.startsWith("missions") && ["POST", "PUT"].includes(request.method);
   const timeoutMs = missionWorkflow ? 60000 : mediaUpload ? 180000 : (path.startsWith("ai/mission-review/") || path === "ai/assessments" || path === "mission-suggestions" || path === "mission-suggestions/analyze") && request.method === "POST" ? 60000 : 20000;
   const headers = new Headers();
@@ -73,18 +83,27 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
       }
     }
     let body = size ? Buffer.concat(chunks) : undefined;
-    if (path.startsWith("pilot-registrations/first-time-login") && request.method === "POST") {
-      const activation = getActivation(request.cookies.get(activationCookie)?.value);
-      if (!activation) return NextResponse.json({ message: "Your activation session expired. Return to sign in to continue." }, { status: 409 });
-      const input = JSON.parse(body?.toString() ?? "{}");
-      if (path === "pilot-registrations/first-time-login" && (typeof input.otp !== "string" || !/^[0-9]{6}$/.test(input.otp))) return NextResponse.json({ message: "Enter the six-digit OTP." }, { status: 400 });
-      if (path === "pilot-registrations/first-time-login") activation.attempts++;
-      body = Buffer.from(JSON.stringify({ email: activation.email, password: activation.password, ...(path === "pilot-registrations/first-time-login" ? { otp: input.otp } : {}) }));
+    if (activationRequest) {
+      const activationToken = readActivationToken(request.cookies.get(activationCookie)?.value);
+      if (!activationToken) return expiredActivation();
+
+      let otp: unknown;
+      if (verifyOtp) {
+        try { otp = JSON.parse(body?.toString() ?? "{}")?.otp; } catch { /* Invalid JSON has no valid OTP. */ }
+        if (typeof otp !== "string" || !/^[0-9]{6}$/.test(otp))
+          return NextResponse.json({ message: "Enter the six-digit OTP." }, { status: 400 });
+      }
+      body = Buffer.from(JSON.stringify({ activationToken, otp }));
+      headers.set("Content-Type", "application/json");
     }
     const upstream = await fetch(`${backendUrl()}/api/${path}${request.nextUrl.search}`, {
       method: request.method, headers, body,
       cache: "no-store", redirect: "manual", signal: liveStream ? request.signal : AbortSignal.timeout(timeoutMs),
     });
+    if (activationRequest && upstream.status === 409) {
+      const error = await upstream.clone().json().catch(() => null);
+      if (error?.code === "activation_session_expired") return expiredActivation();
+    }
     if ((path === "users/avatar" || /^users\/[0-9a-f-]{36}\/avatar$/.test(path) || /^uavs\/[0-9a-f-]{36}\/image$/.test(path)) && request.method === "GET" && upstream.status === 302) {
       const location = upstream.headers.get("location");
       if (!location || !location.startsWith("https://diaswbzjhvzwxcadlias.supabase.co/storage/v1/")) throw new Error("Invalid media redirect");
@@ -94,11 +113,13 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
       const result = await upstream.json();
       if (result.code === "first_login_required" && result.requiresFirstLogin === true) {
         if (path === "auth/google-login") return NextResponse.json({ message: "Complete your first sign-in with email, password and approval OTP before using Google sign-in." }, { status: 409 });
-        const credentials = JSON.parse(body!.toString());
-        clearActivation(request.cookies.get(activationCookie)?.value);
-        const id = createActivation(credentials.email, credentials.password);
-        const response = NextResponse.json({ code: result.code, requiresFirstLogin: true, message: result.message });
-        response.cookies.set(activationCookie, id, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", maxAge: 1800 });
+        const activationToken = readActivationToken(result.activationToken);
+        const expires = typeof result.activationExpiresAt === "string" ? new Date(result.activationExpiresAt) : null;
+        if (!activationToken || !expires || !(expires.getTime() > Date.now()))
+          return NextResponse.json({ message: "Could not start account activation. Try signing in again." }, { status: 502, headers: { "Cache-Control": "no-store" } });
+
+        const response = NextResponse.json({ code: result.code, requiresFirstLogin: true, message: result.message }, { headers: { "Cache-Control": "no-store" } });
+        response.cookies.set(activationCookie, activationToken, { ...activationCookieOptions, expires });
         return response;
       }
       if (typeof result.accessToken !== "string") return NextResponse.json({ message: "Backend returned no access token." }, { status: 502 });
@@ -112,9 +133,8 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
           return NextResponse.json({ message: `This account cannot sign in through the ${mode} panel. Select the panel for your account.` }, { status: 403 });
         }
       }
-      clearActivation(request.cookies.get(activationCookie)?.value);
       const response = NextResponse.json(session);
-      response.cookies.set(activationCookie, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", maxAge: 0 });
+      response.cookies.set(activationCookie, "", { ...activationCookieOptions, maxAge: 0 });
       response.cookies.set(accessCookie, result.accessToken, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", expires: new Date(session.expiresAt) });
       return response;
     }
