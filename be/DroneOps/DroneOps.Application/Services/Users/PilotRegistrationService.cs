@@ -418,7 +418,7 @@ public class PilotRegistrationService : IPilotRegistrationService
                     <p style='margin: 0 0 8px 0;'><strong>Account (Email):</strong> {registration.Email}</p>
                     <p style='margin: 0;'><strong>Password:</strong> <em>The password you created during registration</em></p>
                 </div>
-                <p>For security purposes, when you sign in for the first time, we will immediately send a 6-digit OTP to this email address to complete your account activation.</p>
+                <p>For security purposes, when you sign in for the first time, we will immediately send a 6-character OTP to this email address to complete your account activation.</p>
                 <br/>
                 <p style='margin: 0; color: #70757a; font-size: 13px;'>Best regards,<br/><strong>DroneOps Intelligence Team</strong></p>
             </div>";
@@ -455,7 +455,7 @@ public class PilotRegistrationService : IPilotRegistrationService
             string code;
             do
             {
-                code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+                code = EmailVerificationCode.Generate();
             }
             while (string.Equals(code, previousOtp, StringComparison.Ordinal));
 

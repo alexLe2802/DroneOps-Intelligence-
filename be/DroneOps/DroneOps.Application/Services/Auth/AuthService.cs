@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using DroneOps.Application.DTOs.Request.Auth;
 using DroneOps.Application.DTOs.Response.Auth;
 using DroneOps.Application.Interfaces.Auth;
+using DroneOps.Application.Services.Users;
 using DroneOps.Application.Settings;
 using DroneOps.Domain.Entities;
 using DroneOps.Persistence.Data;
@@ -206,23 +207,6 @@ public class AuthService : IAuthService
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    // Hàm sinh mã ngẫu nhiên 5 ký tự bảo mật cao (CODE GỐC - GIỮ NGUYÊN 100%)
-    private string Generate5CharacterCode()
-    {
-        const string chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-        var result = new char[5];
-        using var rng = RandomNumberGenerator.Create();
-        var bytes = new byte[5];
-        rng.GetBytes(bytes);
-
-        for (int i = 0; i < 5; i++)
-        {
-            result[i] = chars[bytes[i] % chars.Length];
-        }
-
-        return new string(result);
-    }
-
     // 2. Luồng đăng ký tài khoản ADMIN (CODE GỐC - GIỮ NGUYÊN 100%)
     public async Task<string> RegisterAsync(
         RegisterRequest request,
@@ -283,7 +267,7 @@ public class AuthService : IAuthService
             throw new Exception("Please wait 60 seconds before requesting a new code.");
         }
 
-        var verificationCode = Generate5CharacterCode();
+        var verificationCode = EmailVerificationCode.Generate();
 
         Console.WriteLine($"\n==========================================");
         Console.WriteLine($"[OTP CODE ({roleName})]: {verificationCode} for {cleanEmail}");
@@ -309,7 +293,7 @@ public class AuthService : IAuthService
             <div style='font-family: Arial, sans-serif; padding: 20px; line-height: 1.6;'>
                 <h2 style='color: #1a73e8;'>DroneOps {roleDisplayName} Verification Code</h2>
                 <p>Hello <b>{cacheEntry.FullName}</b>,</p>
-                <p>Your 5-character verification code is:</p>
+                <p>Your 6-character verification code is:</p>
                 <div style='background-color: #f1f3f4; padding: 12px 20px; border-radius: 8px; width: fit-content; margin: 16px 0;'>
                     <span style='font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #1a73e8;'>{verificationCode}</span>
                 </div>
@@ -440,8 +424,8 @@ public class AuthService : IAuthService
             throw new Exception("Please wait 60 seconds before requesting a new password reset code.");
         }
 
-        // Tận dụng hàm sinh mã 5 ký tự bảo mật có sẵn trong hệ thống
-        var verificationCode = Generate5CharacterCode();
+        // Sử dụng bộ sinh mã OTP 6 ký tự (chữ + số) dùng chung toàn hệ thống
+        var verificationCode = EmailVerificationCode.Generate();
 
         Console.WriteLine($"\n==========================================");
         Console.WriteLine($"[FORGOT PASSWORD OTP]: {verificationCode} for {cleanEmail}");
@@ -575,7 +559,7 @@ public class AuthService : IAuthService
             string code;
             do
             {
-                code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+                code = EmailVerificationCode.Generate();
             }
             while (string.Equals(code, previousOtp, StringComparison.Ordinal));
 
@@ -583,7 +567,7 @@ public class AuthService : IAuthService
                 <div style='font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px;'>
                     <h2 style='color: #1a73e8; border-bottom: 2px solid #1a73e8; padding-bottom: 10px;'>First-Time Login Verification</h2>
                     <p>Hello <strong>{fullName}</strong>,</p>
-                    <p>We detected your first sign-in attempt on <strong>DroneOps Intelligence</strong>. Enter the 6-digit OTP below to activate your account:</p>
+                    <p>We detected your first sign-in attempt on <strong>DroneOps Intelligence</strong>. Enter the 6-character OTP below to activate your account:</p>
                     <div style='background-color: #f1f3f4; padding: 15px; border-left: 4px solid #1a73e8; border-radius: 4px; margin: 15px 0;'>
                         <span style='font-size: 28px; font-weight: bold; color: #d93025; letter-spacing: 6px;'>{code}</span>
                     </div>

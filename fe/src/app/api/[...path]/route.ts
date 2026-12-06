@@ -77,7 +77,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
       const activation = getActivation(request.cookies.get(activationCookie)?.value);
       if (!activation) return NextResponse.json({ message: "Your activation session expired. Return to sign in to continue." }, { status: 409 });
       const input = JSON.parse(body?.toString() ?? "{}");
-      if (path === "pilot-registrations/first-time-login" && (typeof input.otp !== "string" || !/^[0-9]{6}$/.test(input.otp))) return NextResponse.json({ message: "Enter the six-digit OTP." }, { status: 400 });
+      if (path === "pilot-registrations/first-time-login" && (typeof input.otp !== "string" || !/^[A-Za-z0-9]{6}$/.test(input.otp))) return NextResponse.json({ message: "Enter the 6-character OTP." }, { status: 400 });
       if (path === "pilot-registrations/first-time-login") activation.attempts++;
       body = Buffer.from(JSON.stringify({ email: activation.email, password: activation.password, ...(path === "pilot-registrations/first-time-login" ? { otp: input.otp } : {}) }));
     }

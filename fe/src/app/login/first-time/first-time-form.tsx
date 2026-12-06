@@ -39,8 +39,8 @@ export default function FirstTimeForm() {
     finally { pending.current = false; setBusy(false); }
   }
   return <form className="email-login-form" onSubmit={submit} aria-busy={busy}>
-    <label htmlFor="activation-otp">FIRST-TIME LOGIN OTP</label><input id="activation-otp" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required disabled={busy} placeholder="6-digit code" />
-    <p className="auth-feedback">A 6-digit OTP was sent to your email when you signed in (expires in 10 minutes). You can request a new code every 60 seconds; requesting a new code immediately expires the previous one. Check Spam/Junk too.</p>
+    <label htmlFor="activation-otp">FIRST-TIME LOGIN OTP</label><input id="activation-otp" name="otp" type="text" inputMode="text" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} pattern="[A-Za-z0-9]{6}" minLength={6} maxLength={6} required disabled={busy} placeholder="6-character code" />
+    <p className="auth-feedback">A 6-character OTP (letters and digits) was sent to your email when you signed in (expires in 10 minutes). You can request a new code every 60 seconds; requesting a new code immediately expires the previous one. Check Spam/Junk too.</p>
     {notice && <p className="auth-feedback" role="status">{notice}</p>}
     <button type="button" className="button secondary" disabled={busy || cooldown > 0} onClick={() => void resend()}>{cooldown ? `RESEND OTP IN ${cooldown}s` : "RESEND OTP"}</button>
     {error && <p className="auth-error" role="alert">{error}</p>}

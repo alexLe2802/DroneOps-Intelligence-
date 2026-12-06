@@ -852,7 +852,7 @@ public sealed class UserService : IUserService
         var cleanNewEmail = request.NewEmail?.Trim().ToLowerInvariant() ?? string.Empty;
         var cleanCode = request.Otp?.Trim() ?? string.Empty;
         if (!EmailVerificationCode.IsValid(cleanCode))
-            throw new ArgumentException("Enter the six-digit verification code.");
+            throw new ArgumentException("Enter the 6-character verification code.");
 
         if(_db is not null)
             return await ConfirmPersistentEmailChallengeAsync(userId,cleanNewEmail,cleanCode,cancellationToken);
