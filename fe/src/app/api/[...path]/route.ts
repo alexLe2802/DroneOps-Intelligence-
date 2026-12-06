@@ -119,6 +119,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
           return NextResponse.json({ message: "Could not start account activation. Try signing in again." }, { status: 502, headers: { "Cache-Control": "no-store" } });
 
         const response = NextResponse.json({ code: result.code, requiresFirstLogin: true, message: result.message }, { headers: { "Cache-Control": "no-store" } });
+        // Keep the ticket in an HTTP-only cookie so different Workers can finish the OTP flow.
         response.cookies.set(activationCookie, activationToken, { ...activationCookieOptions, expires });
         return response;
       }

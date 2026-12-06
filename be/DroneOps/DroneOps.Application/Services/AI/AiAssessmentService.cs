@@ -42,6 +42,7 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
     {
         var mission = saved;
         MissionUpdateRequest? proposal = null;
+        // Assess a pending proposal only if it belongs to this mission and uses the current base plan.
         if (updateRequestId is { } proposalId)
         {
             proposal = await db.MissionUpdateRequests.AsNoTracking()
@@ -108,6 +109,7 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
                     .Select(x => new MissionRouteGeometry.Point((double)x.Latitude!.Value, (double)x.Longitude!.Value)).ToList());
         }
 
+        // Compare the planned flight with completed flights the caller is allowed to see.
         var target = new FlightFeature(mission.Id, mission.Name,
             (double)mission.Waypoints.Average(x => x.Latitude), (double)mission.Waypoints.Average(x => x.Longitude),
             (mission.EndTime!.Value - mission.StartTime!.Value).TotalMinutes,
@@ -281,6 +283,7 @@ public sealed class AiAssessmentService(AppDbContext db) : IAiAssessmentService
                 catch (ArgumentException e) { current = (null, e.Message); }
                 contexts.Add(key, current);
             }
+            // Keep the saved report and mark it outdated when the plan or evidence changes.
             responses.Add(Map(report, updateRequestId, current.Hash == report.ContextHash
                 ? null : current.Reason ?? "The plan or assessment evidence has changed since this report was captured."));
         }

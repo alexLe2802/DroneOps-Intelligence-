@@ -96,6 +96,7 @@ export default function FlightPathMap({
       const plannedCoordinates = (planned?.waypoints ?? []).map(p => [p.latitude, p.longitude] as Leaflet.LatLngTuple);
       if (plannedCoordinates.length) layersRef.current.push(L.polyline(plannedCoordinates, { color: "#d97706", weight: 3, dashArray: "8 8" }).bindTooltip("APPROVED EXECUTION ROUTE").addTo(map));
       if (coordinates.length) {
+        // Draw each GPS segment separately so gaps remain visible on the map.
         for (const segmentCoords of segmentCoordsList) {
           const layer = segmentCoords.length >= 2
             ? L.polyline(segmentCoords, { color: "#1754a1", weight: 4, opacity: 0.95 })

@@ -69,6 +69,7 @@ public sealed class CommunicationLossMonitor : BackgroundService
         var cutoff = DateTimeOffset.UtcNow.AddSeconds(-Math.Max(1, options.CommunicationLossSeconds));
         var sourceCutoff = cutoff.AddSeconds(-30);
 
+        // Look for running missions where both gateway updates and telemetry have stopped.
         var candidates = await context.Missions
             .Where(m => ExecutingMissionStatuses.Contains(m.Status))
             .Select(m => new
@@ -111,6 +112,7 @@ public sealed class CommunicationLossMonitor : BackgroundService
                 Type = "CommunicationLoss",
                 Severity = "Critical",
                 Status = "Open",
+                // Use the last known GPS reading as evidence and leave missing coordinates empty.
                 Latitude = latest?.Latitude,
                 Longitude = latest?.Longitude,
                 Evidence = JsonSerializer.Serialize(new

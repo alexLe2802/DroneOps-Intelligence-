@@ -57,6 +57,7 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
   const selectedReportIdRef = useRef<string | null>(null);
   const telemetryAbortRef = useRef<AbortController | null>(null);
 
+  // Cancel the earlier request so switching versions cannot show the previous report's samples.
   const loadTelemetryForReport = useCallback(async (targetReportId: string, clearPrevious = true) => {
     telemetryAbortRef.current?.abort();
     const controller = new AbortController();
@@ -182,6 +183,7 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
   const activeExecutionRoute = activeReport.executionRoute ?? data.report.executionRoute;
   const available = activeReport.generationStatus === "Available";
   const provenance = describeTelemetryEvidenceProvenance(telemetryState, activeReport.reportId, activeReport.revision);
+  // Use the selected report's samples for both the map and the evidence table.
   const samples = selectReportTelemetrySamples(telemetryState, activeReport.reportId);
   const trackSegments = buildTelemetryTrackSegments(samples);
   const { rows: visibleRows, totalCount, hasMore, isPreviewTruncated, summaryText } = sliceReportTelemetryRows(samples, showAllSamples);

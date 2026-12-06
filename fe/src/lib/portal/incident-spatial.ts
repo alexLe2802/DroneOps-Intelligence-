@@ -266,6 +266,7 @@ export async function fetchIncidentFlightContext(
     }
   }
 
+  // The incident map can use mission playback when report samples are unavailable.
   const needsPlaybackFallback = telemetrySource === null;
   const needsRouteFallback = plannedRoute.length < 2;
 
@@ -504,6 +505,7 @@ export function buildIncidentDeviationOverlay(input: {
     };
   }
 
+  // Draw the corridor using the saved threshold. The offset also needs valid GPS and a route.
   const corridorRadiusMeters = input.plannedRoute.length >= 2 ? details.thresholdMeters : null;
   const lat = input.latitude ?? null;
   const lon = input.longitude ?? null;

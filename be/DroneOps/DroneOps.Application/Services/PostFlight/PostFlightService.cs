@@ -65,6 +65,7 @@ public sealed class PostFlightService : IPostFlightService
         {
             var mission = row.Mission;
             reports.TryGetValue(mission.Id, out var report);
+            // A mission cancelled before takeoff may have a history entry without a flight report.
             var cancelledWithoutFlight = !row.IsStarted && IsCancelled(mission);
             items.Add(new FlightHistoryItemResponse
             {
@@ -146,6 +147,7 @@ public sealed class PostFlightService : IPostFlightService
                 GenerationReason = "Trusted completion event"
             };
 
+            // Store the trusted completion and queue the first report as one operation.
             var claim = await _repository.ClaimCompletionAsync(
                 completionEvent, report, FinalizableStatuses, cancellationToken);
             switch (claim.Outcome)
@@ -229,6 +231,7 @@ public sealed class PostFlightService : IPostFlightService
         int batchSize = 10,
         CancellationToken cancellationToken = default)
     {
+        // Process one report at a time for each mission, then look for late telemetry.
         var reports = await _repository.GetReportsAwaitingGenerationAsync(Math.Clamp(batchSize, 1, 100), cancellationToken);
         var processed = 0;
         foreach (var report in reports)
@@ -258,6 +261,7 @@ public sealed class PostFlightService : IPostFlightService
             var revisions = await _repository.GetReportRevisionsAsync(missionId, cancellationToken);
             var current = await _repository.GetReportByMissionIdAsync(missionId, cancellationToken)
                 ?? throw new KeyNotFoundException("Post-flight report not found.");
+            // Queue a new version and keep the old report available in the history.
             var next = new PostFlightReport
             {
                 Id = Guid.NewGuid(), MissionId = missionId,
@@ -292,6 +296,7 @@ public sealed class PostFlightService : IPostFlightService
                 ?? throw new InvalidOperationException("Trusted completion evidence is missing.");
             var coveredThrough = completion.CompletedAt;
             var execution = await _repository.GetExecutionAsync(mission.Id, cancellationToken);
+            // Trust the actual start only if the execution matches the UAV and the trusted end time.
             DateTimeOffset? verifiedStart = execution is not null && execution.UavId == completion.UAVId &&
                 execution.CompletedAt == coveredThrough && execution.StartedAt < coveredThrough
                 ? execution.StartedAt : null;
@@ -299,6 +304,7 @@ public sealed class PostFlightService : IPostFlightService
             var telemetry = await _repository.GetTelemetryByMissionIdAsync(
                 mission.Id, cancellationToken, from: coveredFrom, through: coveredThrough,
                 uavId: completion.UAVId);
+            // A failed report records the reason when the flight window has no valid samples.
             if (telemetry.Count == 0)
                 throw new InvalidOperationException("No valid telemetry is available for the completed flight window.");
             var incidents = await _repository.GetIncidentsByMissionIdAsync(mission.Id, cancellationToken);
@@ -307,11 +313,13 @@ public sealed class PostFlightService : IPostFlightService
             report.TelemetryCoverageComplete = verifiedStart.HasValue
                 ? HasCompleteTelemetryCoverage(telemetry, verifiedStart.Value, coveredThrough, _communicationLossSeconds)
                 : null;
+            // Keep the sample time span separate from the full flight time when both are known.
             report.TelemetrySampleSpanMinutes = Math.Round((telemetry[^1].SourceTimestamp - telemetry[0].SourceTimestamp).TotalMinutes, 2);
             report.TotalFlightDurationMinutes = verifiedStart.HasValue
                 ? Math.Round((coveredThrough - verifiedStart.Value).TotalMinutes, 2)
                 : report.TelemetrySampleSpanMinutes.Value;
             report.FlightDurationSource = verifiedStart.HasValue ? "ExecutionWindow" : "TelemetrySpan";
+            // Save the sample IDs so this report version can show the same evidence later.
             report.TelemetrySampleIds = telemetry.Select(record => record.Id).ToArray();
             report.CoveredTelemetryFrom = coveredFrom;
             report.CoveredTelemetryThrough = coveredThrough;
@@ -400,6 +408,7 @@ public sealed class PostFlightService : IPostFlightService
         if (report.GenerationStatus is not ("Available" or "Outdated"))
             return response with { UnavailableReason = "ReportNotReady" };
 
+        // Return the saved set only when every sample can still be found.
         if (report.TelemetrySampleIds is { } ids)
         {
             var records = await _repository.GetTelemetryByMissionIdAsync(missionId, cancellationToken, sampleIds: ids);
@@ -408,7 +417,7 @@ public sealed class PostFlightService : IPostFlightService
                 : response with { UnavailableReason = "SnapshotIncomplete" };
         }
 
-        // Legacy revisions did not store membership. Matching counts alone cannot prove the exact set.
+        // For old reports, match the original time window and count and label the result as rebuilt.
         if (report.CoveredTelemetryFrom is not { } from || report.CoveredTelemetryThrough is not { } through ||
             report.GeneratedAt is not { } generatedAt || report.TotalTelemetryRecords <= 0)
             return response with { UnavailableReason = "LegacyEvidenceUnverifiable" };
@@ -464,6 +473,7 @@ public sealed class PostFlightService : IPostFlightService
         var records = await _repository.GetOperationalMissionsAsync(
             request.FromDate, inclusiveToDate, request.UavId, request.MissionId,
             pilotUserId, cancellationToken);
+        // Use started flights for flight totals and count cancelled missions separately.
         var flights = records.Where(row => row.IsStarted).ToList();
         var missions = flights.Select(row => row.Mission).ToList();
         var missionIds = missions.Select(mission => mission.Id).ToArray();
@@ -492,6 +502,7 @@ public sealed class PostFlightService : IPostFlightService
             if (distance.ValidSegments == 0) missionsWithoutGpsCoverage++;
         }
 
+        // Only available reports add to total flight hours. Count the remaining report states separately.
         var eligibleReports = reports.Where(x => x.GenerationStatus == "Available").ToList();
         var completed = missions.Count(IsCompleted);
         var distinctIncidents = incidents.DistinctBy(x => x.Id).ToList();
@@ -553,6 +564,7 @@ public sealed class PostFlightService : IPostFlightService
         };
     }
 
+    // Add distance inside each GPS segment. Missing GPS and long gaps break the track.
     private static RecordedDistance CalculateRecordedDistance(
         IReadOnlyList<TelemetryRecord> telemetry,
         int communicationLossSeconds,
@@ -616,6 +628,7 @@ public sealed class PostFlightService : IPostFlightService
     {
         var mission = await _repository.GetMissionWithDetailsAsync(missionId, cancellationToken)
             ?? throw new KeyNotFoundException("Flight mission not found.");
+        // Use the mission's owner for report, history, and telemetry access checks.
         if (!isManager && (!currentUserId.HasValue || mission.CreatedBy != currentUserId.Value))
             throw new UnauthorizedAccessException("You do not have permission to access this mission history.");
         return mission;
@@ -654,6 +667,7 @@ public sealed class PostFlightService : IPostFlightService
         };
     }
 
+    // Full coverage needs samples near both ends and no gap longer than the limit.
     private static bool HasCompleteTelemetryCoverage(
         IReadOnlyList<TelemetryRecord> telemetry, DateTimeOffset start, DateTimeOffset end, int gapThreshold)
     {
