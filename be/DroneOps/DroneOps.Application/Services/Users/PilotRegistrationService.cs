@@ -410,8 +410,8 @@ public class PilotRegistrationService : IPilotRegistrationService
         registration.RejectReason = null;
         await _repository.SaveChangesAsync();
 
-        // Sinh mã OTP 6 số xác thực đăng nhập lần đầu
-        var otpCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+        // Sinh mã OTP 6 ký tự (chữ + số) xác thực đăng nhập lần đầu
+        var otpCode = EmailVerificationCode.Generate();
         var cacheKey = $"PILOT_FIRST_LOGIN_OTP_{cleanEmail}";
 
         // Gửi email chúc mừng và cung cấp mã OTP kích hoạt lần đầu
@@ -439,12 +439,23 @@ public class PilotRegistrationService : IPilotRegistrationService
         await ResendLock.WaitAsync(cancellationToken);
         try
         {
+            var otpKey = $"PILOT_FIRST_LOGIN_OTP_{cleanEmail}";
             var cooldown = $"PILOT_FIRST_LOGIN_RESEND_{cleanEmail}";
             if (_cache.TryGetValue(cooldown, out _)) throw new Exception("Wait 60 seconds before requesting another OTP.");
-            var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+            // Immediately invalidate the previous OTP as soon as a resend is accepted.
+            _cache.TryGetValue(otpKey, out string? previousOtp);
+            _cache.Remove(otpKey);
+
+            string code;
+            do
+            {
+                code = EmailVerificationCode.Generate();
+            }
+            while (string.Equals(code, previousOtp, StringComparison.Ordinal));
+
             var emailBody = BuildFirstLoginOtpEmail(user.FullName, user.Email, code, isResend: true);
             await _emailService.SendEmailAsync(cleanEmail, "DroneOps - First-Time Login OTP", emailBody, "FirstLoginOtp");
-            _cache.Set($"PILOT_FIRST_LOGIN_OTP_{cleanEmail}", code, TimeSpan.FromMinutes(10));
+            _cache.Set(otpKey, code, TimeSpan.FromMinutes(10));
             _cache.Set(cooldown, true, TimeSpan.FromSeconds(60));
         }
         finally { ResendLock.Release(); }

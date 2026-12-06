@@ -90,8 +90,8 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
       let otp: unknown;
       if (verifyOtp) {
         try { otp = JSON.parse(body?.toString() ?? "{}")?.otp; } catch { /* Invalid JSON has no valid OTP. */ }
-        if (typeof otp !== "string" || !/^[0-9]{6}$/.test(otp))
-          return NextResponse.json({ message: "Enter the six-digit OTP." }, { status: 400 });
+        if (typeof otp !== "string" || !/^[A-Za-z0-9]{6}$/.test(otp))
+          return NextResponse.json({ message: "Enter the 6-character OTP." }, { status: 400 });
       }
       body = Buffer.from(JSON.stringify({ activationToken, otp }));
       headers.set("Content-Type", "application/json");

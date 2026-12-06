@@ -48,7 +48,7 @@ public class AuthController : ControllerBase
             requiresFirstLogin = true,
             activationToken = result.ActivationToken,
             activationExpiresAt = result.ExpiresAt,
-            message = "Enter the OTP from your approval email to activate your account."
+            message = "Enter the 6-character OTP from your approval email to activate your account."
         });
         return Ok(result);
     }

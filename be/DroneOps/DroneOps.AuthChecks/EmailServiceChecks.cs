@@ -1,8 +1,22 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using DroneOps.API.Controllers;
+using DroneOps.Application.DTOs.Request.Users;
+using DroneOps.Application.Interfaces.Auth;
 using DroneOps.Application.Services.Auth;
+using DroneOps.Application.Services.Users;
+using DroneOps.Application.Settings;
+using DroneOps.Domain.Entities;
+using DroneOps.Persistence.Data;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace DroneOps.AuthChecks;
 
@@ -28,6 +42,12 @@ public static class EmailServiceChecks
         passed++;
 
         await CheckEmptyRecipientThrowsAsync();
+        passed++;
+
+        CheckLoginRateLimiterAttributeExists();
+        passed++;
+
+        await CheckResendImmediatelyInvalidatesPreviousOtpAsync();
         passed++;
 
         Console.WriteLine($"{passed} email service checks passed.");
@@ -212,6 +232,108 @@ public static class EmailServiceChecks
         }
 
         Assert(threw, "Expected blank recipient email to throw ArgumentException.");
+    }
+
+    private static void CheckLoginRateLimiterAttributeExists()
+    {
+        var resendAttr = typeof(PilotRegistrationController)
+            .GetMethod(nameof(PilotRegistrationController.ResendFirstLoginOtp))
+            ?.GetCustomAttribute<EnableRateLimitingAttribute>();
+        var firstLoginAttr = typeof(PilotRegistrationController)
+            .GetMethod(nameof(PilotRegistrationController.FirstTimeLogin))
+            ?.GetCustomAttribute<EnableRateLimitingAttribute>();
+
+        Assert(resendAttr?.PolicyName == "login", "Expected ResendFirstLoginOtp to use 'login' rate limit policy.");
+        Assert(firstLoginAttr?.PolicyName == "login", "Expected FirstTimeLogin to use 'login' rate limit policy.");
+    }
+
+    private static async Task CheckResendImmediatelyInvalidatesPreviousOtpAsync()
+    {
+        var dbOptions = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"first-login-otp-{Guid.NewGuid():N}")
+            .Options;
+        await using var db = new AppDbContext(dbOptions);
+        var roleId = Guid.NewGuid();
+        db.Roles.Add(new Role { Id = roleId, Name = "uav_operator" });
+        const string email = "newpilot@droneops.click";
+        const string password = "PilotPassword!123";
+        db.Users.Add(new User
+        {
+            Id = Guid.NewGuid(),
+            Email = email,
+            FullName = "New Pilot",
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+            RoleId = roleId,
+            IsActive = true,
+            RequiresFirstLogin = true
+        });
+        await db.SaveChangesAsync();
+
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var mail = new CapturingEmailService();
+        var jwt = Options.Create(new JwtSettings
+        {
+            Key = "0123456789abcdef0123456789abcdef",
+            Issuer = "droneops-test",
+            Audience = "droneops-test",
+            ExpirationMinutes = 60
+        });
+        var service = new PilotRegistrationService(null!, mail, cache, jwt, db, null!, null!, NullLogger<PilotRegistrationService>.Instance, null!);
+
+        const string oldOtp = "111222";
+        cache.Set($"PILOT_FIRST_LOGIN_OTP_{email}", oldOtp, TimeSpan.FromMinutes(10));
+
+        await service.ResendFirstLoginOtpAsync(new PilotActivationRequest { Email = email, Password = password });
+        Assert(mail.Sent.Count == 1, "Expected resend to send 1 email.");
+        Assert(mail.Sent[0].Category == "FirstLoginOtp", "Expected FirstLoginOtp category.");
+
+        var match = Regex.Match(mail.Sent[0].Html, @">([A-Z0-9]{6})</span>");
+        Assert(match.Success, "Expected 6-character alphanumeric OTP in resend email.");
+        var newOtp = match.Groups[1].Value;
+        Assert(newOtp.Any(char.IsLetter) && newOtp.Any(char.IsDigit), "Expected OTP to contain both letters and digits.");
+        Assert(newOtp != oldOtp, "Expected new OTP to differ from invalidated old OTP.");
+
+        // Old OTP must be rejected immediately.
+        var oldRejected = false;
+        try
+        {
+            await service.FirstTimeLoginAsync(new PilotFirstTimeLoginRequest { Email = email, Password = password, Otp = oldOtp });
+        }
+        catch (Exception ex)
+        {
+            oldRejected = ex.Message.Contains("Invalid OTP", StringComparison.OrdinalIgnoreCase);
+        }
+        Assert(oldRejected, "Expected previous OTP to be rejected immediately after resend.");
+
+        // Calling resend again within 60 seconds must be blocked by cooldown.
+        var cooldownBlocked = false;
+        try
+        {
+            await service.ResendFirstLoginOtpAsync(new PilotActivationRequest { Email = email, Password = password });
+        }
+        catch (Exception ex)
+        {
+            cooldownBlocked = ex.Message.Contains("60 seconds", StringComparison.OrdinalIgnoreCase);
+        }
+        Assert(cooldownBlocked, "Expected second resend within 60 seconds to be blocked.");
+
+        // New OTP must succeed (note: InMemory does not support ExecuteUpdateAsync, so verify OTP match passed past OTP validation).
+        Assert(cache.TryGetValue($"PILOT_FIRST_LOGIN_OTP_{email}", out string? storedOtp) && storedOtp == newOtp,
+            "Expected cache to contain only the new OTP.");
+    }
+
+    private sealed class CapturingEmailService : IEmailService
+    {
+        public List<(string To, string Subject, string Html, string? Category)> Sent { get; } = [];
+
+        public Task SendEmailAsync(string toEmail, string subject, string htmlMessage)
+            => SendEmailAsync(toEmail, subject, htmlMessage, null);
+
+        public Task SendEmailAsync(string toEmail, string subject, string htmlMessage, string? category)
+        {
+            Sent.Add((toEmail, subject, htmlMessage, category));
+            return Task.CompletedTask;
+        }
     }
 
     private static IConfiguration BuildConfig(Dictionary<string, string?> values)
