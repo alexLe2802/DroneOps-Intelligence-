@@ -58,7 +58,21 @@ try:
     except urllib.error.HTTPError as error:
         if error.code not in (401, 403):
             raise
-    print('PASS: Render Blueprint, production Docker image, /health and authorization boundary.')
+    # Invalid JSON must reach request validation without accessing accounts or sending email.
+    for route in ('first-time-login', 'first-time-login/resend-otp'):
+        request = urllib.request.Request(
+            f'http://127.0.0.1:18080/api/pilot-registrations/{route}',
+            data=b'{',
+            headers={'Content-Type': 'application/json'},
+            method='POST',
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                raise RuntimeError(f'{route}: expected HTTP 400, received {response.status}.')
+        except urllib.error.HTTPError as error:
+            if error.code != 400:
+                raise RuntimeError(f'{route}: expected HTTP 400, received {error.code}.') from error
+    print('PASS: Render Blueprint, production Docker image, /health, authorization boundary and OTP validation.')
 finally:
     log = Path(os.environ.get('RUNNER_TEMP', '/tmp')) / 'droneops-render-ci.log'
     with log.open('w') as output:

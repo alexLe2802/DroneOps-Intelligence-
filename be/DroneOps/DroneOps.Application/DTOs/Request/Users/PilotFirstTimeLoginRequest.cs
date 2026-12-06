@@ -10,9 +10,7 @@ namespace DroneOps.Application.DTOs.Request.Users;
 /// DTO phục vụ đăng nhập lần đầu cho Pilot:
 /// Nhập Email + Mật khẩu đã đăng ký ban đầu + Mã OTP gửi qua email
 /// </summary>
-public class PilotFirstTimeLoginRequest
+public class PilotFirstTimeLoginRequest : PilotActivationRequest
 {
-    public string Email { get; set; } = string.Empty;
-    public string Password { get; set; } = string.Empty;
     public string Otp { get; set; } = string.Empty;
 }

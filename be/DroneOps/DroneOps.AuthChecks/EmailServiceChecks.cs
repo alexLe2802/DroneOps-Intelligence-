@@ -283,11 +283,11 @@ public static class EmailServiceChecks
         const string oldOtp = "111222";
         cache.Set($"PILOT_FIRST_LOGIN_OTP_{email}", oldOtp, TimeSpan.FromMinutes(10));
 
-        await service.ResendFirstLoginOtpAsync(email, password);
+        await service.ResendFirstLoginOtpAsync(new PilotActivationRequest { Email = email, Password = password });
         Assert(mail.Sent.Count == 1, "Expected resend to send 1 email.");
         Assert(mail.Sent[0].Category == "FirstLoginOtp", "Expected FirstLoginOtp category.");
 
-        var match = Regex.Match(mail.Sent[0].Html, @"<strong>([A-Z0-9]{6})</strong>");
+        var match = Regex.Match(mail.Sent[0].Html, @">([A-Z0-9]{6})</span>");
         Assert(match.Success, "Expected 6-character alphanumeric OTP in resend email.");
         var newOtp = match.Groups[1].Value;
         Assert(newOtp.Any(char.IsLetter) && newOtp.Any(char.IsDigit), "Expected OTP to contain both letters and digits.");
@@ -309,7 +309,7 @@ public static class EmailServiceChecks
         var cooldownBlocked = false;
         try
         {
-            await service.ResendFirstLoginOtpAsync(email, password);
+            await service.ResendFirstLoginOtpAsync(new PilotActivationRequest { Email = email, Password = password });
         }
         catch (Exception ex)
         {

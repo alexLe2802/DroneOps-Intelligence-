@@ -24,6 +24,13 @@ import { ArrowLeft, AlertTriangle, ChevronDown, MapPinOff, RefreshCw } from "luc
 import { useEffect, useMemo, useState } from "react";
 import type { Account } from "@/lib/auth/types";
 import { acknowledgeIncident, getIncident, getIncidentHistory, resolveIncident, type IncidentTransition } from "@/lib/portal/client";
+import { isPreflightIncidentType } from "@/lib/portal/incident-display";
+import {
+  buildIncidentDeviationOverlay,
+  EMPTY_INCIDENT_FLIGHT_CONTEXT,
+  fetchIncidentFlightContext,
+  type IncidentFlightSpatialContext,
+} from "@/lib/portal/incident-spatial";
 import type { IncidentDetail } from "@/lib/portal/types";
 import IncidentMap from "../incident-map";
 import styles from "./incident-detail.module.css";
@@ -84,11 +91,21 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
   const [action, setAction] = useState<"acknowledge" | "resolve" | null>(null);
   const [actionError, setActionError] = useState("");
   const [actionMessage, setActionMessage] = useState("");
+  const [flightSpatialState, setFlightSpatialState] = useState<{
+    incidentId: string;
+    status: "loading" | "ready";
+    data: IncidentFlightSpatialContext;
+  }>({
+    incidentId: "",
+    status: "loading",
+    data: EMPTY_INCIDENT_FLIGHT_CONTEXT,
+  });
 
   useEffect(() => {
+    if (incident?.status?.replace(/\s+/g, "").toLowerCase() === "resolved") return;
     const timer = window.setInterval(() => setClock(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [incident?.status]);
 
   useEffect(() => {
     let active = true;
@@ -117,6 +134,43 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
     () => (incident ? parsePreflightEvidence(incident.type, incident.evidence) : null),
     [incident],
   );
+  const isPreflightIncident = incident ? (Boolean(preflight) || isPreflightIncidentType(incident.type)) : false;
+
+  useEffect(() => {
+    if (!incident) return;
+    const controller = new AbortController();
+    const targetIncidentId = incident.id;
+    const task = window.setTimeout(() => {
+      setFlightSpatialState({
+        incidentId: targetIncidentId,
+        status: "loading",
+        data: EMPTY_INCIDENT_FLIGHT_CONTEXT,
+      });
+      void fetchIncidentFlightContext(incident.missionId, {
+        isPreflight: isPreflightIncident,
+        evidence: incident.evidence,
+        signal: controller.signal,
+      }).then(result => {
+        if (controller.signal.aborted) return;
+        setFlightSpatialState({
+          incidentId: targetIncidentId,
+          status: "ready",
+          data: result,
+        });
+      }).catch(() => {
+        if (controller.signal.aborted) return;
+        setFlightSpatialState({
+          incidentId: targetIncidentId,
+          status: "ready",
+          data: EMPTY_INCIDENT_FLIGHT_CONTEXT,
+        });
+      });
+    }, 0);
+    return () => {
+      window.clearTimeout(task);
+      controller.abort();
+    };
+  }, [incident, isPreflightIncident]);
   const highlight = useMemo(
     () => (incident ? extractIncidentHighlight(incident.type, incident.description, preflight) : null),
     [incident, preflight],
@@ -131,23 +185,41 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
     () => resolutionNoteTemplatesForType(incident?.type),
     [incident?.type],
   );
+  const spatialContext = useMemo(
+    () => (incident ? resolveSpatialIncidentContext({
+      type: incident.type,
+      description: incident.description,
+      evidence: incident.evidence,
+      preflight,
+      latitude: incident.latitude,
+      longitude: incident.longitude,
+      sourceTimestamp: incident.sourceTimestamp,
+      receivedAt: incident.receivedAt,
+    }) : null),
+    [incident, preflight],
+  );
+  const activeFlightSpatial = incident && flightSpatialState.incidentId === incident.id
+    ? flightSpatialState.data
+    : EMPTY_INCIDENT_FLIGHT_CONTEXT;
+  const deviationOverlay = useMemo(
+    () => (incident ? buildIncidentDeviationOverlay({
+      type: incident.type,
+      evidence: incident.evidence,
+      threshold: incident.threshold,
+      latitude: spatialContext?.kind === "telemetry" ? spatialContext.latitude : null,
+      longitude: spatialContext?.kind === "telemetry" ? spatialContext.longitude : null,
+      plannedRoute: activeFlightSpatial.plannedRoute,
+      plannedRouteSource: activeFlightSpatial.plannedRouteSource,
+    }) : { isRouteDeviation: false, corridorRadiusMeters: null, deviationOffset: null }),
+    [activeFlightSpatial.plannedRoute, activeFlightSpatial.plannedRouteSource, incident, spatialContext],
+  );
 
   if (loading) return <DetailState title="RETRIEVING INCIDENT RECORD" description="Loading telemetry evidence and handling history." loading />;
-  if (error || !incident) return <DetailState title="INCIDENT RECORD UNAVAILABLE" description={error || "The backend returned no incident record."} action={<button type="button" onClick={() => setRefreshToken(value => value + 1)}>RETRY REQUEST</button>} />;
+  if (error || !incident || !spatialContext) return <DetailState title="INCIDENT RECORD UNAVAILABLE" description={error || "The backend returned no incident record."} action={<button type="button" onClick={() => setRefreshToken(value => value + 1)}>RETRY REQUEST</button>} />;
 
   const severity = keyOf(incident.severity);
   const status = keyOf(incident.status);
   const typeLabel = formatIncidentTypeLabel(incident.type);
-  const spatialContext = resolveSpatialIncidentContext({
-    type: incident.type,
-    description: incident.description,
-    evidence: incident.evidence,
-    preflight,
-    latitude: incident.latitude,
-    longitude: incident.longitude,
-    sourceTimestamp: incident.sourceTimestamp,
-    receivedAt: incident.receivedAt,
-  });
   const altitude = evidenceNumber(evidence, "altitude");
   const altitudeRef = evidenceText(evidence, "altitudeReference");
   const altitudeMsl = evidenceNumber(evidence, "altitudeMslMeters");
@@ -422,7 +494,11 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
           label="Spatial incident context"
           value={
             spatialContext.kind === "telemetry"
-              ? (spatialContext.isCommunicationLoss ? "LAST KNOWN UAV POSITION" : "RECORDED UAV POSITION")
+              ? (spatialContext.isCommunicationLoss
+                ? "LAST KNOWN UAV POSITION"
+                : (deviationOverlay.isRouteDeviation || activeFlightSpatial.flightTrackSegments.length > 0)
+                  ? "INCIDENT TRIGGER POSITION"
+                  : "RECORDED UAV POSITION")
               : spatialContext.kind === "planned"
                 ? "PLANNED LOCATION"
                 : "LOCATION UNAVAILABLE"
@@ -439,6 +515,12 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
               markerBadge={incident.uavCode ? "UAV" : "!"}
               positionLabel={spatialContext.label}
               sampleTimestamp={spatialContext.sampleTimestamp ? formatDate(spatialContext.sampleTimestamp) : null}
+              plannedRoute={activeFlightSpatial.plannedRoute}
+              plannedRouteLabel={activeFlightSpatial.plannedRouteLabel}
+              flightTrackSegments={activeFlightSpatial.flightTrackSegments}
+              corridorRadiusMeters={deviationOverlay.corridorRadiusMeters}
+              deviationOffset={deviationOverlay.deviationOffset}
+              isActiveIncident={status !== "resolved"}
               showHud={false}
             />
             <div className={`${styles.coordinateSummary} ${highlight?.focusMetricKey === "fix" ? styles.metricSpotlight : ""}`}>
@@ -477,6 +559,8 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
               markerKind="planned-waypoint"
               markerBadge={spatialContext.markerBadge}
               positionLabel={spatialContext.label}
+              plannedRoute={activeFlightSpatial.plannedRoute}
+              plannedRouteLabel={activeFlightSpatial.plannedRouteLabel}
               showHud={false}
             />
             <div className={styles.coordinateSummary}>

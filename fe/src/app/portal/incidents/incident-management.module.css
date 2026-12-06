@@ -439,11 +439,26 @@
 .mapError { position: absolute; z-index: 600; right: 12px; bottom: 12px; max-width: 380px; padding: 10px 14px; border: 1px solid var(--error-border); border-radius: 8px; background: var(--error-bg); color: var(--danger); font-size: 13px; }
 
 .mapStageUnavailable { background: var(--panel-deep); }
-.incidentMarkerShell, .plannedMarkerShell { border: 0; background: transparent; }
-.incidentMarkerPulse, .incidentMarkerPulseAmber, .incidentMarker { position: absolute; inset: 7px; border-radius: 50%; }
+.incidentMarkerShell, .plannedMarkerShell, .deviationBadgeShell { border: 0; background: transparent; }
+.incidentMarkerPulse, .incidentMarkerPulseAmber, .incidentMarkerStaticHalo, .incidentMarker { position: absolute; inset: 5px; border-radius: 50%; }
 .incidentMarkerPulse { border: 2px solid #dc2626; animation: markerPulse 1.8s ease-out infinite; }
 .incidentMarkerPulseAmber { border: 2px dashed #d97706; animation: markerPulse 2.2s ease-out infinite; }
-.incidentMarker { display: grid; place-items: center; background: #ba1a1a; border: 2px solid #ffffff; color: #ffffff; font: 700 10px var(--font-mono); box-shadow: 0 4px 12px rgba(13, 28, 46, 0.25); }
+.incidentMarkerStaticHalo { border: 2px solid rgba(220, 38, 38, 0.58); background: rgba(220, 38, 38, 0.14); }
+.deviationBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 48px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid #dc2626;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #991b1b;
+  font: 700 10.5px/1 var(--font-mono);
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+}
+.incidentMarker { display: grid; place-items: center; background: #ba1a1a; border: 2px solid #ffffff; color: #ffffff; font: 700 9px var(--font-mono); box-shadow: 0 4px 12px rgba(13, 28, 46, 0.25); }
 .incidentMarkerAmber { background: #b45309; }
 .plannedMarkerHalo {
   position: absolute;

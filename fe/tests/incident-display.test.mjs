@@ -96,6 +96,17 @@ test("telemetry evidence formatter omits duplicate snapshot metrics and raw fenc
     ["Detected At", "VN:2026-12-01T03:49:29Z"],
     ["Active Mission Fences", "2 configured boundary zone(s)"],
   ]);
+
+  const routeEntries = formatSupplementaryTelemetryEntries({
+    sourceId: "sitl-1",
+    ruleDetails: {
+      deviationMeters: 12.93,
+      previousDeviationMeters: 15.14,
+      nearestSegmentFrom: 1,
+      nearestSegmentTo: 2,
+    },
+  }, value => value ?? "");
+  assert.deepEqual(routeEntries, []);
 });
 
 test("speed incident explains the recorded UAV limit with readable precision", () => {
@@ -116,6 +127,7 @@ test("rule explanations distinguish altitude range, fences and timeouts, and omi
   assert.match(explainIncidentTrigger("LowBattery", { appliedRule: "LowBattery", threshold: 0 }), /below the alert threshold of 0%/);
   assert.match(explainIncidentTrigger("GeofenceBreach", { appliedRule: "MissionGeofenceKeepIn" }), /areas saved for this mission/);
   assert.match(explainIncidentTrigger("GeofenceBreach", { appliedRule: "GeofenceKeepIn" }), /configured operating boundaries/);
+  assert.match(explainIncidentTrigger("RouteDeviation", { appliedRule: "MissionRouteDeviation", threshold: 10 }), /at least 10 m off the planned route/);
   assert.equal(explainIncidentTrigger("SpeedExceeded", { appliedRule: "UavMaximumGroundSpeed" }), null);
   assert.equal(explainIncidentTrigger("SpeedExceeded", { threshold: 11 }), null);
   assert.equal(explainIncidentTrigger("SpeedExceeded", { appliedRule: "unknown", threshold: 11 }), null);

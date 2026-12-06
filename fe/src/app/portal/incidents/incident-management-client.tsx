@@ -14,11 +14,17 @@ import {
   resolveSpatialIncidentContext,
 } from "@/lib/portal/incident-display";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { AlertTriangle, MapPinOff, RefreshCw } from "lucide-react";
 import type { Account } from "@/lib/auth/types";
 import { getIncident, getIncidents } from "@/lib/portal/client";
+import {
+  buildIncidentDeviationOverlay,
+  EMPTY_INCIDENT_FLIGHT_CONTEXT,
+  fetchIncidentFlightContext,
+  type IncidentFlightSpatialContext,
+} from "@/lib/portal/incident-spatial";
 import type { IncidentDetail, IncidentItem, PagedIncidents } from "@/lib/portal/types";
 import MonitoringSettings from "./monitoring-settings";
 import IncidentMap from "./incident-map";
@@ -79,6 +85,14 @@ export default function IncidentManagementClient({ account }: { account: Account
   const [detailError, setDetailError] = useState("");
   const [refreshToken, setRefreshToken] = useState(0);
   const [dismissedPriorityId, setDismissedPriorityId] = useState("");
+  const [inspectorSpatialState, setInspectorSpatialState] = useState<{
+    incidentId: string;
+    data: IncidentFlightSpatialContext;
+  }>({
+    incidentId: "",
+    data: EMPTY_INCIDENT_FLIGHT_CONTEXT,
+  });
+  const missionSpatialCacheRef = useRef<Map<string, IncidentFlightSpatialContext>>(new Map());
 
   const isManager = account.role === "operation_manager";
 
@@ -152,6 +166,7 @@ export default function IncidentManagementClient({ account }: { account: Account
 
   const selectedItem = useMemo(() => data.items.find(item => item.id === selectedId) ?? null, [data.items, selectedId]);
   const selected = detail ?? selectedItem;
+  const loadedDetail = detail && detail.id === selectedId ? detail : null;
   const snapshot = useMemo(() => asEvidenceRecord(detail?.evidence), [detail?.evidence]);
   const preflight = useMemo(
     () => (selected ? parsePreflightEvidence(selected.type, detail?.evidence) : null),
@@ -162,6 +177,52 @@ export default function IncidentManagementClient({ account }: { account: Account
     [preflight, selected],
   );
   const selectedIsPreflight = selected ? (Boolean(preflight) || isPreflightIncidentType(selected.type)) : false;
+
+  useEffect(() => {
+    missionSpatialCacheRef.current.clear();
+  }, [refreshToken]);
+
+  useEffect(() => {
+    if (!loadedDetail) return;
+    const isPreflight = Boolean(parsePreflightEvidence(loadedDetail.type, loadedDetail.evidence)) || isPreflightIncidentType(loadedDetail.type);
+    const controller = new AbortController();
+    const targetId = loadedDetail.id;
+    const cacheKey = loadedDetail.missionId;
+
+    const task = window.setTimeout(() => {
+      if (!isPreflight) {
+        const cached = missionSpatialCacheRef.current.get(cacheKey);
+        if (cached) {
+          setInspectorSpatialState({ incidentId: targetId, data: cached });
+          return;
+        }
+      }
+      setInspectorSpatialState({ incidentId: targetId, data: EMPTY_INCIDENT_FLIGHT_CONTEXT });
+      void fetchIncidentFlightContext(loadedDetail.missionId, {
+        isPreflight,
+        evidence: loadedDetail.evidence,
+        signal: controller.signal,
+      }).then(result => {
+        if (controller.signal.aborted) return;
+        if (!isPreflight) {
+          missionSpatialCacheRef.current.set(cacheKey, result);
+        }
+        setInspectorSpatialState({ incidentId: targetId, data: result });
+      }).catch(() => {
+        if (controller.signal.aborted) return;
+        setInspectorSpatialState({ incidentId: targetId, data: EMPTY_INCIDENT_FLIGHT_CONTEXT });
+      });
+    }, 0);
+
+    return () => {
+      window.clearTimeout(task);
+      controller.abort();
+    };
+  }, [loadedDetail]);
+
+  const activeInspectorFlightSpatial = selected && inspectorSpatialState.incidentId === selected.id
+    ? inspectorSpatialState.data
+    : EMPTY_INCIDENT_FLIGHT_CONTEXT;
   const selectedSpatial = useMemo(
     () => (selected ? resolveSpatialIncidentContext({
       type: selected.type,
@@ -174,6 +235,18 @@ export default function IncidentManagementClient({ account }: { account: Account
       receivedAt: detail?.receivedAt,
     }) : null),
     [detail?.evidence, detail?.receivedAt, detail?.sourceTimestamp, preflight, selected],
+  );
+  const inspectorDeviationOverlay = useMemo(
+    () => (selected ? buildIncidentDeviationOverlay({
+      type: selected.type,
+      evidence: detail?.evidence,
+      threshold: detail?.threshold,
+      latitude: selectedSpatial?.kind === "telemetry" ? selectedSpatial.latitude : null,
+      longitude: selectedSpatial?.kind === "telemetry" ? selectedSpatial.longitude : null,
+      plannedRoute: activeInspectorFlightSpatial.plannedRoute,
+      plannedRouteSource: activeInspectorFlightSpatial.plannedRouteSource,
+    }) : { isRouteDeviation: false, corridorRadiusMeters: null, deviationOffset: null }),
+    [activeInspectorFlightSpatial.plannedRoute, activeInspectorFlightSpatial.plannedRouteSource, detail?.evidence, detail?.threshold, selected, selectedSpatial],
   );
 
   const altitude = evidenceNumber(snapshot, "altitude");
@@ -395,6 +468,13 @@ export default function IncidentManagementClient({ account }: { account: Account
                       : "uav-recorded"}
                   markerBadge={selectedSpatial.kind === "planned" ? selectedSpatial.markerBadge : undefined}
                   positionLabel={selectedSpatial.label}
+                  sampleTimestamp={selectedSpatial.kind === "telemetry" && selectedSpatial.sampleTimestamp ? formatDate(selectedSpatial.sampleTimestamp) : null}
+                  plannedRoute={activeInspectorFlightSpatial.plannedRoute}
+                  plannedRouteLabel={activeInspectorFlightSpatial.plannedRouteLabel}
+                  flightTrackSegments={activeInspectorFlightSpatial.flightTrackSegments}
+                  corridorRadiusMeters={inspectorDeviationOverlay.corridorRadiusMeters}
+                  deviationOffset={inspectorDeviationOverlay.deviationOffset}
+                  isActiveIncident={keyOf(selected.status) !== "resolved"}
                 />
                 <div className={styles.inspectorCoordRow}>
                   <span>{selectedSpatial.label}</span>

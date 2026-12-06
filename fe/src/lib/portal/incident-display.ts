@@ -76,6 +76,7 @@ const RULE_UNITS: Record<string, string> = {
   configuredmslrange: " m MSL",
   uavmaximumgroundspeed: " m/s",
   communicationloss: " s",
+  missionroutedeviation: " m",
 };
 
 const incidentNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, useGrouping: false });
@@ -252,6 +253,8 @@ export function explainIncidentTrigger(
       return "The detector uses the permitted areas saved for this mission.";
     case "geofencekeepin":
       return "The detector uses the configured operating boundaries.";
+    case "missionroutedeviation":
+      return limit && `Two consecutive armed samples stayed at least ${limit} off the planned route (one open incident remains anchored until the UAV returns within ${limit} for two consecutive samples).`;
     default:
       return null;
   }

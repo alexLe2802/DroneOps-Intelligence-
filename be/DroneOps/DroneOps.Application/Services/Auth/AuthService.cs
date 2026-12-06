@@ -82,8 +82,16 @@ public class AuthService : IAuthService
 
         if (user.RequiresFirstLogin)
         {
-            await IssueFirstLoginOtpOnSignInAsync(cleanEmail, user.FullName, cancellationToken);
-            return new LoginResponse { RequiresFirstLogin = true };
+            if (!user.IsActive || CanonicalRoles.Normalize(user.Role?.Name ?? string.Empty) != "uav_operator")
+                return null;
+
+            var now = DateTime.UtcNow;
+            return new LoginResponse
+            {
+                RequiresFirstLogin = true,
+                ActivationToken = PilotActivationTicket.Issue(user, _jwtSettings, now),
+                ExpiresAt = now + PilotActivationTicket.Lifetime
+            };
         }
 
         var expiresAt = DateTime.UtcNow.AddMinutes(_jwtSettings.ExpirationMinutes);
@@ -533,57 +541,6 @@ public class AuthService : IAuthService
         // Đổi mật khẩu thành công -> xóa mã trong Cache
         _cache.Remove(cacheKey);
         return true;
-    }
-
-    private static readonly SemaphoreSlim FirstLoginOtpLock = new(1, 1);
-
-    private async Task IssueFirstLoginOtpOnSignInAsync(
-        string cleanEmail,
-        string fullName,
-        CancellationToken cancellationToken)
-    {
-        var otpKey = $"PILOT_FIRST_LOGIN_OTP_{cleanEmail}";
-        var cooldownKey = $"PILOT_FIRST_LOGIN_RESEND_{cleanEmail}";
-
-        await FirstLoginOtpLock.WaitAsync(cancellationToken);
-        try
-        {
-            if (_cache.TryGetValue(cooldownKey, out _) && _cache.TryGetValue(otpKey, out string? activeOtp) && !string.IsNullOrEmpty(activeOtp))
-            {
-                return;
-            }
-
-            _cache.TryGetValue(otpKey, out string? previousOtp);
-            _cache.Remove(otpKey);
-
-            string code;
-            do
-            {
-                code = EmailVerificationCode.Generate();
-            }
-            while (string.Equals(code, previousOtp, StringComparison.Ordinal));
-
-            var emailBody = $@"
-                <div style='font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px;'>
-                    <h2 style='color: #1a73e8; border-bottom: 2px solid #1a73e8; padding-bottom: 10px;'>First-Time Login Verification</h2>
-                    <p>Hello <strong>{fullName}</strong>,</p>
-                    <p>We detected your first sign-in attempt on <strong>DroneOps Intelligence</strong>. Enter the 6-character OTP below to activate your account:</p>
-                    <div style='background-color: #f1f3f4; padding: 15px; border-left: 4px solid #1a73e8; border-radius: 4px; margin: 15px 0;'>
-                        <span style='font-size: 28px; font-weight: bold; color: #d93025; letter-spacing: 6px;'>{code}</span>
-                    </div>
-                    <p style='color: #5f6368; font-size: 13px;'>This OTP expires in 10 minutes. Any previous code is no longer valid. You can request a new OTP every 60 seconds on the activation screen.</p>
-                    <br/>
-                    <p style='margin: 0; color: #70757a; font-size: 13px;'>Best regards,<br/><strong>DroneOps Intelligence Team</strong></p>
-                </div>";
-
-            await _emailService.SendEmailAsync(cleanEmail, "DroneOps - First-Time Login OTP", emailBody, "FirstLoginOtp");
-            _cache.Set(otpKey, code, TimeSpan.FromMinutes(10));
-            _cache.Set(cooldownKey, true, TimeSpan.FromSeconds(60));
-        }
-        finally
-        {
-            FirstLoginOtpLock.Release();
-        }
     }
 
     // Lớp đối tượng lưu trữ tạm trong MemoryCache (CODE GỐC - GIỮ NGUYÊN 100%)

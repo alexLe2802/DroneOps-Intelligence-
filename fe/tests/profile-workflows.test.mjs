@@ -5,12 +5,88 @@ import ts from 'typescript';
 const compile = source => `data:text/javascript;base64,${Buffer.from(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText).toString('base64')}`;
 const { api } = await import(compile(await readFile(new URL('../src/lib/auth/client.ts', import.meta.url), 'utf8')));
 const server = new URL('../node_modules/next/server.js', import.meta.url).href;
+const activation = compile((await readFile(new URL('../src/lib/auth/pending-activation.ts', import.meta.url), 'utf8')).replace('import "server-only";', ''));
+const { activationCookie } = await import(activation);
 let source = await readFile(new URL('../src/app/api/[...path]/route.ts', import.meta.url), 'utf8');
-source = source.replace(/^import .*pending-activation.*;$/m, 'const activationCookie="activation"; const clearActivation=()=>{}; const getActivation=()=>null; const createActivation=()=>"fixture";')
+source = source.replace('"@/lib/auth/pending-activation"', JSON.stringify(activation))
   .replace('"next/server"', JSON.stringify(server))
-  .replace(/^import .*auth\/server.*;$/m, 'const accessCookie="droneops_access"; const backendUrl=()=>"http://backend.test"; const sessionFromToken=async()=>null;');
+  .replace(/^import .*auth\/server.*;$/m, `const accessCookie = "droneops_access";
+const backendUrl = () => "http://backend.test";
+const sessionFromToken = async token => token === "fixture-access-token"
+  ? { account: { role: "uav_operator" }, expiresAt: new Date(Date.now() + 3600000).toISOString() }
+  : null;`);
 const { POST } = await import(compile(source));
 const { NextRequest } = await import(server);
+
+function activationPost(path, body, cookie) {
+  const headers = { host: 'localhost:3000', origin: 'http://localhost:3000', 'content-type': 'application/json' };
+  if (cookie) headers.cookie = cookie;
+  return [
+    new NextRequest(`http://localhost:3000/api/${path}`, { method: 'POST', headers, body: JSON.stringify(body) }),
+    { params: Promise.resolve({ path: path.split('/') }) },
+  ];
+}
+
+test('activation uses the backend ticket across separate proxy instances and hides it from JSON', async () => {
+  const ticket = 'fixture-header.fixture-payload.fixture-signature';
+  const credentials = { email: 'operator@example.test', password: 'fixture-password' };
+  const verify = 'pilot-registrations/first-time-login';
+  const expires = new Date(Date.now() + 30 * 60000).toISOString();
+  const expected = [
+    ['auth/login', credentials, { code: 'first_login_required', requiresFirstLogin: true, activationToken: ticket, activationExpiresAt: expires }],
+    [`${verify}/resend-otp`, { activationToken: ticket }, { message: 'sent', retryAfterSeconds: 60 }],
+    [verify, { activationToken: ticket, otp: '123456' }, { accessToken: 'fixture-access-token' }],
+  ];
+  const mock = test.mock.method(globalThis, 'fetch', async (url, options) => {
+    const [path, body, response] = expected.shift();
+    assert.equal(url, `http://backend.test/api/${path}`);
+    assert.deepEqual(JSON.parse(options.body), body);
+    return Response.json(response);
+  });
+  try {
+    const login = await POST(...activationPost('auth/login', credentials));
+    assert.equal(login.status, 200);
+    assert.equal((await login.json()).activationToken, undefined);
+    const cookie = login.cookies.get(activationCookie);
+    assert.equal(cookie.value, ticket);
+    assert.equal(cookie.httpOnly, true);
+    assert.equal(cookie.sameSite, 'strict');
+    assert.ok(Math.abs(cookie.expires.getTime() - Date.parse(expires)) < 1000);
+    const cookieHeader = `${activationCookie}=${cookie.value}`;
+
+    const resendWorker = await import(compile(source + '\nexport const instance = "resend";'));
+    const resend = await resendWorker.POST(...activationPost(`${verify}/resend-otp`, credentials, cookieHeader));
+    assert.equal(resend.status, 200);
+    const verifyWorker = await import(compile(source + '\nexport const instance = "verify";'));
+    const result = await verifyWorker.POST(...activationPost(verify, { otp: '123456' }, cookieHeader));
+    assert.equal(result.status, 200);
+    assert.equal(result.cookies.get(activationCookie).maxAge, 0);
+    assert.equal(result.cookies.get('droneops_access').value, 'fixture-access-token');
+    assert.deepEqual(expected, []);
+  } finally { mock.mock.restore(); }
+});
+
+test('activation distinguishes expired ticket, expired OTP, and stale cookies from the previous version', async () => {
+  const verify = 'pilot-registrations/first-time-login';
+  let calls = 0;
+  const mock = test.mock.method(globalThis, 'fetch', async () =>
+    ++calls === 1
+      ? Response.json({ message: 'OTP code has expired.' }, { status: 400 })
+      : Response.json({ code: 'activation_session_expired' }, { status: 409 }));
+  try {
+    const oldCookie = await POST(...activationPost(verify, { otp: '123456' }, `${activationCookie}=${'a'.repeat(64)}`));
+    assert.equal(oldCookie.status, 409);
+    assert.equal(mock.mock.calls.length, 0);
+    const cookie = `${activationCookie}=fixture.header.signature`;
+    const expiredOtp = await POST(...activationPost(verify, { otp: '123456' }, cookie));
+    assert.equal(expiredOtp.status, 400);
+    assert.equal(expiredOtp.cookies.get(activationCookie), undefined);
+    const expiredTicket = await POST(...activationPost(verify, { otp: '123456' }, cookie));
+    assert.equal(expiredTicket.status, 409);
+    assert.equal(expiredTicket.cookies.get(activationCookie).maxAge, 0);
+  } finally { mock.mock.restore(); }
+});
+
 function request(action, origin = 'http://localhost:3000') {
   return new NextRequest(`http://localhost:3000/api/users/change-email/${action}`, {method:'POST', headers: { host:'localhost:3000', origin, cookie:'droneops_access=fixture', 'content-type':'application/json'}, body: JSON.stringify({newEmail:'new@example.test', otp:'ABCDE'})});
 }

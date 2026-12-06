@@ -216,4 +216,5 @@ passed += await UavReviewChecks.RunAsync();
 passed += await UavImageChecks.RunAsync();
 passed += await GeofenceServiceChecks.RunAsync();
 passed += await GoogleLoginChecks.RunAsync();
+passed += await PilotActivationChecks.RunAsync();
 Console.WriteLine($"{passed} current auth contract checks passed. Legacy Firebase session checks are archived and were not executed.");

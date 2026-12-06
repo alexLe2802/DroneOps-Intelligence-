@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api } from "@/lib/auth/client";
+import { api, ApiError } from "@/lib/auth/client";
 import type { AuthSession } from "@/lib/auth/types";
 
 export default function FirstTimeForm() {
@@ -11,9 +11,19 @@ export default function FirstTimeForm() {
   const [cooldown, setCooldown] = useState(60);
   useEffect(() => { if (!cooldown) return; const timer = window.setTimeout(() => setCooldown(value => value - 1), 1000); return () => window.clearTimeout(timer); }, [cooldown]);
   const [error, setError] = useState("");
+  const [activationExpired, setActivationExpired] = useState(false);
   const pending = useRef(false);
+  function showError(reason: unknown, fallback: string) {
+    if (reason instanceof ApiError && reason.status === 409) {
+      setActivationExpired(true);
+      setNotice("");
+      setCooldown(0);
+    }
+    setError(reason instanceof Error ? reason.message : fallback);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (pending.current) return;
+    event.preventDefault(); if (pending.current || activationExpired) return;
     const form = event.currentTarget;
     const values = new FormData(form);
     pending.current = true; setBusy(true); setError("");
@@ -24,27 +34,27 @@ export default function FirstTimeForm() {
         throw new Error("This activation page is for UAV Operator accounts.");
       }
       window.location.replace("/portal");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to activate your account. Please try again."); }
+    } catch (reason) { showError(reason, "Unable to activate your account. Please try again."); }
     finally {
       pending.current = false; setBusy(false);
     }
   }
   async function resend() {
-    if (pending.current || cooldown) return;
+    if (pending.current || cooldown || activationExpired) return;
     pending.current = true; setBusy(true); setError(""); setNotice("");
     try {
       const result = await api<{ message: string; retryAfterSeconds: number }>("/pilot-registrations/first-time-login/resend-otp", { method: "POST", body: "{}" });
       setNotice(result.message); setCooldown(result.retryAfterSeconds);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to resend OTP."); }
+    } catch (reason) { showError(reason, "Unable to resend OTP."); }
     finally { pending.current = false; setBusy(false); }
   }
   return <form className="email-login-form" onSubmit={submit} aria-busy={busy}>
     <label htmlFor="activation-otp">FIRST-TIME LOGIN OTP</label><input id="activation-otp" name="otp" type="text" inputMode="text" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} pattern="[A-Za-z0-9]{6}" minLength={6} maxLength={6} required disabled={busy} placeholder="6-character code" />
     <p className="auth-feedback">A 6-character OTP (letters and digits) was sent to your email when you signed in (expires in 10 minutes). You can request a new code every 60 seconds; requesting a new code immediately expires the previous one. Check Spam/Junk too.</p>
     {notice && <p className="auth-feedback" role="status">{notice}</p>}
-    <button type="button" className="button secondary" disabled={busy || cooldown > 0} onClick={() => void resend()}>{cooldown ? `RESEND OTP IN ${cooldown}s` : "RESEND OTP"}</button>
+    <button type="button" className="button secondary" disabled={busy || cooldown > 0 || activationExpired} onClick={() => void resend()}>{cooldown ? `RESEND OTP IN ${cooldown}s` : "RESEND OTP"}</button>
     {error && <p className="auth-error" role="alert">{error}</p>}
-    <button className="button primary email-login-submit" disabled={busy}>{busy ? "VERIFYING…" : "VERIFY OTP & ENTER PORTAL"}</button>
+    <button className="button primary email-login-submit" disabled={busy || activationExpired}>{busy ? "VERIFYING…" : "VERIFY OTP & ENTER PORTAL"}</button>
     <Link className="pilot-register-link" href="/login">Back to sign in</Link>
   </form>;
 }

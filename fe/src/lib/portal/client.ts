@@ -225,22 +225,10 @@ export function rejectMission(missionId: string, reason: string, updateRequestId
   });
 }
 
-export async function getMission(id: string, signal?: AbortSignal): Promise<MissionDetail> {
-  let result: Partial<MissionDetail> & Pick<MissionDetail, "id" | "name" | "status">;
-  try {
-    result = await api<Partial<MissionDetail> & Pick<MissionDetail, "id" | "name" | "status">>(`/missions/${encodeURIComponent(id)}`, { signal });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    if (error instanceof SyntaxError || (error instanceof ApiError && (error.status === 403 || error.status === 404))) {
-      const summary = (await getPilotMissions()).find(mission => mission.id === id);
-      if (summary) return summary;
-      throw new Error("Mission details are not available from the backend yet.");
-    }
-    throw error;
-  }
-  if (!result?.id || !result.name || !Array.isArray(result.waypoints)) {
-    throw new Error("Mission details are not available from the backend yet.");
-  }
+type MissionDetailPayload = Partial<MissionDetail> & Pick<MissionDetail, "id" | "name" | "status">;
+
+function normalizeMissionDetail(result: MissionDetailPayload): MissionDetail | null {
+  if (!result?.id || !result.name || !Array.isArray(result.waypoints)) return null;
   return {
     ...result,
     id: result.id,
@@ -268,6 +256,39 @@ export async function getMission(id: string, signal?: AbortSignal): Promise<Miss
       actionType: point.actionType ?? "FlyThrough",
     })),
   };
+}
+
+export async function getMissionRouteSnapshot(id: string, signal?: AbortSignal): Promise<MissionDetail | null> {
+  try {
+    const result = await api<MissionDetailPayload>(
+      `/missions/${encodeURIComponent(id)}`,
+      signal ? { signal } : undefined,
+    );
+    return normalizeMissionDetail(result);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return null;
+  }
+}
+
+export async function getMission(id: string, signal?: AbortSignal): Promise<MissionDetail> {
+  let result: MissionDetailPayload;
+  try {
+    result = await api<MissionDetailPayload>(`/missions/${encodeURIComponent(id)}`, { signal });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (error instanceof SyntaxError || (error instanceof ApiError && (error.status === 403 || error.status === 404))) {
+      const summary = (await getPilotMissions()).find(mission => mission.id === id);
+      if (summary) return summary;
+      throw new Error("Mission details are not available from the backend yet.");
+    }
+    throw error;
+  }
+  const normalized = normalizeMissionDetail(result);
+  if (!normalized) {
+    throw new Error("Mission details are not available from the backend yet.");
+  }
+  return normalized;
 }
 
 type UavApiRecord = Partial<AssignedUav> & Pick<AssignedUav, "id" | "code" | "name" | "status">;
@@ -416,8 +437,11 @@ export function getOperationalAnalytics(filters: Pick<FlightHistoryFilters, "uav
   return api<OperationalAnalytics>(`/flight-history/analytics${query ? `?${query}` : ""}`);
 }
 
-export function getFlightTelemetry(missionId: string): Promise<FlightTelemetryPoint[]> {
-  return api<FlightTelemetryPoint[]>(`/flight-history/${encodeURIComponent(missionId)}/telemetry`);
+export function getFlightTelemetry(missionId: string, signal?: AbortSignal): Promise<FlightTelemetryPoint[]> {
+  return api<FlightTelemetryPoint[]>(
+    `/flight-history/${encodeURIComponent(missionId)}/telemetry`,
+    signal ? { signal } : undefined,
+  );
 }
 
 export function getPostFlightReportTelemetry(
@@ -431,8 +455,11 @@ export function getPostFlightReportTelemetry(
   );
 }
 
-export function getPostFlightReport(missionId: string): Promise<PostFlightReport> {
-  return api<PostFlightReport>(`/flight-history/${encodeURIComponent(missionId)}/report`);
+export function getPostFlightReport(missionId: string, signal?: AbortSignal): Promise<PostFlightReport> {
+  return api<PostFlightReport>(
+    `/flight-history/${encodeURIComponent(missionId)}/report`,
+    signal ? { signal } : undefined,
+  );
 }
 
 export function getPostFlightReportRevisions(missionId: string): Promise<PostFlightReport[]> {

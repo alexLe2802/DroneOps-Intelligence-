@@ -14,3 +14,13 @@ test("analytics drill-down retains date/UAV/mission while excluding unrelated hi
   assert.deepEqual([...source.keys()],["fromDate","toDate","uavId","missionId"]);
   assert.equal(source.get("missionId"),"mission");
 });
+test("flight history places Operational analytics before Flight registry for Cancelled status just like Completed, Aborted and Failed",async()=>{
+  const historyClient=await readFile(new URL("../src/app/portal/flight-history/flight-history-client.tsx",import.meta.url),"utf8");
+  assert.match(historyClient,/const showRegistryFirst\s*=\s*!!params\.get\("missionId"\);/);
+  assert.doesNotMatch(historyClient,/showRegistryFirst[\s\S]*Cancelled/);
+  const filtersEnd=historyClient.indexOf("</form>");
+  const registryFirstIdx=historyClient.indexOf("{showRegistryFirst && registrySection}");
+  const analyticsIdx=historyClient.indexOf("<AnalyticsDetails");
+  const registryAfterIdx=historyClient.indexOf("{!showRegistryFirst && registrySection}");
+  assert.ok(filtersEnd>=0 && registryFirstIdx>filtersEnd && analyticsIdx>registryFirstIdx && registryAfterIdx>analyticsIdx);
+});

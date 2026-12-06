@@ -5,11 +5,12 @@ import ts from "typescript";
 
 const compile = source => `data:text/javascript;base64,${Buffer.from(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText).toString("base64")}`;
 const server = new URL("../node_modules/next/server.js", import.meta.url).href;
+const activation = compile((await readFile(new URL("../src/lib/auth/pending-activation.ts", import.meta.url), "utf8")).replace('import "server-only";', ""));
 
 async function loadProxy(role = "uav_operator") {
   let source = await readFile(new URL("../src/app/api/[...path]/route.ts", import.meta.url), "utf8");
   source = source
-    .replace(/^import .*pending-activation.*;$/m, 'const activationCookie="activation"; const clearActivation=()=>{}; const getActivation=()=>null; const createActivation=()=>"fixture";')
+    .replace('"@/lib/auth/pending-activation"', JSON.stringify(activation))
     .replace('"next/server"', JSON.stringify(server))
     .replace(/^import .*auth\/server.*;$/m, `const accessCookie="droneops_access"; const backendUrl=()=>"http://backend.test"; const sessionFromToken=async()=>({account:{id:"pilot-id",email:"pilot@gmail.com",displayName:"Pilot",role:${JSON.stringify(role)},isActive:true},expiresAt:"2026-12-01T00:00:00Z"});`);
   return import(compile(source));
