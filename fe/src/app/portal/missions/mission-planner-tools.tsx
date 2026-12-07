@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import {
+  downloadMissionPlan,
   downloadMissionWaypoints,
   formatMissionPlannerHome,
   resolveMissionHome,
@@ -17,6 +18,7 @@ type MissionPlannerToolsProps = {
   averageSpeedMetersPerSecond?: number | null;
   waypoints: MissionWaypoint[];
   compact?: boolean;
+  showQgcPlan?: boolean;
 };
 
 let lastAnnouncement = "";
@@ -34,6 +36,7 @@ export default function MissionPlannerTools({
   averageSpeedMetersPerSecond,
   waypoints,
   compact = false,
+  showQgcPlan = false,
 }: MissionPlannerToolsProps) {
   const home = useMemo(() => resolveMissionHome(waypoints), [waypoints]);
   const homeText = useMemo(() => formatMissionPlannerHome(home), [home]);
@@ -93,6 +96,21 @@ export default function MissionPlannerTools({
     }
   }
 
+  function handleExportPlan() {
+    try {
+      downloadMissionPlan({
+        id: missionId,
+        name: missionName,
+        altitudeReference,
+        averageSpeedMetersPerSecond,
+        waypoints,
+      });
+      showStatus("Exported .plan", false, "idle");
+    } catch {
+      showStatus("Export failed", true, "idle");
+    }
+  }
+
   return (
     <div className={compact ? styles.compact : styles.bar}>
       {!compact && (
@@ -109,6 +127,17 @@ export default function MissionPlannerTools({
         <Download size={14} aria-hidden="true" />
         Export .waypoints
       </button>
+      {showQgcPlan && (
+        <button
+          type="button"
+          className={styles.button}
+          onClick={handleExportPlan}
+          title="Download QGroundControl .plan file (Plan -> File -> Open)"
+        >
+          <Download size={14} aria-hidden="true" />
+          Export .plan
+        </button>
+      )}
       <span className={styles.copyWrap}>
         <button
           type="button"

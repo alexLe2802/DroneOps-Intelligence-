@@ -1,7 +1,7 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { getUavReviews, setManagedUavStatus } from "@/lib/portal/client";
 import type { CreateUavRequest, UavReviewState } from "@/lib/portal/types";
 import { formatVietnamDate } from "@/lib/portal/vietnam-time";
@@ -21,6 +21,7 @@ const date = (value: string | null) => value ? formatVietnamDate(value) : "Not r
 type Action = "approve" | "reject" | "activate" | "deactivate";
 
 export default function UavReviewPanel({ uavId, manager = false, onDecision }: { uavId: string; manager?: boolean; onDecision?: () => void }) {
+  const tableCaptionId = useId();
   const [state, setState] = useState<UavReviewState | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,6 +51,11 @@ export default function UavReviewPanel({ uavId, manager = false, onDecision }: {
   const canDeactivate = state?.status === "Active";
   const canReactivate = state?.status === "Inactive" && state.hasApprovedInformation;
   const hasManagerActions = reviewable || canDeactivate || canReactivate;
+  const hasFieldChanges = state?.pending ? fields.some(([key]) => state.current[key] !== state.pending!.proposed[key]) : false;
+  const isInitialRegistration = Boolean(state?.pending && !state.hasApprovedInformation && !hasFieldChanges);
+  const showProposedDocRow = Boolean(
+    state?.pending && (state.hasApprovedInformation || state.pending.proposed.manufacturerDocumentId !== state.current.manufacturerDocumentId)
+  );
   return <section className={styles.panel}>
     <header><div><span className={styles.eyebrow}>APPROVAL & OPERATIONS</span><h3>UAV information review</h3></div><button type="button" disabled={busy} onClick={reload}>Reload review</button></header>
     {notice && <p role="status">{notice}</p>}
@@ -63,7 +69,7 @@ export default function UavReviewPanel({ uavId, manager = false, onDecision }: {
           </div>
           {documentLink(state.current.manufacturerDocumentId)}
         </div>
-        {state.pending && <div className={styles.docRow}><span>Proposed replacement document</span>{documentLink(state.pending.proposed.manufacturerDocumentId)}</div>}
+        {showProposedDocRow && state.pending && <div className={styles.docRow}><span>Proposed replacement document</span>{documentLink(state.pending.proposed.manufacturerDocumentId)}</div>}
       </div>
       <div className={styles.statusRow}>
         <span className={styles.statusLabel}>Operational status</span>
@@ -72,11 +78,21 @@ export default function UavReviewPanel({ uavId, manager = false, onDecision }: {
       </div>
       {state.pending ? <>
         <p className={styles.pendingMeta}>Pending {state.pending.kind} · Submitted by <strong>{state.pending.submittedByName || "Operator"}</strong> · {date(state.pending.submittedAt)}</p>
-        <div className={styles.table} tabIndex={0} role="region" aria-label="Current and proposed UAV information"><table>
-          <caption>Current information compared with proposal</caption>
-          <thead><tr><th scope="col">Field</th><th scope="col">{state.hasApprovedInformation ? "Approved current" : "Current registration"}</th><th scope="col">Proposed</th></tr></thead>
-          <tbody>{fields.map(([key, label]) => <tr key={key}><th scope="row">{label}</th><td>{display(state.current[key])}</td><td>{display(state.pending!.proposed[key])}{state.current[key] !== state.pending!.proposed[key] && <strong className={styles.changed}>Changed</strong>}</td></tr>)}</tbody>
-        </table></div>
+        <div className={styles.table} tabIndex={0} role="region" aria-labelledby={tableCaptionId}>
+          {isInitialRegistration ? (
+            <table className={styles.singleColumn}>
+              <caption id={tableCaptionId}>Submitted registration information</caption>
+              <thead><tr><th scope="col">Field</th><th scope="col">Submitted value</th></tr></thead>
+              <tbody>{fields.map(([key, label]) => <tr key={key}><th scope="row">{label}</th><td>{display(state.pending!.proposed[key])}</td></tr>)}</tbody>
+            </table>
+          ) : (
+            <table>
+              <caption id={tableCaptionId}>Current information compared with proposal</caption>
+              <thead><tr><th scope="col">Field</th><th scope="col">{state.hasApprovedInformation ? "Approved current" : "Current registration"}</th><th scope="col">Proposed</th></tr></thead>
+              <tbody>{fields.map(([key, label]) => <tr key={key}><th scope="row">{label}</th><td>{display(state.current[key])}</td><td>{display(state.pending!.proposed[key])}{state.current[key] !== state.pending!.proposed[key] && <strong className={styles.changed}>Changed</strong>}</td></tr>)}</tbody>
+            </table>
+          )}
+        </div>
       </> : <p className={styles.empty}>No pending information proposal.</p>}
       <p className={styles.hint}>Changes are blocked during active flight.</p>
       {manager && hasManagerActions && <div className={styles.confirm}>

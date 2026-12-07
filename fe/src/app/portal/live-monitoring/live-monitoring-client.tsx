@@ -401,6 +401,7 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
               altitudeReference={mission.altitudeReference}
               averageSpeedMetersPerSecond={mission.averageSpeedMetersPerSecond}
               waypoints={mission.waypoints}
+              showQgcPlan={Boolean(mission.automaticFlightRequested)}
             />
           </div>
         )}
