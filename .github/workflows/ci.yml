@@ -88,7 +88,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ci-tools"
           "$RUNNER_TEMP/ci-tools/bin/python" -m pip install --disable-pip-version-check PyYAML==6.0.3 jsonschema==4.25.1
           "$RUNNER_TEMP/ci-tools/bin/python" scripts/ci/render_smoke.py
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.changes.outputs.frontend == 'true'
         with:
           node-version: 24
@@ -170,7 +170,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
