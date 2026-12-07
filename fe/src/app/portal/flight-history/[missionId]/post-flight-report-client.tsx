@@ -274,7 +274,7 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
             <b>{coverageText}</b>
           </header>
           <FlightPathMap telemetry={samples} uavCode={activeReport.uavCode} planned={activeExecutionRoute} evidence={provenance} />
-          {provenance.kind !== "exact" && (
+          {provenance.kind !== "exact" && provenance.kind !== "reconstructed" && (
             <div className={`${styles.evidenceNotice} ${styles[`evidence_${provenance.kind}`] ?? ""}`} role="status">
               <b>{provenance.badge}</b>
               <span>{provenance.headline}. {provenance.detail}</span>
