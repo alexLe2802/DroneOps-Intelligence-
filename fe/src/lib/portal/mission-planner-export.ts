@@ -308,8 +308,245 @@ export function buildQgcWaypoints(input: MissionPlannerExportInput): string {
   return lines.join("\n") + "\n";
 }
 
-export function buildWaypointsFilename(name?: string | null, id?: string | null): string {
+const MAV_AUTOPILOT_ARDUPILOTMEGA = 3;
+const MAV_TYPE_QUADROTOR = 2;
+
+const QGC_ALTITUDE_MODE_RELATIVE = 1;
+const QGC_ALTITUDE_MODE_ABSOLUTE = 2;
+
+export type QgcPlanSimpleItem = {
+  AMSLAltAboveTerrain?: null;
+  Altitude?: number;
+  AltitudeMode?: number;
+  autoContinue: boolean;
+  command: number;
+  doJumpId: number;
+  frame: number;
+  params: [
+    number | null,
+    number | null,
+    number | null,
+    number | null,
+    number | null,
+    number | null,
+    number | null,
+  ];
+  type: "SimpleItem";
+};
+
+export type QgcPlanDocument = {
+  fileType: "Plan";
+  geoFence: {
+    circles: unknown[];
+    polygons: unknown[];
+    version: 2;
+  };
+  groundStation: "QGroundControl";
+  mission: {
+    cruiseSpeed: number;
+    firmwareType: number;
+    globalPlanAltitudeMode: number;
+    hoverSpeed: number;
+    items: QgcPlanSimpleItem[];
+    plannedHomePosition: [number, number, number];
+    vehicleType: number;
+    version: 2;
+  };
+  rallyPoints: {
+    points: unknown[];
+    version: 2;
+  };
+  version: 1;
+};
+
+/**
+ * Generates a QGroundControl JSON `.plan` document (fileType: "Plan", version: 1).
+ * Uses MAV_FRAME_GLOBAL (AltitudeMode 2) for MSL missions and MAV_FRAME_GLOBAL_RELATIVE_ALT
+ * (AltitudeMode 1) for Relative/AGL missions.
+ */
+export function buildQgcPlan(input: MissionPlannerExportInput): QgcPlanDocument {
+  const ordered = sortedWaypoints(input.waypoints);
+  const home = resolveMissionHome(ordered);
+  if (!home || ordered.length === 0) {
+    throw new Error("Mission has no valid waypoints to export.");
+  }
+
+  const isMsl = input.altitudeReference?.toUpperCase() === "MSL";
+  const navFrame = isMsl ? MAV_FRAME_GLOBAL : MAV_FRAME_GLOBAL_RELATIVE_ALT;
+  const altitudeMode = isMsl ? QGC_ALTITUDE_MODE_ABSOLUTE : QGC_ALTITUDE_MODE_RELATIVE;
+
+  const defaultSpeed =
+    typeof input.averageSpeedMetersPerSecond === "number" &&
+    Number.isFinite(input.averageSpeedMetersPerSecond) &&
+    input.averageSpeedMetersPerSecond > 0
+      ? input.averageSpeedMetersPerSecond
+      : null;
+
+  const items: QgcPlanSimpleItem[] = [];
+  let doJumpId = 1;
+  let activeSpeed: number | null = null;
+  let speedEmitted = false;
+  let previousPoint: { latitude: number; longitude: number } | null = null;
+
+  const emitSpeed = (speed: number) => {
+    items.push({
+      autoContinue: true,
+      command: MAV_CMD_DO_CHANGE_SPEED,
+      doJumpId: doJumpId++,
+      frame: MAV_FRAME_MISSION,
+      params: [1, speed, -1, 0, 0, 0, 0],
+      type: "SimpleItem",
+    });
+    activeSpeed = speed;
+    speedEmitted = true;
+  };
+
+  for (let i = 0; i < ordered.length; i += 1) {
+    const wp = ordered[i];
+    const alt = typeof wp.altitude === "number" && Number.isFinite(wp.altitude) ? wp.altitude : 0;
+    const hold =
+      typeof wp.navigation?.holdTimeSeconds === "number" &&
+      Number.isFinite(wp.navigation.holdTimeSeconds) &&
+      wp.navigation.holdTimeSeconds > 0
+        ? wp.navigation.holdTimeSeconds
+        : 0;
+    const acceptRadius =
+      typeof wp.navigation?.acceptanceRadiusMeters === "number" &&
+      Number.isFinite(wp.navigation.acceptanceRadiusMeters) &&
+      wp.navigation.acceptanceRadiusMeters > 0
+        ? wp.navigation.acceptanceRadiusMeters
+        : 0;
+    const passRadius =
+      typeof wp.navigation?.passRadiusMeters === "number" &&
+      Number.isFinite(wp.navigation.passRadiusMeters)
+        ? wp.navigation.passRadiusMeters
+        : 0;
+    const yaw =
+      typeof wp.navigation?.yawDegrees === "number" && Number.isFinite(wp.navigation.yawDegrees)
+        ? wp.navigation.yawDegrees
+        : null;
+    const wpSpeed =
+      typeof wp.navigation?.speedMetersPerSecond === "number" &&
+      Number.isFinite(wp.navigation.speedMetersPerSecond) &&
+      wp.navigation.speedMetersPerSecond > 0
+        ? wp.navigation.speedMetersPerSecond
+        : null;
+
+    if (wp.actionType === "TakeOff") {
+      items.push({
+        AMSLAltAboveTerrain: null,
+        Altitude: alt,
+        AltitudeMode: altitudeMode,
+        autoContinue: true,
+        command: MAV_CMD_NAV_TAKEOFF,
+        doJumpId: doJumpId++,
+        frame: navFrame,
+        params: [0, 0, 0, yaw, wp.latitude, wp.longitude, alt],
+        type: "SimpleItem",
+      });
+      previousPoint = { latitude: wp.latitude, longitude: wp.longitude };
+      if (!speedEmitted && (wpSpeed ?? defaultSpeed) !== null) {
+        emitSpeed((wpSpeed ?? defaultSpeed)!);
+      }
+      continue;
+    }
+
+    if (!speedEmitted && (wpSpeed ?? defaultSpeed) !== null) {
+      emitSpeed((wpSpeed ?? defaultSpeed)!);
+    } else if (wpSpeed !== null && wpSpeed !== activeSpeed) {
+      emitSpeed(wpSpeed);
+    }
+
+    if (wp.actionType === "Land") {
+      items.push({
+        AMSLAltAboveTerrain: null,
+        Altitude: 0,
+        AltitudeMode: altitudeMode,
+        autoContinue: true,
+        command: MAV_CMD_NAV_LAND,
+        doJumpId: doJumpId++,
+        frame: navFrame,
+        params: [0, 0, 0, yaw, wp.latitude, wp.longitude, 0],
+        type: "SimpleItem",
+      });
+      previousPoint = { latitude: wp.latitude, longitude: wp.longitude };
+      continue;
+    }
+
+    if (wp.actionType === "Return") {
+      if (!samePoint(previousPoint, wp)) {
+        items.push({
+          AMSLAltAboveTerrain: null,
+          Altitude: alt,
+          AltitudeMode: altitudeMode,
+          autoContinue: true,
+          command: MAV_CMD_NAV_WAYPOINT,
+          doJumpId: doJumpId++,
+          frame: navFrame,
+          params: [hold, acceptRadius, passRadius, yaw, wp.latitude, wp.longitude, alt],
+          type: "SimpleItem",
+        });
+      }
+      items.push({
+        autoContinue: true,
+        command: MAV_CMD_NAV_RETURN_TO_LAUNCH,
+        doJumpId: doJumpId++,
+        frame: MAV_FRAME_MISSION,
+        params: [0, 0, 0, 0, 0, 0, 0],
+        type: "SimpleItem",
+      });
+      previousPoint = { latitude: home.latitude, longitude: home.longitude };
+      continue;
+    }
+
+    const effectiveHold = wp.actionType === "Hover" ? (hold > 0 ? hold : 5) : hold;
+    items.push({
+      AMSLAltAboveTerrain: null,
+      Altitude: alt,
+      AltitudeMode: altitudeMode,
+      autoContinue: true,
+      command: MAV_CMD_NAV_WAYPOINT,
+      doJumpId: doJumpId++,
+      frame: navFrame,
+      params: [effectiveHold, acceptRadius, passRadius, yaw, wp.latitude, wp.longitude, alt],
+      type: "SimpleItem",
+    });
+    previousPoint = { latitude: wp.latitude, longitude: wp.longitude };
+  }
+
+  return {
+    fileType: "Plan",
+    geoFence: {
+      circles: [],
+      polygons: [],
+      version: 2,
+    },
+    groundStation: "QGroundControl",
+    mission: {
+      cruiseSpeed: defaultSpeed ?? 15,
+      firmwareType: MAV_AUTOPILOT_ARDUPILOTMEGA,
+      globalPlanAltitudeMode: altitudeMode,
+      hoverSpeed: defaultSpeed ?? 5,
+      items,
+      plannedHomePosition: [home.latitude, home.longitude, home.altitudeMslMeters ?? 0],
+      vehicleType: MAV_TYPE_QUADROTOR,
+      version: 2,
+    },
+    rallyPoints: {
+      points: [],
+      version: 2,
+    },
+    version: 1,
+  };
+}
+
+export function serializeQgcPlan(input: MissionPlannerExportInput): string {
+  return JSON.stringify(buildQgcPlan(input), null, 2) + "\n";
+}
+
+function buildExportBaseName(name?: string | null, id?: string | null): string {
   const slug = (name ?? "")
+    .replace(/[đĐ]/g, "d")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
@@ -317,14 +554,19 @@ export function buildWaypointsFilename(name?: string | null, id?: string | null)
     .replace(/^-+|-+$/g, "")
     .slice(0, 48);
   const shortId = (id ?? "").replace(/[^a-z0-9]/gi, "").slice(0, 8).toLowerCase();
-  const base = [slug || "mission", shortId].filter(Boolean).join("-");
-  return `${base}.waypoints`;
+  return [slug || "mission", shortId].filter(Boolean).join("-");
 }
 
-export function downloadMissionWaypoints(input: MissionPlannerExportInput): string {
-  const content = buildQgcWaypoints(input);
-  const filename = buildWaypointsFilename(input.name, input.id);
-  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+export function buildWaypointsFilename(name?: string | null, id?: string | null): string {
+  return `${buildExportBaseName(name, id)}.waypoints`;
+}
+
+export function buildPlanFilename(name?: string | null, id?: string | null): string {
+  return `${buildExportBaseName(name, id)}.plan`;
+}
+
+function triggerFileDownload(content: string, filename: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -334,5 +576,18 @@ export function downloadMissionWaypoints(input: MissionPlannerExportInput): stri
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadMissionWaypoints(input: MissionPlannerExportInput): string {
+  const content = buildQgcWaypoints(input);
+  const filename = buildWaypointsFilename(input.name, input.id);
+  triggerFileDownload(content, filename, "text/plain;charset=utf-8");
+  return filename;
+}
+
+export function downloadMissionPlan(input: MissionPlannerExportInput): string {
+  const content = serializeQgcPlan(input);
+  const filename = buildPlanFilename(input.name, input.id);
+  triggerFileDownload(content, filename, "application/json;charset=utf-8");
   return filename;
 }

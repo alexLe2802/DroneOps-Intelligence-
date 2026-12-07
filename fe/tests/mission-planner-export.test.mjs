@@ -9,7 +9,10 @@ const {
   resolveMissionHome,
   formatMissionPlannerHome,
   buildQgcWaypoints,
+  buildQgcPlan,
+  serializeQgcPlan,
   buildWaypointsFilename,
+  buildPlanFilename,
 } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
 
 function parseRows(text) {
@@ -123,4 +126,84 @@ test('buildWaypointsFilename sanitizes Vietnamese/special characters', () => {
     'nhiem-vu-khao-sat-1-12345678.waypoints',
   );
   assert.equal(buildWaypointsFilename('', ''), 'mission.waypoints');
+});
+
+test('buildQgcPlan exports QGroundControl Plan v1 with TakeOff, speed, Hover, FlyThrough, and Return (RTL)', () => {
+  const plan = buildQgcPlan({
+    name: 'Auto Survey',
+    altitudeReference: 'Relative',
+    averageSpeedMetersPerSecond: 6,
+    waypoints: [
+      { sequenceOrder: 3, latitude: 10.842, longitude: 106.742, altitude: 35, actionType: 'Hover', navigation: { holdTimeSeconds: 8 } },
+      { sequenceOrder: 1, latitude: 10.84, longitude: 106.74, altitude: 25, actionType: 'TakeOff', navigation: { plannedHome: { latitude: 10.84, longitude: 106.74, altitudeMslMeters: 12 } } },
+      { sequenceOrder: 2, latitude: 10.841, longitude: 106.741, altitude: 35, actionType: 'FlyThrough' },
+      { sequenceOrder: 4, latitude: 10.843, longitude: 106.743, altitude: 35, actionType: 'Return' },
+    ],
+  });
+
+  assert.equal(plan.fileType, 'Plan');
+  assert.equal(plan.version, 1);
+  assert.equal(plan.groundStation, 'QGroundControl');
+  assert.equal(plan.mission.version, 2);
+  assert.equal(plan.mission.firmwareType, 3);
+  assert.equal(plan.mission.vehicleType, 2);
+  assert.equal(plan.mission.globalPlanAltitudeMode, 1);
+  assert.equal(plan.mission.hoverSpeed, 6);
+  assert.deepEqual(plan.mission.plannedHomePosition, [10.84, 106.74, 12]);
+  assert.deepEqual(plan.geoFence, { circles: [], polygons: [], version: 2 });
+  assert.deepEqual(plan.rallyPoints, { points: [], version: 2 });
+
+  const { items } = plan.mission;
+  assert.equal(items.length, 6);
+  // 1: TakeOff (22)
+  assert.equal(items[0].doJumpId, 1);
+  assert.equal(items[0].command, 22);
+  assert.equal(items[0].frame, 3);
+  assert.equal(items[0].Altitude, 25);
+  assert.equal(items[0].AltitudeMode, 1);
+  assert.deepEqual(items[0].params, [0, 0, 0, null, 10.84, 106.74, 25]);
+  // 2: DO_CHANGE_SPEED (178)
+  assert.equal(items[1].doJumpId, 2);
+  assert.equal(items[1].command, 178);
+  assert.equal(items[1].frame, 2);
+  assert.deepEqual(items[1].params, [1, 6, -1, 0, 0, 0, 0]);
+  // 3: FlyThrough -> NAV_WAYPOINT (16)
+  assert.equal(items[2].doJumpId, 3);
+  assert.equal(items[2].command, 16);
+  assert.equal(items[2].params[0], 0);
+  // 4: Hover -> NAV_WAYPOINT (16) with hold 8s
+  assert.equal(items[3].doJumpId, 4);
+  assert.equal(items[3].command, 16);
+  assert.equal(items[3].params[0], 8);
+  // 5: Return coordinate waypoint (16) + 6: RTL (20)
+  assert.equal(items[4].doJumpId, 5);
+  assert.equal(items[4].command, 16);
+  assert.equal(items[4].params[4], 10.843);
+  assert.equal(items[5].doJumpId, 6);
+  assert.equal(items[5].command, 20);
+  assert.equal(items[5].frame, 2);
+});
+
+test('buildQgcPlan supports MSL altitude mode, Land action, and JSON serialization', () => {
+  const jsonText = serializeQgcPlan({
+    name: 'Nhiệm vụ tự động #2',
+    id: 'abcdef12-3456-7890',
+    altitudeReference: 'MSL',
+    waypoints: [
+      { sequenceOrder: 1, latitude: 10.84, longitude: 106.74, altitude: 50, actionType: 'TakeOff' },
+      { sequenceOrder: 2, latitude: 10.841, longitude: 106.741, altitude: 50, actionType: 'Land' },
+    ],
+  });
+  const parsed = JSON.parse(jsonText);
+  assert.equal(parsed.mission.globalPlanAltitudeMode, 2);
+  assert.equal(parsed.mission.items[0].frame, 0);
+  assert.equal(parsed.mission.items[0].AltitudeMode, 2);
+  assert.equal(parsed.mission.items[1].command, 21);
+  assert.equal(parsed.mission.items[1].frame, 0);
+  assert.equal(parsed.mission.items[1].Altitude, 0);
+  assert.equal(
+    buildPlanFilename('Nhiệm vụ tự động #2', 'abcdef12-3456-7890'),
+    'nhiem-vu-tu-dong-2-abcdef12.plan',
+  );
+  assert.equal(buildPlanFilename('', ''), 'mission.plan');
 });

@@ -98,10 +98,12 @@
 .actions { display: flex; flex-wrap: wrap; gap: 10px; padding-block: 12px; }
 .table { overflow: auto; max-inline-size: 100%; max-block-size: 420px; border: 1px solid var(--outline-variant); border-radius: 8px; background: #ffffff; margin-block: 14px; }
 .table table { border-collapse: separate; border-spacing: 0; table-layout: fixed; min-inline-size: 420px; inline-size: 100%; }
+.table table.singleColumn { min-inline-size: 0; }
+.table table.singleColumn th:first-child { inline-size: 38%; }
 .table caption { text-align: start; padding: 12px; font-size: 13px; font-weight: 600; color: var(--color-ink); background: var(--surface-low); }
 .table th, .table td { padding: 11px 12px; border-block-end: 1px solid var(--outline-variant); text-align: start; font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; vertical-align: top; }
 .table thead { position: sticky; inset-block-start: 0; z-index: 1; background: var(--surface-container); font: 700 12px var(--font-mono); color: var(--color-muted); }
-.table tbody th { background: #ffffff; font-weight: 600; }
+.table tbody th { position: sticky; inset-inline-start: 0; background: #ffffff; font-weight: 600; }
 .changed { display: inline-block; margin-block-start: 4px; padding: 2px 8px; background: var(--warning-bg); border: 1px solid var(--warning-border); border-radius: 999px; color: var(--color-warning); font-size: 11px; font-weight: 700; }
 .confirm { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 14px; padding: 16px; border: 1px solid var(--outline); border-radius: 8px; background: #ffffff; }
 .confirm h4, .confirm p, .confirm label { flex-basis: 100%; margin: 0; }
