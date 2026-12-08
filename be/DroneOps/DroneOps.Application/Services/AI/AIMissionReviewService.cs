@@ -431,7 +431,7 @@ public class AIMissionReviewService : IAIMissionReviewService
             {
                 generationConfig["thinkingConfig"] = new
                 {
-                    thinkingLevel = _model.Contains("flash", StringComparison.OrdinalIgnoreCase) ? "minimal" : "low"
+                    thinkingLevel = "low"
                 };
             }
 
