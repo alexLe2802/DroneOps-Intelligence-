@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { addBasemap } from "@/lib/maps/basemap";
+import { plannedRouteStyle } from "@/lib/maps/flight-route-style";
 import type * as Leaflet from "leaflet";
 import type { MissionTelemetry, MissionWaypoint } from "@/lib/portal/types";
 import { hasTelemetryPosition } from "@/lib/portal/telemetry-position";
@@ -119,7 +120,7 @@ export default function LiveMap({ missionId, telemetry, waypoints, sequence, rec
       if (validWaypoints.length > 1) {
         const positions = validWaypoints.map(point => [point.latitude, point.longitude] as Leaflet.LatLngTuple);
         if (validWaypoints.at(-1)?.actionType === "Return") positions.push([validWaypoints[0].latitude, validWaypoints[0].longitude]);
-        routeLayersRef.current.push(L.polyline(positions, { color: "#1754a1", weight: 3, opacity: .82, dashArray: "8 7" }).addTo(map));
+        routeLayersRef.current.push(L.polyline(positions, plannedRouteStyle).addTo(map));
         const completed = positions.slice(0, Math.min(Math.max(sequence, 1), positions.length));
         if (completed.length > 1) routeLayersRef.current.push(L.polyline(completed, { color: "#16a34a", weight: 4, opacity: .95 }).addTo(map));
       }

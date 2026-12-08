@@ -457,7 +457,7 @@ export type PostFlightTelemetryEvidence = {
   samples: FlightTelemetryPoint[];
 };
 export type PostFlightReport = {
-  executionRoute?: { planHash: string; startedAt: string; altitudeReference: string | null; waypoints: Array<{ sequenceOrder: number; latitude: number; longitude: number; altitude: number | null }> } | null;
+  executionRoute?: { planHash: string; startedAt: string; altitudeReference: string | null; waypoints: Array<{ sequenceOrder: number; latitude: number; longitude: number; altitude: number | null; actionType?: string | null }> } | null;
   reportId: string; missionId: string; missionName: string; missionDescription: string | null;
   status: string; generationStatus: string; revision: number; isCurrent: boolean;
   coveredTelemetryFrom: string | null; coveredTelemetryThrough: string | null;

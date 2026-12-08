@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MissionLocation } from "./mission-location";
 import { addBasemap, MAX_MAP_ZOOM } from "@/lib/maps/basemap";
+import { plannedRouteStyle, waypointIcon } from "@/lib/maps/flight-route-style";
 import type * as Leaflet from "leaflet";
 import { fenceDistance } from "@/lib/maps/mission-fences";
 import { describeGeofence } from "@/lib/maps/geofences";
@@ -121,7 +122,7 @@ export default function MissionMap({ showUserLocation = false, waypoints, geofen
       markersRef.current = waypoints.map((point, index) => {
         const marker = L.marker([point.latitude, point.longitude], {
           draggable: !readOnly,
-          icon: L.divIcon({ className: "waypoint-marker-shell", html: `<span class="waypoint-marker" ${findings?.some(f => f.waypointSequence === point.sequenceOrder) ? 'style="background:#ef3340;border-color:#ef3340"' : ""}><b>${index + 1}</b></span>`, iconSize: [28, 28], iconAnchor: [14, 28] }),
+          icon: waypointIcon(L, index + 1, findings?.some(f => f.waypointSequence === point.sequenceOrder)),
         }).bindTooltip(point.actionType === "TakeOff" ? "Takeoff/Home" : point.actionType === "Return" ? "Return/RTL · visit this point, then return to FC Home" : point.actionType).addTo(map);
         if (!readOnly) marker.on("dragend", () => { if (readOnlyRef.current) return; const value = marker.getLatLng(); onUpdateRef.current?.(index, { latitude: Number(value.lat.toFixed(6)), longitude: Number(value.lng.toFixed(6)) }); });
         return marker;
@@ -135,7 +136,7 @@ export default function MissionMap({ showUserLocation = false, waypoints, geofen
       if (waypoints.length > 1) {
         const positions: Leaflet.LatLngTuple[] = waypoints.map(point => [point.latitude, point.longitude]);
         if (waypoints.at(-1)?.actionType === "Return") positions.push([waypoints[0].latitude, waypoints[0].longitude]);
-        routeRef.current = L.polyline(positions, { color: "#1754a1", weight: 4, opacity: .95 }).addTo(map);
+        routeRef.current = L.polyline(positions, plannedRouteStyle).addTo(map);
       }
       for (const finding of findings ?? []) {
         if (finding.segmentFrom == null || finding.segmentTo == null) continue;

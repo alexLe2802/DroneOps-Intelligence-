@@ -5,6 +5,7 @@ import { formatCoordinatePair, hasValidCoordinates } from "@/lib/portal/incident
 import { buildRouteCorridorSegmentPolygons, type IncidentRoutePoint } from "@/lib/portal/incident-spatial";
 import type { FlightTelemetryPoint } from "@/lib/portal/types";
 import { addBasemap } from "@/lib/maps/basemap";
+import { plannedRouteStyle, recordedTrackStyle, waypointIcon } from "@/lib/maps/flight-route-style";
 import type * as Leaflet from "leaflet";
 import styles from "./incident-management.module.css";
 
@@ -247,7 +248,7 @@ function PositionedIncidentMap({
               pane: "routeCorridorPane",
               renderer: corridorRenderer,
               stroke: false,
-              fillColor: "#f59e0b",
+              fillColor: plannedRouteStyle.color,
               fillOpacity: 1,
               interactive: false,
             }).addTo(map),
@@ -257,26 +258,16 @@ function PositionedIncidentMap({
 
       if (plannedCoords.length >= 2) {
         layersRef.current.push(
-          L.polyline(plannedCoords, {
-            color: "#d97706",
-            weight: 3,
-            dashArray: "8 8",
-            opacity: 0.92,
-          }).bindTooltip((plannedRouteLabel || "Approved execution route").toUpperCase()).addTo(map),
+          L.polyline(plannedCoords, plannedRouteStyle).bindTooltip((plannedRouteLabel || "Approved execution route").toUpperCase()).addTo(map),
         );
-        validPlannedPoints.forEach((point, index) => {
-          const wpLabel = point.sequenceOrder != null ? `WP${point.sequenceOrder}` : `WP${index + 1}`;
-          layersRef.current.push(
-            L.circleMarker([point.latitude, point.longitude], {
-              radius: 3.5,
-              color: "#ffffff",
-              weight: 1.5,
-              fillColor: "#d97706",
-              fillOpacity: 0.95,
-            }).bindTooltip(wpLabel, { direction: "top" }).addTo(map),
-          );
-        });
       }
+      validPlannedPoints.forEach((point, index) => {
+        if (point.sequenceOrder == null) return;
+        layersRef.current.push(
+          L.marker([point.latitude, point.longitude], { icon: waypointIcon(L, index + 1) })
+            .bindTooltip(`Waypoint ${point.sequenceOrder}`).addTo(map),
+        );
+      });
 
       const rawSegments = flightTrackSegments ?? [];
       const totalTrackPoints = rawSegments.reduce((total, group) => total + group.length, 0);
@@ -292,12 +283,12 @@ function PositionedIncidentMap({
       if (trackCoords.length > 0) {
         for (const segmentCoords of segmentCoordsList) {
           const trackLayer = segmentCoords.length >= 2
-            ? L.polyline(segmentCoords, { color: "#1754a1", weight: 4, opacity: 0.92 })
+            ? L.polyline(segmentCoords, recordedTrackStyle)
             : L.circleMarker(segmentCoords[0], {
                 radius: 4,
                 color: "#ffffff",
                 weight: 1.5,
-                fillColor: "#1754a1",
+                fillColor: recordedTrackStyle.color,
                 fillOpacity: 0.95,
               });
           layersRef.current.push(trackLayer.addTo(map));

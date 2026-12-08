@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addBasemap } from "@/lib/maps/basemap";
+import { plannedRouteStyle, recordedTrackStyle, waypointIcon } from "@/lib/maps/flight-route-style";
 import type * as Leaflet from "leaflet";
 import type { FlightTelemetryPoint, PostFlightReport } from "@/lib/portal/types";
 import { buildTelemetryTrackSegments, hasValidTelemetryCoordinates, type TelemetryEvidenceProvenance } from "./debrief-telemetry";
@@ -93,14 +94,24 @@ export default function FlightPathMap({
           .map(point => [point.latitude!, point.longitude!] as Leaflet.LatLngTuple),
       ).filter(coords => coords.length > 0);
       const coordinates = segmentCoordsList.flat();
-      const plannedCoordinates = (planned?.waypoints ?? []).map(p => [p.latitude, p.longitude] as Leaflet.LatLngTuple);
-      if (plannedCoordinates.length) layersRef.current.push(L.polyline(plannedCoordinates, { color: "#d97706", weight: 3, dashArray: "8 8" }).bindTooltip("APPROVED EXECUTION ROUTE").addTo(map));
+      const waypoints = planned?.waypoints ?? [];
+      const plannedCoordinates = waypoints.map(p => [p.latitude, p.longitude] as Leaflet.LatLngTuple);
+      if (plannedCoordinates.length > 1) {
+        const positions = waypoints.at(-1)?.actionType === "Return"
+          ? [...plannedCoordinates, plannedCoordinates[0]]
+          : plannedCoordinates;
+        layersRef.current.push(L.polyline(positions, plannedRouteStyle).bindTooltip("APPROVED EXECUTION ROUTE").addTo(map));
+      }
+      plannedCoordinates.forEach((position, index) => {
+        layersRef.current.push(L.marker(position, { icon: waypointIcon(L, index + 1) })
+          .bindTooltip(`Waypoint ${waypoints[index].sequenceOrder}`).addTo(map));
+      });
       if (coordinates.length) {
         // Draw each GPS segment separately so gaps remain visible on the map.
         for (const segmentCoords of segmentCoordsList) {
           const layer = segmentCoords.length >= 2
-            ? L.polyline(segmentCoords, { color: "#1754a1", weight: 4, opacity: 0.95 })
-            : L.circleMarker(segmentCoords[0], { radius: 4, color: "#ffffff", weight: 1.5, fillColor: "#1754a1", fillOpacity: 0.95 });
+            ? L.polyline(segmentCoords, recordedTrackStyle)
+            : L.circleMarker(segmentCoords[0], { radius: 4, color: "#ffffff", weight: 1.5, fillColor: recordedTrackStyle.color, fillOpacity: 0.95 });
           layersRef.current.push(layer.addTo(map));
         }
         const start = L.circleMarker(coordinates[0], { radius: 7, color: "#ffffff", weight: 2.5, fillColor: "#16a34a", fillOpacity: 1 }).bindTooltip("FLIGHT START").addTo(map);

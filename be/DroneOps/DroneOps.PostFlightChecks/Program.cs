@@ -179,15 +179,15 @@ Check(report.ExecutionRoute is null, "legacy flight without execution snapshot d
 var execution = new MissionFlightExecution
 {
     MissionId=missionId,UavId=uavId,PlanHash="immutable-fixture",StartedAt=now.AddMinutes(-10),CompletedAt=now,
-    ApprovedPlanJson="""{"altitudeReference":"MSL","waypoints":[{"sequenceOrder":2,"latitude":12.1,"longitude":108.1,"altitude":40},{"sequenceOrder":1,"latitude":12,"longitude":108,"altitude":null}]}"""
+    ApprovedPlanJson="""{"altitudeReference":"MSL","waypoints":[{"sequenceOrder":2,"latitude":12.1,"longitude":108.1,"altitude":40,"actionType":"Return"},{"sequenceOrder":1,"latitude":12,"longitude":108,"altitude":null}]}"""
 };
 db.MissionFlightExecutions.Add(execution);
 var currentWaypoint = new Waypoint {Id=Guid.NewGuid(),MissionId=missionId,SequenceOrder=1,Latitude=20,Longitude=110};
 db.Waypoints.Add(currentWaypoint);
 await db.SaveChangesAsync();
 var route = (await service.GetReportByMissionIdAsync(missionId,pilotId,false)).ExecutionRoute;
-Check(route?.PlanHash=="immutable-fixture"&&route.AltitudeReference=="MSL"&&route.Waypoints[0].Latitude==12&&route.Waypoints[0].Altitude is null,
-    "report reads ordered immutable execution waypoints and missing altitude independently of the current plan");
+Check(route?.PlanHash=="immutable-fixture"&&route.AltitudeReference=="MSL"&&route.Waypoints[0].Latitude==12&&route.Waypoints[0].Altitude is null&&route.Waypoints[0].ActionType is null&&route.Waypoints[1].ActionType=="Return",
+    "report reads ordered immutable execution waypoints, nullable altitude and action independently of the current plan");
 db.Waypoints.Remove(currentWaypoint);
 var savedSnapshot = execution.ApprovedPlanJson;
 foreach(var malformed in new[]{"not-json","[]","""{"waypoints":[{"longitude":108}]}""","""{"waypoints":[{"latitude":null,"longitude":108}]}"""})

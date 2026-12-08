@@ -118,14 +118,18 @@ export function extractPreflightPlannedRoute(evidence: unknown): IncidentRoutePo
 export function extractExecutionRoutePoints(report: PostFlightReport | null | undefined): IncidentRoutePoint[] {
   const waypoints = report?.executionRoute?.waypoints;
   if (!Array.isArray(waypoints) || waypoints.length === 0) return [];
-  return [...waypoints]
+  const sorted = [...waypoints]
     .filter(point => hasValidCoordinates(point.latitude, point.longitude))
-    .sort((left, right) => left.sequenceOrder - right.sequenceOrder)
-    .map(point => ({
-      latitude: point.latitude,
-      longitude: point.longitude,
-      sequenceOrder: point.sequenceOrder,
-    }));
+    .sort((left, right) => left.sequenceOrder - right.sequenceOrder);
+  const points: IncidentRoutePoint[] = sorted.map(point => ({
+    latitude: point.latitude,
+    longitude: point.longitude,
+    sequenceOrder: point.sequenceOrder,
+  }));
+  if (points.length > 1 && sorted.at(-1)?.actionType === "Return") {
+    points.push({ latitude: points[0].latitude, longitude: points[0].longitude });
+  }
+  return points;
 }
 
 export function extractMissionRoutePoints(mission: MissionDetail | null | undefined): IncidentRoutePoint[] {

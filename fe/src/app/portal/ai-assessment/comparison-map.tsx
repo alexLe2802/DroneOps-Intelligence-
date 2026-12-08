@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { addBasemap } from "@/lib/maps/basemap";
+import { plannedRouteStyle, recordedTrackStyle } from "@/lib/maps/flight-route-style";
 import styles from "./assessment.module.css";
 
 type Point = { latitude: number; longitude: number };
@@ -12,7 +13,6 @@ function SingleRouteMap({
   title,
   meta,
   color,
-  dashed,
   swatchClass,
 }: {
   points: Point[];
@@ -20,7 +20,6 @@ function SingleRouteMap({
   title: string;
   meta: string;
   color: string;
-  dashed?: boolean;
   swatchClass: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -39,7 +38,6 @@ function SingleRouteMap({
       L.polyline(latLngs, {
         color,
         weight: 3.5,
-        dashArray: dashed ? "8 6" : undefined,
         opacity: 0.95,
       }).addTo(map);
 
@@ -72,7 +70,7 @@ function SingleRouteMap({
       disposed = true;
       cleanup();
     };
-  }, [color, dashed, points]);
+  }, [color, points]);
 
   return (
     <section className={styles.overlayMap}>
@@ -112,8 +110,7 @@ export default function ComparisonMap({
         eyebrow="Selected mission"
         title={plannedLabel}
         meta={plannedMeta ?? (planned.length ? `${planned.length} planned waypoints` : "Route not captured")}
-        color="#1754a1"
-        dashed
+        color={plannedRouteStyle.color}
         swatchClass={styles.legendPlanned}
       />
       <SingleRouteMap
@@ -121,7 +118,7 @@ export default function ComparisonMap({
         eyebrow="Compared flight"
         title={recordedLabel}
         meta={recordedMeta ?? (recorded.length ? `${recorded.length} GPS samples` : "Route not captured")}
-        color="#d97706"
+        color={recordedTrackStyle.color}
         swatchClass={styles.legendRecorded}
       />
     </div>

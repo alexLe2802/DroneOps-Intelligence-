@@ -39,6 +39,18 @@ const incidentSpatialSource = (
 
 const spatial = await import(transpileDataUrl(incidentSpatialSource));
 
+test("execution route draws the RTL leg without creating another numbered waypoint", () => {
+  const waypoints = [
+    { sequenceOrder: 2, latitude: 10.9, longitude: 106.8, actionType: "Return" },
+    { sequenceOrder: 1, latitude: 10.8, longitude: 106.7 },
+  ];
+  assert.deepEqual(spatial.extractExecutionRoutePoints({ executionRoute: { waypoints } }), [
+    { sequenceOrder: 1, latitude: 10.8, longitude: 106.7 },
+    { sequenceOrder: 2, latitude: 10.9, longitude: 106.8 },
+    { latitude: 10.8, longitude: 106.7 },
+  ]);
+});
+
 test("extractPreflightPlannedRoute builds ordered route including RTL endpoint and excludes route samples", () => {
   const route = spatial.extractPreflightPlannedRoute({
     weather: {
@@ -213,8 +225,9 @@ test("incident map and detail/list clients wire planned route and recorded fligh
   assert.match(mapSource, /deviationOffset/);
   assert.match(mapSource, /routeCorridorPane/);
   assert.match(mapSource, /lastFittedKeyRef/);
-  assert.match(mapSource, /#d97706/);
-  assert.match(mapSource, /#1754a1/);
+  assert.match(mapSource, /L\.polyline\(plannedCoords, plannedRouteStyle\)/);
+  assert.match(mapSource, /waypointIcon\(L, index \+ 1\)/);
+  assert.match(mapSource, /L\.polyline\(segmentCoords, recordedTrackStyle\)/);
   assert.match(mapSource, /FLIGHT START/);
   assert.match(mapSource, /FLIGHT END[\s\S]*#dc2626|#dc2626[\s\S]*FLIGHT END/);
   assert.match(mapSource, /fitBounds/);

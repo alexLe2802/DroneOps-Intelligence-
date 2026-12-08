@@ -370,7 +370,7 @@ public sealed class PostFlightService : IPostFlightService
             {
                 PlanHash = execution.PlanHash, StartedAt = execution.StartedAt, AltitudeReference = plan.AltitudeReference,
                 Waypoints = plan.Waypoints.OrderBy(p => p.SequenceOrder).Select(p => new FlightRoutePointResponse
-                { SequenceOrder = p.SequenceOrder, Latitude = p.Latitude, Longitude = p.Longitude, Altitude = p.Altitude }).ToList()
+                { SequenceOrder = p.SequenceOrder, Latitude = p.Latitude, Longitude = p.Longitude, Altitude = p.Altitude, ActionType = p.ActionType }).ToList()
             };
         }
         catch (JsonException) { return null; }
