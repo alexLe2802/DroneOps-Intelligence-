@@ -8,6 +8,7 @@ import { plannedRouteStyle, waypointIcon } from "@/lib/maps/flight-route-style";
 import type * as Leaflet from "leaflet";
 import { fenceDistance } from "@/lib/maps/mission-fences";
 import { describeGeofence } from "@/lib/maps/geofences";
+import type { AddWaypointTerrainContext } from "@/lib/maps/terrain";
 import type { Geofence, MissionWaypoint, MissionValidationResult, PlannedHome, MissionFence, GeofenceCoordinate } from "@/lib/portal/types";
 
 const valid = (latitude: number, longitude: number) => longitude >= 100 && longitude <= 110 && latitude >= 7 && latitude <= 24;
@@ -17,11 +18,14 @@ const EMPTY_COORDINATES: GeofenceCoordinate[] = [];
 
 export default function MissionMap2D({ showUserLocation = false, waypoints, geofences, onAdd, onUpdate, readOnly = false, findings, plannedHome = waypoints.find(point => point.sequenceOrder === 1)?.navigation?.plannedHome ?? waypoints[0]?.navigation?.plannedHome ?? null, pickingHome = false, missionFences = waypoints.find(point => point.sequenceOrder === 1)?.navigation?.missionFences ?? waypoints[0]?.navigation?.missionFences ?? EMPTY_FENCES, draftFence = EMPTY_COORDINATES, drawingFence = null, onFenceUpdate, viewRef }: {
   viewRef?: MapViewRef;
+  altitudeReference?: string | null;
+  automaticFlight?: boolean;
+  onWaypointTerrainsChange?: (elevations: Array<number | null>) => void;
   missionFences?: MissionFence[]; draftFence?: GeofenceCoordinate[]; drawingFence?: "Polygon" | "Circle" | null; onFenceUpdate?: (fence: MissionFence) => void;
   showUserLocation?: boolean;
   plannedHome?: PlannedHome | null; pickingHome?: boolean;
   waypoints: MissionWaypoint[]; geofences: Geofence[];
-  onAdd?: (longitude: number, latitude: number) => void;
+  onAdd?: (longitude: number, latitude: number, terrain?: AddWaypointTerrainContext | null) => void;
   onUpdate?: (index: number, patch: Partial<MissionWaypoint>) => void;
   readOnly?: boolean;
   findings?: MissionValidationResult["findings"];
@@ -240,7 +244,7 @@ export default function MissionMap2D({ showUserLocation = false, waypoints, geof
   return <div className="mission-map-wrap">
     <div ref={containerRef} className="mission-map" />
     {showUserLocation && mapReady && <MissionLocation map={mapReady} hasWaypoints={waypoints.length > 0} />}
-    <div className="map-hint">{readOnly ? "ROUTE PREVIEW" : drawingFence ? `DRAW ${drawingFence.toUpperCase()} FENCE` : pickingHome ? "CLICK TO SET PLANNED HOME" : "CLICK TO ADD · DRAG TO ADJUST"} · {waypoints.length} WAYPOINTS{missionFences.length ? ` · ${missionFences.length} FENCE${missionFences.length > 1 ? "S" : ""}` : ""}</div>
+    <div className="map-hint">{readOnly ? "ROUTE PREVIEW · " : drawingFence ? `DRAW ${drawingFence.toUpperCase()} FENCE · ` : pickingHome ? "CLICK TO SET PLANNED HOME · " : ""}{waypoints.length} WAYPOINTS{missionFences.length ? ` · ${missionFences.length} FENCE${missionFences.length > 1 ? "S" : ""}` : ""}</div>
     <div className="airspace-map-legend"><span className="prohibited">Prohibited airspace</span><span className="restricted">Restricted airspace</span></div>
     {error && <div className="mission-map-error" role="alert"><span>{error}</span><button type="button" aria-label="Dismiss map warning" onClick={() => setError("")}>×</button></div>}
   </div>;

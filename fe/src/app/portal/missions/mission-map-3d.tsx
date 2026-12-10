@@ -18,7 +18,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { Geofence, MissionWaypoint, MissionValidationResult, PlannedHome, MissionFence, GeofenceCoordinate } from "@/lib/portal/types";
 import { droneOpsMapStyle, MAP_CENTER, MAP_ZOOM } from "@/lib/maps/style";
-import { enableTerrain, TERRAIN_SOURCE_ID, sampleRouteElevations, type TerrainSample } from "@/lib/maps/terrain";
+import { enableTerrain, TERRAIN_SOURCE_ID, sampleRouteElevations, sampleSegmentMaxElevation, queryElevation, type AddWaypointTerrainContext, type TerrainSample } from "@/lib/maps/terrain";
 import {
   setGeofences, setRoute, setFindings, setMissionFences as setMissionFenceLayers,
   setDraftFence, add3DBuildings, removeAllLayers, GEOFENCE_FILL_LAYER,
@@ -38,6 +38,8 @@ import type {
 
 const EMPTY_FENCES: MissionFence[] = [];
 const EMPTY_COORDINATES: GeofenceCoordinate[] = [];
+const SATELLITE_SOURCE_ID = "esri-satellite";
+const SATELLITE_LAYER_ID = "esri-satellite-layer";
 
 export default function MissionMap3D({
   waypoints,
@@ -46,6 +48,9 @@ export default function MissionMap3D({
   onUpdate,
   readOnly = false,
   findings,
+  altitudeReference = "",
+  automaticFlight = false,
+  onWaypointTerrainsChange,
   plannedHome = waypoints.find(point => point.sequenceOrder === 1)?.navigation?.plannedHome ?? waypoints[0]?.navigation?.plannedHome ?? null,
   pickingHome = false,
   missionFences = waypoints.find(point => point.sequenceOrder === 1)?.navigation?.missionFences ?? waypoints[0]?.navigation?.missionFences ?? EMPTY_FENCES,
@@ -55,6 +60,9 @@ export default function MissionMap3D({
   viewRef,
 }: {
   viewRef?: MapViewRef;
+  altitudeReference?: string | null;
+  automaticFlight?: boolean;
+  onWaypointTerrainsChange?: (elevations: Array<number | null>) => void;
   showUserLocation?: boolean;
   missionFences?: MissionFence[];
   draftFence?: GeofenceCoordinate[];
@@ -64,7 +72,7 @@ export default function MissionMap3D({
   pickingHome?: boolean;
   waypoints: MissionWaypoint[];
   geofences: Geofence[];
-  onAdd?: (longitude: number, latitude: number) => void;
+  onAdd?: (longitude: number, latitude: number, terrain?: AddWaypointTerrainContext | null) => void;
   onUpdate?: (index: number, patch: Partial<MissionWaypoint>) => void;
   readOnly?: boolean;
   findings?: MissionValidationResult["findings"];
@@ -80,20 +88,27 @@ export default function MissionMap3D({
   const initialView = useRef<MapView | null>(null);
   const firstRouteRender = useRef(true);
   const [terrainStatus, setTerrainStatus] = useState("Loading terrain…");
+  const [satellite, setSatellite] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [error, setError] = useState("");
   const [terrainSamples, setTerrainSamples] = useState<TerrainSample[]>([]);
 
   // Stable refs for callbacks to avoid re-creating the map
+  const satelliteRef = useRef(satellite);
   const readOnlyRef = useRef(readOnly);
   const onAddRef = useRef(onAdd);
   const onUpdateRef = useRef(onUpdate);
   const fenceUpdateRef = useRef(onFenceUpdate);
+  const onWaypointTerrainsChangeRef = useRef(onWaypointTerrainsChange);
+  const waypointsRef = useRef(waypoints);
 
+  useEffect(() => { satelliteRef.current = satellite; }, [satellite]);
   useEffect(() => { readOnlyRef.current = readOnly; }, [readOnly]);
   useEffect(() => { onAddRef.current = onAdd; }, [onAdd]);
   useEffect(() => { onUpdateRef.current = onUpdate; }, [onUpdate]);
   useEffect(() => { fenceUpdateRef.current = onFenceUpdate; }, [onFenceUpdate]);
+  useEffect(() => { onWaypointTerrainsChangeRef.current = onWaypointTerrainsChange; }, [onWaypointTerrainsChange]);
+  useEffect(() => { waypointsRef.current = waypoints; }, [waypoints]);
 
   // ---- Mount / teardown ----
   useEffect(() => {
@@ -137,6 +152,27 @@ export default function MissionMap3D({
 
       map.on("load", () => {
         if (cancelled) return;
+        if (!map.getSource(SATELLITE_SOURCE_ID)) {
+          map.addSource(SATELLITE_SOURCE_ID, {
+            type: "raster",
+            tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+            tileSize: 256,
+            maxzoom: 19,
+            attribution: "Imagery &copy; Esri and its imagery providers",
+          });
+        }
+        if (!map.getLayer(SATELLITE_LAYER_ID)) {
+          const firstSymbolLayer = map.getStyle()?.layers?.find(layer => layer.type === "symbol")?.id;
+          map.addLayer(
+            {
+              id: SATELLITE_LAYER_ID,
+              type: "raster",
+              source: SATELLITE_SOURCE_ID,
+              layout: { visibility: satelliteRef.current ? "visible" : "none" },
+            },
+            firstSymbolLayer,
+          );
+        }
         setMapReady(true);
         setError("");
       });
@@ -146,7 +182,18 @@ export default function MissionMap3D({
         // Avoid firing when clicking a marker or fence handle
         const target = event.originalEvent.target as HTMLElement;
         if (target.closest(".waypoint-marker-shell") || target.closest(".fence-handle")) return;
-        onAddRef.current?.(event.lngLat.lng, event.lngLat.lat);
+        const nextPoint = { longitude: event.lngLat.lng, latitude: event.lngLat.lat };
+        const currentWaypoints = waypointsRef.current;
+        const prev = currentWaypoints.at(-1);
+        const home = currentWaypoints[0];
+        const pointElevation = queryElevation(map, nextPoint.longitude, nextPoint.latitude);
+        const terrainContext: AddWaypointTerrainContext = {
+          pointElevation,
+          segmentMaxElevation: prev ? sampleSegmentMaxElevation(map, prev, nextPoint) : pointElevation,
+          homeElevation: home ? queryElevation(map, home.longitude, home.latitude) : pointElevation,
+          previousElevation: prev ? queryElevation(map, prev.longitude, prev.latitude) : null,
+        };
+        onAddRef.current?.(nextPoint.longitude, nextPoint.latitude, terrainContext);
       });
 
       // Geofence popup on click
@@ -194,6 +241,13 @@ export default function MissionMap3D({
       setMapReady(false);
     };
   }, [viewRef]);
+
+  // ---- Toggle satellite imagery layer ----
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !map.getLayer(SATELLITE_LAYER_ID)) return;
+    map.setLayoutProperty(SATELLITE_LAYER_ID, "visibility", satellite ? "visible" : "none");
+  }, [satellite, mapReady]);
 
   // ---- Update geofences ----
   useEffect(() => {
@@ -376,6 +430,14 @@ export default function MissionMap3D({
       if (centerElevation == null) return;
       setTerrainStatus("Terrain loaded · actual scale 1×");
       setTerrainSamples(waypoints.length >= 2 ? sampleRouteElevations(map, waypoints) : []);
+      if (onWaypointTerrainsChangeRef.current) {
+        onWaypointTerrainsChangeRef.current(
+          waypoints.map(wp => {
+            const value = map.queryTerrainElevation([wp.longitude, wp.latitude]);
+            return typeof value === "number" && Number.isFinite(value) ? value : null;
+          }),
+        );
+      }
     };
     const onSourceData = (event: { sourceId?: string }) => {
       if (event.sourceId === TERRAIN_SOURCE_ID) sample();
@@ -428,6 +490,8 @@ export default function MissionMap3D({
         mode={mode}
         showModeToggle={false}
         onModeChange={() => {}}
+        satellite={satellite}
+        onToggleSatellite={() => setSatellite(current => !current)}
         onResetNorth={handleResetNorth}
         onFitRoute={handleFitRoute}
         onFullscreen={handleFullscreen}
@@ -436,13 +500,13 @@ export default function MissionMap3D({
 
       <div className="map-hint">
         {readOnly
-          ? "ROUTE PREVIEW"
+          ? "ROUTE PREVIEW · "
           : drawingFence
-            ? `DRAW ${drawingFence.toUpperCase()} FENCE`
+            ? `DRAW ${drawingFence.toUpperCase()} FENCE · `
             : pickingHome
-              ? "CLICK TO SET PLANNED HOME"
-              : "CLICK TO ADD · DRAG TO ADJUST"}{" "}
-        · {waypoints.length} WAYPOINTS
+              ? "CLICK TO SET PLANNED HOME · "
+              : ""}
+        {waypoints.length} WAYPOINTS
         {mode === "3d" && " · 3D TERRAIN"}
       </div>
 
@@ -466,7 +530,8 @@ export default function MissionMap3D({
         <ElevationProfile
           waypoints={waypoints}
           terrainSamples={terrainSamples}
-          altitudeReference={waypoints[0]?.navigation?.plannedHome ? "Planned Home" : ""}
+          altitudeReference={altitudeReference || (waypoints[0]?.navigation?.plannedHome ? "Relative" : "")}
+          minSafeClearanceMeters={automaticFlight ? 10 : 0}
         />
       )}
     </div>

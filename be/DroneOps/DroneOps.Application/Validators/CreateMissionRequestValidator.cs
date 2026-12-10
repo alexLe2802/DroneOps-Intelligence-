@@ -160,9 +160,9 @@ public sealed class CreateMissionRequestValidator
                 .WithMessage("Longitude must be between -180 and 180.");
 
             RuleFor(x => x.Altitude)
-                .GreaterThanOrEqualTo(0)
+                .GreaterThan(0)
                 .When(x => x.Altitude.HasValue)
-                .WithMessage("Altitude must not be negative.");
+                .WithMessage("Altitude must be greater than 0 m.");
 
             RuleFor(x => x.ActionType)
                 .Must(action => action is null ||

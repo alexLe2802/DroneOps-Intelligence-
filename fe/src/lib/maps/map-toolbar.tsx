@@ -12,6 +12,8 @@ export default function MapToolbar({
   onResetNorth,
   onFitRoute,
   onFullscreen,
+  satellite = false,
+  onToggleSatellite,
   disabled = false,
   showModeToggle = true,
 }: {
@@ -20,6 +22,8 @@ export default function MapToolbar({
   onResetNorth: () => void;
   onFitRoute: () => void;
   onFullscreen: () => void;
+  satellite?: boolean;
+  onToggleSatellite?: () => void;
   disabled?: boolean;
   showModeToggle?: boolean;
 }) {
@@ -43,6 +47,19 @@ export default function MapToolbar({
           3D
         </button>
       </div>}
+      {onToggleSatellite && (
+        <button
+          type="button"
+          onClick={onToggleSatellite}
+          disabled={disabled}
+          aria-pressed={satellite}
+          aria-label="Satellite imagery"
+          title="Toggle satellite imagery"
+          className="map-toolbar-btn map-toolbar-satellite"
+        >
+          Satellite
+        </button>
+      )}
       <button
         type="button"
         onClick={onResetNorth}

@@ -153,3 +153,102 @@ export function sampleRouteElevations(
   }
   return result;
 }
+
+export interface AddWaypointTerrainContext {
+  pointElevation: number | null;
+  segmentMaxElevation: number | null;
+  homeElevation: number | null;
+  previousElevation: number | null;
+}
+
+/**
+ * Sample DEM elevation along the segment from `from` to `to` (inclusive)
+ * and return the highest terrain elevation found along that flight leg.
+ */
+export function sampleSegmentMaxElevation(
+  map: { queryTerrainElevation?: (lngLat: { lng: number; lat: number }) => number | null },
+  from: { longitude: number; latitude: number },
+  to: { longitude: number; latitude: number },
+  steps = 24,
+): number | null {
+  let maxElevation: number | null = null;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const lng = from.longitude + (to.longitude - from.longitude) * t;
+    const lat = from.latitude + (to.latitude - from.latitude) * t;
+    const value = queryElevation(map, lng, lat);
+    if (value !== null && (maxElevation === null || value > maxElevation)) {
+      maxElevation = value;
+    }
+  }
+  return maxElevation;
+}
+
+/**
+ * Compute default altitude (+20 m clearance above terrain / peak along the incoming segment)
+ * and optional altitude bump for the previous waypoint when a valley-to-valley leg crosses
+ * a higher ridge in between.
+ */
+export function computeTerrainAwareAltitude(options: {
+  altitudeReference: string;
+  automaticFlight: boolean;
+  maxAltitudeMeters: number;
+  terrain?: AddWaypointTerrainContext | null;
+  previousAltitude?: number | null;
+}): { altitude: number; raisePreviousTo?: number } {
+  const DEFAULT_CLEARANCE = 20;
+  const clamp = (value: number) => {
+    const rounded = Math.round(value * 10) / 10;
+    return options.automaticFlight
+      ? Math.min(options.maxAltitudeMeters, Math.max(10.1, rounded))
+      : Math.max(0.1, rounded);
+  };
+
+  const t = options.terrain;
+  const pointEl = t?.pointElevation ?? null;
+  const segMax = t?.segmentMaxElevation ?? null;
+  const peakEl = pointEl !== null && segMax !== null
+    ? Math.max(pointEl, segMax)
+    : segMax ?? pointEl;
+
+  if (peakEl === null) {
+    return { altitude: clamp(DEFAULT_CLEARANCE) };
+  }
+
+  const targetMsl = peakEl + DEFAULT_CLEARANCE;
+  const ref = options.altitudeReference.trim().toLowerCase();
+
+  if (ref === "msl") {
+    const altitude = clamp(targetMsl);
+    const raisePreviousTo =
+      typeof options.previousAltitude === "number" && Number.isFinite(options.previousAltitude) && options.previousAltitude < altitude
+        ? altitude
+        : undefined;
+    return { altitude, raisePreviousTo };
+  }
+
+  if (ref === "agl") {
+    const basePoint = pointEl ?? peakEl;
+    const altitude = clamp(Math.max(DEFAULT_CLEARANCE, targetMsl - basePoint));
+    let raisePreviousTo: number | undefined;
+    if (
+      typeof options.previousAltitude === "number" &&
+      Number.isFinite(options.previousAltitude) &&
+      t?.previousElevation != null
+    ) {
+      const neededPrev = clamp(targetMsl - t.previousElevation);
+      if (neededPrev > options.previousAltitude) raisePreviousTo = neededPrev;
+    }
+    return { altitude, raisePreviousTo };
+  }
+
+  // Relative (or unspecified, previewed relative to WP1)
+  const homeEl = t?.homeElevation ?? pointEl ?? peakEl;
+  const altitude = clamp(Math.max(DEFAULT_CLEARANCE, targetMsl - homeEl));
+  let raisePreviousTo: number | undefined;
+  if (typeof options.previousAltitude === "number" && Number.isFinite(options.previousAltitude)) {
+    const neededPrev = clamp(targetMsl - homeEl);
+    if (neededPrev > options.previousAltitude) raisePreviousTo = neededPrev;
+  }
+  return { altitude, raisePreviousTo };
+}

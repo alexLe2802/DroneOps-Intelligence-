@@ -17,6 +17,7 @@ import MissionMap from "../../mission-map";
 import { appendLandingWaypoint, normalizeWaypointActions, waypointActionLabel } from "@/lib/maps/mission-waypoints";
 import { withPlannedHome } from "@/lib/maps/planned-home";
 import { missionSpeedError, routeError } from "@/lib/maps/planning-validation";
+import { computeTerrainAwareAltitude, type AddWaypointTerrainContext } from "@/lib/maps/terrain";
 
 import WaypointNavigationFields, { FirmwareDefaultsNotice } from "../../waypoint-navigation-fields";
 import AutomaticFlightFields, { defaultAutomaticLimits } from "../../automatic-flight-fields";
@@ -74,6 +75,7 @@ export default function MissionEditClient({ id, actorId, role }: { id: string; a
   const [aircraft, setAircraft] = useState<AssignedUav[]>([]);
   const [geofences, setGeofences] = useState<Geofence[]>([]);
   const [value, setValue] = useState<EditorValue | null>(null);
+  const [waypointTerrains, setWaypointTerrains] = useState<Array<number | null>>([]);
   const fenceDrawing = useFenceDrawing(value?.missionFences ?? [], fences => patchValue({ missionFences: fences }));
   const [initialValue, setInitialValue] = useState("");
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -139,10 +141,21 @@ export default function MissionEditClient({ id, actorId, role }: { id: string; a
     setFormError("");
   }
 
-  function addWaypoint(longitude: number, latitude: number) {
+  function addWaypoint(longitude: number, latitude: number, terrain?: AddWaypointTerrainContext | null) {
     if (!value) return;
     if (fenceDrawing.point(longitude, latitude)) return;
-    patchValue({ waypoints: appendLandingWaypoint(value.waypoints, { latitude: Number(latitude.toFixed(6)), longitude: Number(longitude.toFixed(6)), altitude: value.automaticFlightRequested ? 20 : 50 }) });
+    const last = value.waypoints[value.waypoints.length - 1];
+    const { altitude, raisePreviousTo } = computeTerrainAwareAltitude({
+      altitudeReference: value.altitudeReference,
+      automaticFlight: value.automaticFlightRequested,
+      maxAltitudeMeters: value.automaticFlightLimits.maxAltitudeMeters,
+      terrain,
+      previousAltitude: last?.altitude ?? null,
+    });
+    const adjustedCurrent = raisePreviousTo != null && value.waypoints.length > 0
+      ? value.waypoints.map((wp, i) => i === value.waypoints.length - 1 ? { ...wp, altitude: raisePreviousTo } : wp)
+      : value.waypoints;
+    patchValue({ waypoints: appendLandingWaypoint(adjustedCurrent, { latitude: Number(latitude.toFixed(6)), longitude: Number(longitude.toFixed(6)), altitude }) });
   }
 
   function updateWaypoint(index: number, patch: Partial<MissionWaypoint>) {
@@ -220,7 +233,7 @@ export default function MissionEditClient({ id, actorId, role }: { id: string; a
     const maxSpeedMetersPerSecond = Number(value.automaticFlightRequested && !value.maxSpeedMetersPerSecond.trim() ? (value.automaticFlightLimits.policyVersion === "multicopter-envelope-v2" ? "15" : "3") : value.maxSpeedMetersPerSecond);
     const invalidSpeed = missionSpeedError(averageSpeedMetersPerSecond, maxSpeedMetersPerSecond);
     if (invalidSpeed) { setFormError(invalidSpeed); return; }
-    const invalidAutomatic = value.automaticFlightRequested ? automaticFlightError(value.altitudeReference, averageSpeedMetersPerSecond, maxSpeedMetersPerSecond, value.automaticFlightLimits, normalizedWaypoints) : null;
+    const invalidAutomatic = value.automaticFlightRequested ? automaticFlightError(value.altitudeReference, averageSpeedMetersPerSecond, maxSpeedMetersPerSecond, value.automaticFlightLimits, normalizedWaypoints, waypointTerrains) : null;
     if (invalidAutomatic) { setFormError(invalidAutomatic); return; }
     savePending.current = true;
     setSaving(true);
@@ -308,10 +321,15 @@ export default function MissionEditClient({ id, actorId, role }: { id: string; a
         <section className="route-builder">
           <div className="builder-section-title"><span>02</span><div><h2>Route, geofence and waypoint sequence</h2><p>{!value.automaticFlightRequested ? "Manual operation: choose Polygon or Circular fence below to draw permitted flight zones on the map, and refine the planned waypoints." : "Start with Takeoff/Home. Finish with Land at the last point, or Return/RTL to visit it and return to FC Home."}</p></div><button type="button" className="text-action" disabled={!value.waypoints.length} onClick={() => patchValue({ waypoints: [] })}>CLEAR ROUTE</button></div>
           <MissionFenceFields fences={value.missionFences} onChange={fences => patchValue({ missionFences: fences })} drawing={fenceDrawing.drawing} onDraw={shape => { fenceDrawing.begin(shape); }} vertexCount={fenceDrawing.draft.length} onFinish={fenceDrawing.finish} disabled={saving} />
-          <MissionMap missionFences={value.missionFences} draftFence={fenceDrawing.draft} drawingFence={fenceDrawing.drawing} onFenceUpdate={fence => patchValue({ missionFences: value.missionFences.map(f => f.id === fence.id ? fence : f) })} plannedHome={null} waypoints={value.waypoints} geofences={geofences} onAdd={addWaypoint} onUpdate={updateWaypoint} readOnly={saving} />
+          <MissionMap altitudeReference={value.altitudeReference} automaticFlight={value.automaticFlightRequested} onWaypointTerrainsChange={setWaypointTerrains} missionFences={value.missionFences} draftFence={fenceDrawing.draft} drawingFence={fenceDrawing.drawing} onFenceUpdate={fence => patchValue({ missionFences: value.missionFences.map(f => f.id === fence.id ? fence : f) })} plannedHome={null} waypoints={value.waypoints} geofences={geofences} onAdd={addWaypoint} onUpdate={updateWaypoint} readOnly={saving} />
           <div className="waypoint-list mission-edit-waypoint-list">{value.waypoints.length === 0 ? <div className="waypoint-empty">Click the map above to add the first route waypoint.</div> : value.waypoints.map((point, index) => {
             const endpointAction: WaypointAction | null = index === 0 ? "TakeOff" : null;
-            return <article key={`${point.sequenceOrder}-${index}`}><b>{String(index + 1).padStart(2, "0")}</b><label>LATITUDE · required<input data-field-label={`Waypoint ${index + 1} latitude`} type="number" min="-90" max="90" step="0.000001" value={Number.isFinite(point.latitude) ? point.latitude : ""} onChange={event => updateWaypoint(index, { latitude: event.target.value === "" ? NaN : Number(event.target.value) })} required /></label><label>LONGITUDE · required<input data-field-label={`Waypoint ${index + 1} longitude`} type="number" min="-180" max="180" step="0.000001" value={Number.isFinite(point.longitude) ? point.longitude : ""} onChange={event => updateWaypoint(index, { longitude: event.target.value === "" ? NaN : Number(event.target.value) })} required /></label><label>ALTITUDE (&gt;10 M) · required<input data-field-label={`Waypoint ${index + 1} altitude (m)`} type="number" min="10.1" max={value.automaticFlightRequested ? value.automaticFlightLimits.maxAltitudeMeters : undefined} step="any" value={point.altitude != null && Number.isFinite(point.altitude) ? point.altitude : ""} onChange={event => updateWaypoint(index, { altitude: event.target.value === "" ? NaN : Number(event.target.value) })} required /></label><label>ACTION · required<select data-field-label={`Waypoint ${index + 1} action`} value={point.actionType} disabled={endpointAction !== null} onChange={event => updateWaypoint(index, { actionType: event.target.value as WaypointAction })}>{endpointAction ? <option value={endpointAction}>{waypointActionLabel(endpointAction)}</option> : index === value.waypoints.length - 1 ? <><option value="Land">Land</option><option value="Return">Return/RTL</option></> : <>{point.actionType === "CapturePhoto" && <option value="CapturePhoto" disabled>Camera action deferred — select another action</option>}{intermediateActions.map(action => <option key={action}>{action}</option>)}</>}</select></label><div className="waypoint-order-actions"><button type="button" title="Move waypoint up" aria-label={`Move waypoint ${index + 1} up`} disabled={index === 0} onClick={() => moveWaypoint(index, -1)}>↑</button><button type="button" title="Move waypoint down" aria-label={`Move waypoint ${index + 1} down`} disabled={index === value.waypoints.length - 1} onClick={() => moveWaypoint(index, 1)}>↓</button><button type="button" className="waypoint-remove" title="Remove waypoint" aria-label={`Remove waypoint ${index + 1}`} onClick={() => removeWaypoint(index)}>×</button></div>{value.automaticFlightRequested && <WaypointNavigationFields point={point} maximumSpeed={Number(value.maxSpeedMetersPerSecond) || 3} onChange={navigation => updateWaypoint(index, { navigation })} />}</article>;
+            const homeTerrain = waypointTerrains[0];
+            const terrainAtWp = waypointTerrains[index];
+            const minAutoAltitude = typeof homeTerrain === "number" && Number.isFinite(homeTerrain) && typeof terrainAtWp === "number" && Number.isFinite(terrainAtWp)
+              ? Math.max(10.1, Number((10.1 + terrainAtWp - homeTerrain).toFixed(1)))
+              : 10.1;
+            return <article key={`${point.sequenceOrder}-${index}`}><b>{String(index + 1).padStart(2, "0")}</b><label>LATITUDE · required<input data-field-label={`Waypoint ${index + 1} latitude`} type="number" min="-90" max="90" step="0.000001" value={Number.isFinite(point.latitude) ? point.latitude : ""} onChange={event => updateWaypoint(index, { latitude: event.target.value === "" ? NaN : Number(event.target.value) })} required /></label><label>LONGITUDE · required<input data-field-label={`Waypoint ${index + 1} longitude`} type="number" min="-180" max="180" step="0.000001" value={Number.isFinite(point.longitude) ? point.longitude : ""} onChange={event => updateWaypoint(index, { longitude: event.target.value === "" ? NaN : Number(event.target.value) })} required /></label><label>{value.automaticFlightRequested ? `ALTITUDE (>${(minAutoAltitude - 0.1).toFixed(0)} M REL / >10 M AGL)` : "ALTITUDE (>0 M)"} · required<input data-field-label={`Waypoint ${index + 1} altitude (m)`} type="number" min={value.automaticFlightRequested ? minAutoAltitude : "0.1"} max={value.automaticFlightRequested ? value.automaticFlightLimits.maxAltitudeMeters : undefined} step="any" value={point.altitude != null && Number.isFinite(point.altitude) ? point.altitude : ""} onChange={event => updateWaypoint(index, { altitude: event.target.value === "" ? NaN : Number(event.target.value) })} required /></label><label>ACTION · required<select data-field-label={`Waypoint ${index + 1} action`} value={point.actionType} disabled={endpointAction !== null} onChange={event => updateWaypoint(index, { actionType: event.target.value as WaypointAction })}>{endpointAction ? <option value={endpointAction}>{waypointActionLabel(endpointAction)}</option> : index === value.waypoints.length - 1 ? <><option value="Land">Land</option><option value="Return">Return/RTL</option></> : <>{point.actionType === "CapturePhoto" && <option value="CapturePhoto" disabled>Camera action deferred — select another action</option>}{intermediateActions.map(action => <option key={action}>{action}</option>)}</>}</select></label><div className="waypoint-order-actions"><button type="button" title="Move waypoint up" aria-label={`Move waypoint ${index + 1} up`} disabled={index === 0} onClick={() => moveWaypoint(index, -1)}>↑</button><button type="button" title="Move waypoint down" aria-label={`Move waypoint ${index + 1} down`} disabled={index === value.waypoints.length - 1} onClick={() => moveWaypoint(index, 1)}>↓</button><button type="button" className="waypoint-remove" title="Remove waypoint" aria-label={`Remove waypoint ${index + 1}`} onClick={() => removeWaypoint(index)}>×</button></div>{value.automaticFlightRequested && <WaypointNavigationFields point={point} maximumSpeed={Number(value.maxSpeedMetersPerSecond) || 3} onChange={navigation => updateWaypoint(index, { navigation })} />}</article>;
           })}</div>
         </section>
         <div className="mission-altitude-card">

@@ -6517,6 +6517,7 @@
    ==================================================================== */
 
 .mission-map-canvas-wrap>.airspace-map-legend{z-index:1000;top:12px;right:12px;bottom:auto}
+.mission-map-canvas-wrap>.map-hint{left:56px;max-width:calc(100% - 200px)}
 
 /* --- MapLibre overrides for mission map --- */
 .mission-map .maplibregl-canvas-container{cursor:crosshair}
@@ -6537,30 +6538,38 @@
 .mission-map-3d-wrap:fullscreen .mission-map{height:100vh!important}
 
 /* --- Toolbar --- */
-.map-toolbar-3d{position:absolute;z-index:1050;top:12px;left:12px;display:flex;gap:4px;padding:3px;background:#0a1929e6;border:1px solid #284858;border-radius:6px;box-shadow:0 2px 8px rgba(13,28,46,.18)}
+.map-toolbar-3d{position:absolute;z-index:1050;top:12px;left:12px;display:flex;align-items:center;gap:4px;padding:3px;background:#0a1929e6;border:1px solid #284858;border-radius:6px;box-shadow:0 2px 8px rgba(13,28,46,.18)}
 .mission-map-3d-wrap .leaflet-top.leaflet-left{left:98px}
-.map-toolbar-actions{left:112px}
-.terrain-status{position:absolute;z-index:1050;top:58px;left:12px;max-width:calc(100% - 24px);padding:7px 10px;background:#08121be8;color:#8ee4ff;font:10px/1.5 Consolas,monospace;pointer-events:none}
+.map-toolbar-actions{left:92px}
+.terrain-status{position:absolute;z-index:1050;top:52px;left:12px;max-width:calc(100% - 24px);padding:7px 10px;background:#08121be8;color:#8ee4ff;font:10px/1.5 Consolas,monospace;pointer-events:none}
 .map-mode-toggle{display:flex;border-radius:4px;overflow:hidden}
-.map-mode-toggle button{padding:6px 10px;border:0;background:#152233;color:#8bb8d0;font:700 10px Consolas,monospace;cursor:pointer;transition:background .15s,color .15s}
+.map-mode-toggle button{height:26px;min-height:26px;padding:0 10px;border:0;background:#152233;color:#8bb8d0;font:700 10px/1 Consolas,monospace;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s,color .15s}
 .map-mode-toggle button[aria-pressed=true]{background:#1d5574;color:#7ddcff}
 .map-mode-toggle button:hover:not([aria-pressed=true]):not(:disabled){background:#1a3a52}
-.map-toolbar-btn{padding:6px 8px;border:0;background:#152233;color:#8bb8d0;font:13px/1 sans-serif;cursor:pointer;border-radius:3px;transition:background .15s}
+.map-toolbar-btn{height:26px;min-height:26px;min-width:26px;padding:0 7px;border:0;background:#152233;color:#8bb8d0;font:13px/1 sans-serif;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:3px;transition:background .15s,color .15s}
+.map-toolbar-satellite{padding:0 10px;font:700 10px/1 Consolas,monospace;letter-spacing:.3px}
+.map-toolbar-satellite[aria-pressed=true]{background:#1d5574;color:#7ddcff}
 .map-toolbar-btn:hover:not(:disabled){background:#1a3a52;color:#b4e1f5}
 .map-toolbar-btn:disabled,.map-mode-toggle button:disabled{opacity:.4;cursor:default}
 
 /* --- Terrain disclaimer --- */
-.terrain-disclaimer{position:absolute;z-index:1050;top:96px;left:12px;max-width:260px;padding:7px 10px;background:#322a1ae8;border:1px solid #5e4a24;border-radius:4px;color:#e7c77e;font:8px/1.5 Consolas,monospace;pointer-events:none}
+.terrain-disclaimer{position:absolute;z-index:1050;top:90px;left:12px;max-width:260px;padding:7px 10px;background:#322a1ae8;border:1px solid #5e4a24;border-radius:4px;color:#e7c77e;font:8px/1.5 Consolas,monospace;pointer-events:none}
 
 /* --- Fence drag handles --- */
 .fence-handle{display:block;width:16px;height:16px;border:3px solid #fff;border-radius:50%;background:#14785e;box-shadow:0 1px 6px #0008;cursor:grab}
 .fence-handle:active{cursor:grabbing}
 
 /* --- Elevation profile --- */
-.elevation-profile{border-top:1px solid #2a3a4d;background:#0c1520;padding:0}
-.elevation-profile-header{display:flex;align-items:center;gap:12px;padding:8px 12px;font:8px Consolas,monospace;letter-spacing:1px;color:#8bb8d0}
+.elevation-profile{border-top:1px solid #2a3a4d;background:#0c1520;padding:0;user-select:none}
+.elevation-profile-header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:8px 12px;font:8px Consolas,monospace;letter-spacing:1px;color:#8bb8d0}
 .elevation-ref{color:#6b8299}
 .elevation-clearance{color:#6be3b6}
 .elevation-clearance.warning{color:#ff9b9b}
-.elevation-svg{display:block;width:100%;height:160px}
+.elevation-y-controls{margin-left:auto;display:inline-flex;gap:4px}
+.elevation-y-controls button{height:20px;min-height:20px;padding:0 7px;border:1px solid #2a3f55;border-radius:3px;background:#132131;color:#8bb8d0;font:700 9px/1 Consolas,monospace;cursor:pointer}
+.elevation-y-controls button:hover{background:#1b3550;color:#d6f1ff}
+.elevation-svg{display:block;width:100%;height:185px;touch-action:none}
+.elevation-y-axis-drag{cursor:ns-resize}
+.elevation-pan-area{cursor:grab}
+.elevation-pan-area:active{cursor:grabbing}
 .elevation-no-terrain{padding:4px 12px 10px;margin:0;color:#5a7a94;font:9px/1.5 Consolas,monospace}
