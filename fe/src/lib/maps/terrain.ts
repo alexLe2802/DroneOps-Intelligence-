@@ -252,3 +252,49 @@ export function computeTerrainAwareAltitude(options: {
   }
   return { altitude, raisePreviousTo };
 }
+
+/**
+ * Convert waypoint altitude values when switching between altitude references
+ * (AGL, MSL, Relative / takeoff reference) using sampled DEM terrain elevations.
+ * Keeps the physical MSL flight path unchanged when DEM data is available.
+ */
+export function convertWaypointAltitudes<T extends { altitude?: number | null }>(
+  waypoints: readonly T[],
+  fromReference: string,
+  toReference: string,
+  terrainElevations: readonly (number | null | undefined)[],
+): T[] {
+  const norm = (value: string) => {
+    const trimmed = value.trim().toLowerCase();
+    if (trimmed === "msl") return "msl";
+    if (trimmed === "agl") return "agl";
+    return "relative";
+  };
+  const from = norm(fromReference);
+  const to = norm(toReference);
+  if (from === to || waypoints.length === 0) return [...waypoints];
+
+  const homeTerrain = terrainElevations[0];
+  const hasHome = typeof homeTerrain === "number" && Number.isFinite(homeTerrain);
+
+  return waypoints.map((wp, index) => {
+    const alt = wp.altitude;
+    if (typeof alt !== "number" || !Number.isFinite(alt)) return wp;
+    const terrainAtWp = terrainElevations[index];
+    const hasPoint = typeof terrainAtWp === "number" && Number.isFinite(terrainAtWp);
+
+    let msl: number | null = null;
+    if (from === "msl") msl = alt;
+    else if (from === "agl" && hasPoint) msl = terrainAtWp + alt;
+    else if (from === "relative" && hasHome) msl = homeTerrain + alt;
+    if (msl === null) return wp;
+
+    let converted: number | null = null;
+    if (to === "msl") converted = msl;
+    else if (to === "agl" && hasPoint) converted = msl - terrainAtWp;
+    else if (to === "relative" && hasHome) converted = msl - homeTerrain;
+    if (converted === null || !Number.isFinite(converted)) return wp;
+
+    return { ...wp, altitude: Math.round(converted * 10) / 10 };
+  });
+}
