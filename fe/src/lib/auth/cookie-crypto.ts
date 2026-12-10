@@ -32,7 +32,7 @@ export function sealCookieToken(token: string, purpose: CookieTokenPurpose): str
   if (!token) throw new Error("Cannot seal an empty token.");
   const key = resolveEncryptionKey();
   const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv(ALGORITHM, key, iv);
+  const cipher = createCipheriv(ALGORITHM, key, iv, { authTagLength: TAG_BYTES });
   cipher.setAAD(Buffer.from(purpose, "utf8"));
   const ciphertext = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
@@ -53,7 +53,7 @@ export function unsealCookieToken(cookieValue: unknown, purpose: CookieTokenPurp
     const tag = Buffer.from(tagPart, "base64url");
     if (iv.length !== IV_BYTES || tag.length !== TAG_BYTES || ciphertext.length === 0) return null;
     const key = resolveEncryptionKey();
-    const decipher = createDecipheriv(ALGORITHM, key, iv);
+    const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: TAG_BYTES });
     decipher.setAAD(Buffer.from(purpose, "utf8"));
     decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
