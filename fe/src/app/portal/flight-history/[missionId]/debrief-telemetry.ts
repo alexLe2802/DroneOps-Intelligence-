@@ -191,8 +191,8 @@ export function describeTelemetryEvidenceProvenance(
     return {
       kind: "reconstructed",
       badge: "RECONSTRUCTED",
-      headline: `Reconstructed evidence for older Revision ${evidence.revision}`,
-      detail: `This is cross-referenced telemetry for an older report revision (${sampleCount} matching sample${sampleCount === 1 ? "" : "s"} in its original coverage window; legacy reports did not persist individual sample IDs).`,
+      headline: `Telemetry matched to Revision ${evidence.revision}`,
+      detail: `The system found ${sampleCount} recorded telemetry sample${sampleCount === 1 ? "" : "s"} in the report's original time range, matching the saved total. This report saved only the total count of samples used.`,
       reasonCode: null,
     };
   }

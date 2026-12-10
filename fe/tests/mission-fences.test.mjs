@@ -30,7 +30,7 @@ const { default: MissionFenceFields } = await import('data:text/javascript;base6
 
 const formSource = await readFile(new URL('../src/app/portal/missions/new/mission-form.tsx', import.meta.url), 'utf8');
 const editSource = await readFile(new URL('../src/app/portal/missions/[id]/edit/mission-edit-client.tsx', import.meta.url), 'utf8');
-const mapSource = await readFile(new URL('../src/app/portal/missions/mission-map.tsx', import.meta.url), 'utf8');
+const mapSource = await readFile(new URL('../src/app/portal/missions/mission-map-2d.tsx', import.meta.url), 'utf8');
 const locationSource = await readFile(new URL('../src/app/portal/missions/mission-location.tsx', import.meta.url), 'utf8');
 const fenceCssSource = await readFile(new URL('../src/app/portal/missions/planned-home-fields.module.css', import.meta.url), 'utf8');
 const suggestionSource = await readFile(new URL('../src/app/portal/missions/new/mission-suggestion-panel.tsx', import.meta.url), 'utf8');
@@ -86,7 +86,7 @@ test('basemap supports deep zoom beyond 1:20 while scaling native z19 Esri tiles
 test('interactive mission map preserves user zoom on waypoint edits and cancels auto-locate on zoom',()=>{
  assert.match(mapSource, /maxZoom:\s*MAX_MAP_ZOOM/);
  assert.match(mapSource, /const shouldFit = interactiveRef\.current\s*\?\s*isInitialMapRender/);
- assert.match(mapSource, /if \(shouldFit && waypoints\.length > 0\)/);
+ assert.match(mapSource, /if \(shouldFit && waypoints\.length > 0/);
  assert.match(locationSource, /movestart zoomstart click/);
 });
 test('geofence zone controls sit directly above MissionMap in create and edit mission flows for manual and automatic modes',()=>{

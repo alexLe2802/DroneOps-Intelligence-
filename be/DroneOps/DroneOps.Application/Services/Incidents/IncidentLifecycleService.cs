@@ -20,6 +20,7 @@ public sealed class IncidentLifecycleService : IIncidentLifecycleService
         Incident incident,
         CancellationToken cancellationToken = default)
     {
+        // Reuse the same incident until recovery. Raise its severity if the condition gets worse.
         var existing = await _context.Incidents.FirstOrDefaultAsync(
             x => x.MissionId == incident.MissionId && x.Type == incident.Type && x.RecoveredAt == null,
             cancellationToken);
@@ -61,6 +62,7 @@ public sealed class IncidentLifecycleService : IIncidentLifecycleService
             return false;
         }
 
+        // Record that the condition cleared while keeping the incident's review status.
         incident.RecoveredAt = DateTimeOffset.UtcNow;
         if (incident.Status == "Resolved")
         {
@@ -84,6 +86,7 @@ public sealed class IncidentLifecycleService : IIncidentLifecycleService
         DateTimeOffset createdAt,
         CancellationToken cancellationToken)
     {
+        // Each change adds a timeline entry and advances the version used to check later actions.
         incident.Revision++;
         var transition = new IncidentTransition
         {
@@ -98,7 +101,7 @@ public sealed class IncidentLifecycleService : IIncidentLifecycleService
         };
         await _context.IncidentTransitions.AddAsync(transition, cancellationToken);
 
-        // Alert được phát cho pilot sở hữu mission và toàn bộ operations manager.
+        // Send this change to the mission owner and the Operations Managers.
         var recipients = await _context.Missions
             .Where(x => x.Id == incident.MissionId)
             .Select(x => x.CreatedBy)

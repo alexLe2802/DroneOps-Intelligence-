@@ -461,6 +461,7 @@ public class PilotRegistrationService : IPilotRegistrationService
         finally { ResendLock.Release(); }
     }
 
+    // Approval and resend share one email layout, with a message for each action.
     private static string BuildFirstLoginOtpEmail(string fullName, string email, string otpCode, bool isResend)
     {
         var heading = isResend ? "Your new activation code" : "Congratulations";
@@ -515,7 +516,7 @@ public class PilotRegistrationService : IPilotRegistrationService
             }
         }
 
-        // 4. Xác thực thành công -> Xóa mã OTP khỏi Cache (các lần sau không cần OTP nữa)
+        // Activate once, and only while the account details still match what we checked.
         var activated = await _context.Users
             .Where(u => u.Id == user.Id && u.IsActive && u.RequiresFirstLogin && u.RoleId == user.RoleId
                 && u.Email == user.Email && u.PasswordHash == user.PasswordHash)

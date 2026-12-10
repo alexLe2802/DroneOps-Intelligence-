@@ -60,8 +60,8 @@ public static class AutomaticFlightPolicy
         if (limits.MaxAltitudeMeters is <= 10m or > MaximumAltitude) errors.Add("Automatic altitude ceiling must be > 10 m and <= 30 m above takeoff home.");
         if (limits.MaxWindMetersPerSecond <= 0m || limits.MaxWindMetersPerSecond > windCap || limits.MaxGustMetersPerSecond < limits.MaxWindMetersPerSecond || limits.MaxGustMetersPerSecond > gustCap)
             errors.Add($"Automatic wind limit must be > 0 and <= {windCap} m/s; gust limit must be >= wind and <= {gustCap} m/s.");
-        if (points.Any(p => p.Altitude is null || p.Altitude < 0 || p.Altitude > limits.MaxAltitudeMeters))
-            errors.Add("Every automatic mission waypoint must have an altitude within its approved altitude ceiling.");
+        if (points.Any(p => p.Altitude is null || p.Altitude <= 10m || p.Altitude > limits.MaxAltitudeMeters))
+            errors.Add("Every automatic mission waypoint must have an altitude greater than 10 m and within its approved altitude ceiling.");
         errors.AddRange(RecoveryEnergyCalculator.ProfileErrors(limits.RecoveryEnergyProfile, limits, DateTimeOffset.UtcNow));
         return errors;
     }

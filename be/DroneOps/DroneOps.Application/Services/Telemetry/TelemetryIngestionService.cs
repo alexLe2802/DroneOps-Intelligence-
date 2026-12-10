@@ -203,6 +203,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         await _context.TelemetryRecords.AddAsync(record, cancellationToken);
 
         var raisedIncidentIds = new List<Guid>();
+        // Only recent samples for the current mission can trigger a new alert.
         if (usedForLatest && freshForDetection && record.IsValid && missionId.HasValue)
         {
             raisedIncidentIds = await TryRaiseOperationalIncidentsAsync(record, cancellationToken);
@@ -509,8 +510,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         var missionId = record.MissionId.Value;
         var raisedIncidentIds = new List<Guid>();
 
-        // Detector dùng mẫu ngay trước đó trong DB cùng mẫu hiện tại. Hai mẫu liên tiếp
-        // giúp loại nhiễu tức thời; ngưỡng recovery tách khỏi ngưỡng raise tạo hysteresis.
+        // Compare the latest reading with the previous valid sample from the same UAV and source.
         var previous = await _context.TelemetryRecords
             .AsNoTracking()
             .Where(x => x.MissionId == missionId && x.UAVId == record.UAVId && x.SourceId == record.SourceId && x.IsValid && x.SourceTimestamp < record.SourceTimestamp)
@@ -519,6 +519,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
 
         if (previous != null && record.SourceTimestamp - previous.SourceTimestamp > TimeSpan.FromSeconds(_monitoring.CommunicationLossSeconds)) previous = null;
 
+        // Battery recovery needs an extra margin above the alert threshold to avoid repeated alerts.
         var raised = await EvaluateNumericRuleAsync(
             record, previous, "LowBattery", "Low battery detected",
             _monitoring.LowBatteryCriticalPercent is { } critical && record.BatteryLevel <= critical && previous?.BatteryLevel <= critical ? "Critical" : "Warning",
@@ -530,6 +531,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         if (raised.HasValue) raisedIncidentIds.Add(raised.Value);
 
         var aircraft = await _context.UAVs.AsNoTracking().SingleAsync(u => u.Id == record.UAVId, cancellationToken);
+        // Check altitude against the configured range using altitude measured above sea level.
         if (AltitudeRuleAvailable())
         {
             var minimum = _monitoring.MinimumAltitudeMslMeters!.Value;
@@ -543,6 +545,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 "ConfiguredMslRange", (double)maximum, cancellationToken);
             if (raised.HasValue) raisedIncidentIds.Add(raised.Value);
         }
+        // Convert the limit stored for this UAV to the same units as the measured ground speed.
         if (aircraft.MaxSpeedKmh is > 0)
         {
             var maximumSpeed = aircraft.MaxSpeedKmh.Value / 3.6m;
@@ -571,6 +574,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 && record.SourceTimestamp <= now && now - record.SourceTimestamp <= freshnessWindow
                 && record.SourceTimestamp - previous.SourceTimestamp <= freshnessWindow;
 
+            // Use the mission's own fence when available. Otherwise check the operating areas.
             var missionFences = mission.Waypoints.OrderBy(w => w.SequenceOrder).FirstOrDefault()?.Navigation?.MissionFences;
             if (missionFences is { Count: > 0 })
             {
@@ -637,8 +641,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 }
             }
 
-            // Route / waypoint deviation detection (both manual & automatic flights).
-            // < 10 m: no incident; 10–25 m: Low; 25–50 m: Medium; 50–100 m: High; >= 100 m: Critical (urgent).
+            // Compare two recent GPS samples with the planned route while the flight controller is armed.
             if (consecutiveArmed && mission.Waypoints.Count >= 2)
             {
                 var plannedRoute = MissionRouteGeometry.PlanningWaypoints(mission);
@@ -647,6 +650,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 var previousDeviation = MissionRouteGeometry.DistanceToRouteMeters(
                     previous!.Latitude!.Value, previous.Longitude!.Value, plannedRoute);
 
+                // Use the smaller distance so both samples must meet the alert level.
                 var effectiveDeviation = Math.Min(currentDeviation.DistanceMeters, previousDeviation.DistanceMeters);
                 var severity = MissionRouteGeometry.ClassifyRouteDeviationSeverity(effectiveDeviation);
 
@@ -681,7 +685,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             }
         }
 
-        // Communication-loss chỉ tự phục hồi sau hai gói mới liên tiếp kể từ lúc incident mở.
+        // Mark communication as recovered after two fresh samples are seen since the incident opened.
         var communicationIncident = await _context.Incidents
             .AsNoTracking()
             .Where(x => x.MissionId == missionId && x.Type == "CommunicationLoss" && x.RecoveredAt == null)
@@ -784,6 +788,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             "SpeedExceeded" => sample.SpeedObservedAt ?? sample.SourceTimestamp,
             _ => sample.SourceTimestamp
         };
+        // The metric itself needs two fresh readings. A repeated reading can appear in a newer packet.
         if (previous == null || Observation(record) <= Observation(previous) || Observation(record) > DateTimeOffset.UtcNow
             || DateTimeOffset.UtcNow - Observation(previous) > TimeSpan.FromSeconds(_monitoring.CommunicationLossSeconds)) return null;
         if (currentValue.HasValue && previousValue.HasValue &&
@@ -805,6 +810,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         string appliedRule, double? threshold, CancellationToken cancellationToken, object? ruleDetails = null)
     {
 
+        // Save the readings, rule, and threshold used when this alert was raised.
         var evidence = JsonSerializer.Serialize(new
         {
             sourceId = record.SourceId,

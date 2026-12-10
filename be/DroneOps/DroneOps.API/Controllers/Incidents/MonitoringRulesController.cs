@@ -31,6 +31,7 @@ public sealed class MonitoringRulesController(AppDbContext db, IOptions<Telemetr
         return await DroneOps.Persistence.RealtimeWrite.RunAsync<IActionResult>(db, async () =>
         {
             var current = await db.MonitoringRuleRevisions.OrderByDescending(r => r.CreatedAt).FirstOrDefaultAsync(ct);
+            // Save a new rule version only when the manager edited the latest settings.
             if (current?.Id != request.ExpectedRevision) return Conflict(new { message = "Rule configuration changed. Reload before saving." });
             var revision = new MonitoringRuleRevision { Id = Guid.NewGuid(), ChangedBy = actor, CreatedAt = DateTimeOffset.UtcNow,
                 SettingsJson = JsonSerializer.Serialize(settings) };

@@ -1,6 +1,6 @@
-import { activationCookie, activationCookieOptions, readActivationToken } from "@/lib/auth/pending-activation";
+import { activationCookie, activationCookieOptions, readActivationToken, sealActivationToken, unsealActivationToken } from "@/lib/auth/pending-activation";
 import { NextRequest, NextResponse } from "next/server";
-import { accessCookie, backendUrl, sessionFromToken } from "@/lib/auth/server";
+import { accessCookie, backendUrl, sealAccessToken, sessionFromToken, unsealAccessToken } from "@/lib/auth/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
   const gatewayForgetPath = /^drone-connections\/aircraft\/[0-9a-f-]{36}\/gateway$/.test(path);
   const automationDuePath = path === "missions/automation/due";
   if (!allowed.test(path) && !documentPath && !uavReviewPath && !uavImageReviewPath && !validationRunPath.test(path) && !automationPath && !gatewayForgetPath && !automationDuePath) return NextResponse.json({ message: "Not found." }, { status: 404 });
-  const token = request.cookies.get(accessCookie)?.value;
+  const token = unsealAccessToken(request.cookies.get(accessCookie)?.value);
   if (!["GET", "HEAD"].includes(request.method)) {
     // Next.js may construct nextUrl with localhost while the browser uses
     // 127.0.0.1 or a LAN hostname. Compare against the actual request Host.
@@ -84,7 +84,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
     }
     let body = size ? Buffer.concat(chunks) : undefined;
     if (activationRequest) {
-      const activationToken = readActivationToken(request.cookies.get(activationCookie)?.value);
+      const activationToken = unsealActivationToken(request.cookies.get(activationCookie)?.value);
       if (!activationToken) return expiredActivation();
 
       let otp: unknown;
@@ -119,7 +119,8 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
           return NextResponse.json({ message: "Could not start account activation. Try signing in again." }, { status: 502, headers: { "Cache-Control": "no-store" } });
 
         const response = NextResponse.json({ code: result.code, requiresFirstLogin: true, message: result.message }, { headers: { "Cache-Control": "no-store" } });
-        response.cookies.set(activationCookie, activationToken, { ...activationCookieOptions, expires });
+        // Keep the sealed ticket in an HTTP-only cookie so different Workers can finish the OTP flow without exposing the JWT.
+        response.cookies.set(activationCookie, sealActivationToken(activationToken), { ...activationCookieOptions, expires });
         return response;
       }
       if (typeof result.accessToken !== "string") return NextResponse.json({ message: "Backend returned no access token." }, { status: 502 });
@@ -135,7 +136,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
       }
       const response = NextResponse.json(session);
       response.cookies.set(activationCookie, "", { ...activationCookieOptions, maxAge: 0 });
-      response.cookies.set(accessCookie, result.accessToken, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", expires: new Date(session.expiresAt) });
+      response.cookies.set(accessCookie, sealAccessToken(result.accessToken), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", expires: new Date(session.expiresAt) });
       return response;
     }
     const responseHeaders = new Headers({ "Cache-Control": liveStream ? "no-cache, no-transform" : "no-store", "X-Content-Type-Options": "nosniff" });
@@ -159,7 +160,16 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
       if (cookie) responseHeaders.append("Set-Cookie", cookie);
     }
     return new NextResponse(upstream.body, { status: upstream.status, headers: responseHeaders });
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("AUTH_COOKIE_SECRET")) {
+      console.error("API proxy cookie encryption misconfiguration", { path });
+      return NextResponse.json(
+        { message: "Authentication cookie encryption is not configured on the web server (AUTH_COOKIE_SECRET must be at least 32 characters)." },
+        { status: 500, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    console.error("API proxy upstream failure", { path, errorName: error instanceof Error ? error.name : "UnknownError" });
     return NextResponse.json({ message: aiRequest
       ? "AI assessment service is temporarily unavailable. Refresh assessment history before retrying."
       : "Backend services are temporarily unavailable. Please try again later." }, { status: 503, headers: { "Cache-Control": "no-store" } });

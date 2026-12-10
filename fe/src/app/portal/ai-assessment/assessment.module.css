@@ -677,7 +677,7 @@
   overflow-wrap: anywhere;
 }
 .mapCardHeader small { font-size: 12px; color: var(--muted); }
-.legendPlanned i { display: inline-block; inline-size: 16px; border-top: 3px dashed #1754a1; }
+.legendPlanned i { display: inline-block; inline-size: 16px; border-top: 3px solid #1754a1; }
 .legendRecorded i { display: inline-block; inline-size: 16px; border-top: 3px solid #d97706; }
 .mapCanvas { height: 270px; position: relative; z-index: 0; }
 .mapEmpty { padding: 14px; color: var(--muted); font-size: 13px; }

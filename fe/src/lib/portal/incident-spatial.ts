@@ -118,14 +118,18 @@ export function extractPreflightPlannedRoute(evidence: unknown): IncidentRoutePo
 export function extractExecutionRoutePoints(report: PostFlightReport | null | undefined): IncidentRoutePoint[] {
   const waypoints = report?.executionRoute?.waypoints;
   if (!Array.isArray(waypoints) || waypoints.length === 0) return [];
-  return [...waypoints]
+  const sorted = [...waypoints]
     .filter(point => hasValidCoordinates(point.latitude, point.longitude))
-    .sort((left, right) => left.sequenceOrder - right.sequenceOrder)
-    .map(point => ({
-      latitude: point.latitude,
-      longitude: point.longitude,
-      sequenceOrder: point.sequenceOrder,
-    }));
+    .sort((left, right) => left.sequenceOrder - right.sequenceOrder);
+  const points: IncidentRoutePoint[] = sorted.map(point => ({
+    latitude: point.latitude,
+    longitude: point.longitude,
+    sequenceOrder: point.sequenceOrder,
+  }));
+  if (points.length > 1 && sorted.at(-1)?.actionType === "Return") {
+    points.push({ latitude: points[0].latitude, longitude: points[0].longitude });
+  }
+  return points;
 }
 
 export function extractMissionRoutePoints(mission: MissionDetail | null | undefined): IncidentRoutePoint[] {
@@ -266,6 +270,7 @@ export async function fetchIncidentFlightContext(
     }
   }
 
+  // The incident map can use mission playback when report samples are unavailable.
   const needsPlaybackFallback = telemetrySource === null;
   const needsRouteFallback = plannedRoute.length < 2;
 
@@ -504,6 +509,7 @@ export function buildIncidentDeviationOverlay(input: {
     };
   }
 
+  // Draw the corridor using the saved threshold. The offset also needs valid GPS and a route.
   const corridorRadiusMeters = input.plannedRoute.length >= 2 ? details.thresholdMeters : null;
   const lat = input.latitude ?? null;
   const lon = input.longitude ?? null;

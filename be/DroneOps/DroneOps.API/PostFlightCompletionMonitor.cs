@@ -49,6 +49,7 @@ public sealed class PostFlightCompletionMonitor : BackgroundService
     {
         using var scope = _scopeFactory.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<IPostFlightService>();
+        // The background worker processes reports in batches and checks overdue missions.
         var processed = await service.ProcessQueuedReportsAsync(10, cancellationToken);
         if (processed > 0)
             _logger.LogInformation("Processed {ReportCount} queued post-flight report(s).", processed);

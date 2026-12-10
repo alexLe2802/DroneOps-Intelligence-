@@ -744,6 +744,7 @@ export function resolveSpatialIncidentContext(input: {
   const isCommunicationLoss = normalizedType === "communicationloss";
   const evLat = evidenceNumber(evidence, "latitude");
   const evLon = evidenceNumber(evidence, "longitude");
+  // Prefer the GPS pair saved with the alert. Show an empty state if both sources lack valid GPS.
   const useEvidencePair = hasValidCoordinates(evLat, evLon);
   const latitude = useEvidencePair ? evLat : (input.latitude ?? null);
   const longitude = useEvidencePair ? evLon : (input.longitude ?? null);

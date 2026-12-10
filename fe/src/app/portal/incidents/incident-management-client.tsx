@@ -121,6 +121,7 @@ export default function IncidentManagementClient({ account }: { account: Account
         toDate: apiDate(toDate, true),
       });
       setData(result);
+      // Keep the selected row after filtering when it still appears on the page.
       setSelectedId(current => result.items.some(item => item.id === current) ? current : result.items[0]?.id ?? "");
     } catch (reason) {
       setData({ ...EMPTY_PAGE, pageNumber: page });
@@ -153,6 +154,7 @@ export default function IncidentManagementClient({ account }: { account: Account
       }
       setDetailLoading(true);
       setDetailError("");
+      // Load the full evidence for the row shown in the Quick Inspector.
       void getIncident(selectedId).then(result => {
         if (active) setDetail(result);
       }).catch(reason => {

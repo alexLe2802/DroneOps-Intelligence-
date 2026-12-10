@@ -164,7 +164,7 @@ test("reports with more than 8 samples show 'Showing 8 of N report samples' init
   assert.equal(expanded.rows[13].recordedAt, samples[13].recordedAt);
 });
 
-test("reconstructed legacy evidence clearly explains cross-referenced older report data", () => {
+test("reconstructed evidence explains how recorded samples were matched to the report", () => {
   const samples = Array.from({ length: 5 }, (_, i) => makeSample(i));
   const ready = debrief.applyTelemetryEvidenceSuccess(debrief.createLoadingTelemetryState("legacy-rev-1"), {
     reportId: "legacy-rev-1",
@@ -181,8 +181,11 @@ test("reconstructed legacy evidence clearly explains cross-referenced older repo
   const provenance = debrief.describeTelemetryEvidenceProvenance(ready, "legacy-rev-1", 1);
   assert.equal(provenance.kind, "reconstructed");
   assert.equal(provenance.badge, "RECONSTRUCTED");
-  assert.match(provenance.headline, /older Revision 1/);
-  assert.match(provenance.detail, /cross-referenced telemetry for an older report revision/i);
+  assert.equal(provenance.headline, "Telemetry matched to Revision 1");
+  assert.equal(
+    provenance.detail,
+    "The system found 5 recorded telemetry samples in the report's original time range, matching the saved total. This report saved only the total count of samples used.",
+  );
   assert.equal(debrief.selectReportTelemetrySamples(ready, "legacy-rev-1").length, 5);
 });
 

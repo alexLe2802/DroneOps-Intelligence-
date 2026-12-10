@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { addBasemap } from "@/lib/maps/basemap";
+import { plannedRouteStyle, recordedTrackStyle } from "@/lib/maps/flight-route-style";
 import styles from "./assessment.module.css";
+
+const PortalMap3D = dynamic(() => import("@/lib/maps/portal-map-3d"), { ssr: false });
 
 type Point = { latitude: number; longitude: number };
 
@@ -12,7 +16,6 @@ function SingleRouteMap({
   title,
   meta,
   color,
-  dashed,
   swatchClass,
 }: {
   points: Point[];
@@ -20,15 +23,16 @@ function SingleRouteMap({
   title: string;
   meta: string;
   color: string;
-  dashed?: boolean;
   swatchClass: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState<"2d" | "3d">("2d");
+  const isPlanned = color === plannedRouteStyle.color;
 
   useEffect(() => {
     let disposed = false;
     let cleanup = () => {};
-    if (!points.length) return;
+    if (mode !== "2d" || !points.length) return;
 
     void import("leaflet").then(({ default: L }) => {
       if (disposed || !host.current) return;
@@ -39,8 +43,8 @@ function SingleRouteMap({
       L.polyline(latLngs, {
         color,
         weight: 3.5,
-        dashArray: dashed ? "8 6" : undefined,
         opacity: 0.95,
+        ...(isPlanned ? { dashArray: "8 6" } : {}),
       }).addTo(map);
 
       L.circleMarker(latLngs[0], { color: "#15803d", fillColor: "#22c55e", fillOpacity: 0.95, radius: 5.5 })
@@ -72,7 +76,7 @@ function SingleRouteMap({
       disposed = true;
       cleanup();
     };
-  }, [color, dashed, points]);
+  }, [color, isPlanned, mode, points]);
 
   return (
     <section className={styles.overlayMap}>
@@ -82,7 +86,28 @@ function SingleRouteMap({
         <small>{meta}</small>
       </header>
       {points.length > 0 ? (
-        <div ref={host} className={styles.mapCanvas} aria-label={`${eyebrow}: ${title}`} />
+        <div className="mission-map-3d-wrap">
+          {mode === "2d" ? (
+            <div ref={host} className={styles.mapCanvas} aria-label={`${eyebrow}: ${title}`} />
+          ) : (
+            <PortalMap3D
+              className={styles.mapCanvas}
+              customLine={{ coordinates: points, color, dashed: isPlanned }}
+              markers={[
+                { ...points[0], color: "#16a34a", tooltip: "Start" },
+                { ...points[points.length - 1], color: "#dc2626", tooltip: "End" },
+              ]}
+              fitKey={`${title}:${points.length}`}
+              compact
+            />
+          )}
+          <div className="map-toolbar-3d" role="group" aria-label="Map view mode">
+            <div className="map-mode-toggle">
+              <button type="button" aria-pressed={mode === "2d"} onClick={() => setMode("2d")}>2D</button>
+              <button type="button" aria-pressed={mode === "3d"} onClick={() => setMode("3d")}>3D</button>
+            </div>
+          </div>
+        </div>
       ) : (
         <p className={styles.mapEmpty}>Route unavailable in this older assessment. Run a new assessment to capture track geometry.</p>
       )}
@@ -112,8 +137,7 @@ export default function ComparisonMap({
         eyebrow="Selected mission"
         title={plannedLabel}
         meta={plannedMeta ?? (planned.length ? `${planned.length} planned waypoints` : "Route not captured")}
-        color="#1754a1"
-        dashed
+        color={plannedRouteStyle.color}
         swatchClass={styles.legendPlanned}
       />
       <SingleRouteMap
@@ -121,7 +145,7 @@ export default function ComparisonMap({
         eyebrow="Compared flight"
         title={recordedLabel}
         meta={recordedMeta ?? (recorded.length ? `${recorded.length} GPS samples` : "Route not captured")}
-        color="#d97706"
+        color={recordedTrackStyle.color}
         swatchClass={styles.legendRecorded}
       />
     </div>

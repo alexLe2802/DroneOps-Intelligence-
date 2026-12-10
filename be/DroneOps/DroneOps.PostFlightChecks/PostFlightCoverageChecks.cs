@@ -33,6 +33,7 @@ internal static class PostFlightCoverageChecks
         db.Pilots.Add(pilot);
         db.UAVs.Add(uav);
 
+        // Test a 20-minute flight with seven samples in the final minute and one before takeoff.
         var partial = AddFlight(end.AddMinutes(-20));
         AddSample(partial.MissionId, end.AddMinutes(-21), 10.5m);
         for (var i = 0; i <= 6; i++)

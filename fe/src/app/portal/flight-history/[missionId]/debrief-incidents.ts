@@ -185,6 +185,7 @@ export function summarizeIncidentKpi(
   reportTotalIncidents: number,
   incidentsUnavailable: boolean,
 ): IncidentKpiSummary {
+  // The card counts incident types. If loading fails, show the saved record count with its source.
   if (incidentsUnavailable) {
     return {
       value: "Unavailable",

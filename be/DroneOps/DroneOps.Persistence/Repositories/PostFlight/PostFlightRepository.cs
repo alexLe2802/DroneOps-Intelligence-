@@ -66,6 +66,7 @@ public class PostFlightRepository : IPostFlightRepository
                 .Where(mission => mission.EndTime.HasValue && mission.EndTime <= utcNow &&
                                   flightStatuses.Contains(mission.Status.Trim().ToLower()))
                 .ToListAsync(cancellationToken);
+            // An overdue mission can be cancelled here only when it has no matching flight execution.
             var overdueUnstartedMissions = await _context.Missions
                 .Where(mission => mission.EndTime.HasValue && mission.EndTime <= utcNow &&
                                   unstartedStatuses.Contains(mission.Status.Trim().ToLower()))
@@ -93,7 +94,7 @@ public class PostFlightRepository : IPostFlightRepository
                         : (DateTimeOffset?)null
                 })
                 .ToList();
-            // Older cancellations can be corrected only when both persisted sources confirm the same terminal outcome.
+            // Correct a cancelled status only when the execution and trusted end event agree.
             var cancelledWithTerminalEvidence = await (
                 from mission in _context.Missions
                 where mission.Status.Trim().ToLower() == "cancelled"
@@ -316,6 +317,7 @@ public class PostFlightRepository : IPostFlightRepository
     {
         async Task<CompletionClaimResult> ClaimCoreAsync()
         {
+            // Find the event and report for a repeated completion key so the service can check the retry.
             var duplicate = await _context.FlightCompletionEvents.AsNoTracking()
                 .FirstOrDefaultAsync(x => x.IdempotencyKey == completionEvent.IdempotencyKey, cancellationToken);
             if (duplicate != null)
@@ -436,6 +438,7 @@ public class PostFlightRepository : IPostFlightRepository
     public Task<List<PostFlightReport>> GetReportsAwaitingGenerationAsync(
         int batchSize, CancellationToken cancellationToken = default)
     {
+        // Pick queued reports and retry work that has stayed in Generating for over five minutes.
         var abandonedBefore = DateTimeOffset.UtcNow.AddMinutes(-5);
         return _context.PostFlightReports
             .Include(x => x.Mission).ThenInclude(x => x.UAV)
@@ -469,6 +472,7 @@ public class PostFlightRepository : IPostFlightRepository
         var strategy = _context.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
+            // Update the current version and add the new report in a single transaction.
             await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
             currentReport.IsCurrent = false;
             await _context.SaveChangesAsync(cancellationToken);
@@ -531,6 +535,7 @@ public class PostFlightRepository : IPostFlightRepository
     public async Task MarkReportsOutdatedForLateTelemetryAsync(
         CancellationToken cancellationToken = default)
     {
+        // An eligible sample outside the saved set makes the report Outdated. Older reports use receive time.
         var candidates = await _context.PostFlightReports
             .Where(report => report.IsCurrent && report.GenerationStatus == "Available" && report.GeneratedAt != null)
             .Where(report => _context.TelemetryRecords.Any(record =>
@@ -561,6 +566,7 @@ public class PostFlightRepository : IPostFlightRepository
         catch (DbUpdateConcurrencyException exception) when (exception.Entries.Count == 1 &&
             ReferenceEquals(exception.Entries[0].Entity, report))
         {
+            // Another worker saved a newer report state. Drop this worker's stale changes.
             _context.Entry(report).State = EntityState.Detached;
             return false;
         }

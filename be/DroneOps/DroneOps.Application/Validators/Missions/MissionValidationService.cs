@@ -1187,7 +1187,7 @@ public sealed class MissionValidationService(
                     missionId,
                     cancellationToken);
 
-        // Need an alert but none exists
+        // A blocked check or a warning can open a preflight incident using validation results as evidence.
         if ((!result.IsValid ||
              result.Warnings.Count > 0) &&
             existing is null)
@@ -1237,7 +1237,7 @@ public sealed class MissionValidationService(
             return;
         }
 
-        // Validation is now clean
+        // A later check that passes without warnings closes the existing preflight incident.
         if (result.IsValid &&
             result.Warnings.Count == 0)
         {

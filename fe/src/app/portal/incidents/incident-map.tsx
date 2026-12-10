@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { formatCoordinatePair, hasValidCoordinates } from "@/lib/portal/incident-display";
+
+const PortalMap3D = dynamic(() => import("@/lib/maps/portal-map-3d"), { ssr: false });
 import { buildRouteCorridorSegmentPolygons, type IncidentRoutePoint } from "@/lib/portal/incident-spatial";
 import type { FlightTelemetryPoint } from "@/lib/portal/types";
 import { addBasemap } from "@/lib/maps/basemap";
+import { plannedRouteStyle, recordedTrackStyle, waypointIcon } from "@/lib/maps/flight-route-style";
 import type * as Leaflet from "leaflet";
 import styles from "./incident-management.module.css";
 
@@ -148,6 +152,7 @@ function PositionedIncidentMap({
   const layersRef = useRef<Leaflet.Layer[]>([]);
   const lastFittedKeyRef = useRef("");
   const [initialCenter] = useState<Leaflet.LatLngTuple>(() => [latitude, longitude]);
+  const [mode, setMode] = useState<"2d" | "3d">("2d");
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const resolvedLabel = positionLabel ?? (
@@ -162,7 +167,7 @@ function PositionedIncidentMap({
   );
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (mode !== "2d" || !containerRef.current) return;
     let cancelled = false;
     let observer: ResizeObserver | undefined;
     void import("leaflet").then(({ default: L }) => {
@@ -201,7 +206,7 @@ function PositionedIncidentMap({
       mapRef.current?.remove();
       mapRef.current = null;
     };
-  }, [initialCenter]);
+  }, [initialCenter, mode]);
 
   const nearestLat = deviationOffset && hasValidCoordinates(deviationOffset.nearestLatitude, deviationOffset.nearestLongitude)
     ? deviationOffset.nearestLatitude
@@ -247,7 +252,7 @@ function PositionedIncidentMap({
               pane: "routeCorridorPane",
               renderer: corridorRenderer,
               stroke: false,
-              fillColor: "#f59e0b",
+              fillColor: plannedRouteStyle.color,
               fillOpacity: 1,
               interactive: false,
             }).addTo(map),
@@ -257,26 +262,16 @@ function PositionedIncidentMap({
 
       if (plannedCoords.length >= 2) {
         layersRef.current.push(
-          L.polyline(plannedCoords, {
-            color: "#d97706",
-            weight: 3,
-            dashArray: "8 8",
-            opacity: 0.92,
-          }).bindTooltip((plannedRouteLabel || "Approved execution route").toUpperCase()).addTo(map),
+          L.polyline(plannedCoords, plannedRouteStyle).bindTooltip((plannedRouteLabel || "Approved execution route").toUpperCase()).addTo(map),
         );
-        validPlannedPoints.forEach((point, index) => {
-          const wpLabel = point.sequenceOrder != null ? `WP${point.sequenceOrder}` : `WP${index + 1}`;
-          layersRef.current.push(
-            L.circleMarker([point.latitude, point.longitude], {
-              radius: 3.5,
-              color: "#ffffff",
-              weight: 1.5,
-              fillColor: "#d97706",
-              fillOpacity: 0.95,
-            }).bindTooltip(wpLabel, { direction: "top" }).addTo(map),
-          );
-        });
       }
+      validPlannedPoints.forEach((point, index) => {
+        if (point.sequenceOrder == null) return;
+        layersRef.current.push(
+          L.marker([point.latitude, point.longitude], { icon: waypointIcon(L, index + 1) })
+            .bindTooltip(`Waypoint ${point.sequenceOrder}`).addTo(map),
+        );
+      });
 
       const rawSegments = flightTrackSegments ?? [];
       const totalTrackPoints = rawSegments.reduce((total, group) => total + group.length, 0);
@@ -292,12 +287,12 @@ function PositionedIncidentMap({
       if (trackCoords.length > 0) {
         for (const segmentCoords of segmentCoordsList) {
           const trackLayer = segmentCoords.length >= 2
-            ? L.polyline(segmentCoords, { color: "#1754a1", weight: 4, opacity: 0.92 })
+            ? L.polyline(segmentCoords, recordedTrackStyle)
             : L.circleMarker(segmentCoords[0], {
                 radius: 4,
                 color: "#ffffff",
                 weight: 1.5,
-                fillColor: "#1754a1",
+                fillColor: recordedTrackStyle.color,
                 fillOpacity: 0.95,
               });
           layersRef.current.push(trackLayer.addTo(map));
@@ -475,9 +470,35 @@ function PositionedIncidentMap({
     };
   }, [corridorRadiusMeters, deviationMeters, deviationSegmentLabel, flightTrackSegments, isActiveIncident, latitude, longitude, markerKind, nearestLat, nearestLon, plannedRoute, plannedRouteLabel, ready, resolvedBadge, resolvedLabel, resolvedSize, sampleTimestamp, uavCode]);
 
+  const recorded3DSegments = (flightTrackSegments ?? []).map(segment =>
+    segment
+      .filter(point => hasValidCoordinates(point.latitude, point.longitude))
+      .map(point => ({ latitude: point.latitude!, longitude: point.longitude! })),
+  ).filter(segment => segment.length > 0);
+  const planned3D = (plannedRoute ?? [])
+    .filter(point => hasValidCoordinates(point.latitude, point.longitude))
+    .map((point, idx) => ({ latitude: point.latitude, longitude: point.longitude, sequenceOrder: point.sequenceOrder ?? idx + 1 }));
+
   return <div className={styles.mapFrame}>
-    <div className={`${styles.mapStage} ${sizeClass}`}>
-      <div ref={containerRef} className={styles.mapCanvas} />
+    <div className={`${styles.mapStage} ${sizeClass} mission-map-3d-wrap`}>
+      {mode === "2d" ? (
+        <div ref={containerRef} className={styles.mapCanvas} />
+      ) : (
+        <PortalMap3D
+          className={styles.mapCanvas}
+          plannedRoute={planned3D}
+          recordedSegments={recorded3DSegments}
+          markers={[{ latitude, longitude, color: "#dc2626", text: resolvedBadge, tooltip: resolvedLabel }]}
+          fitKey={`${latitude},${longitude}:${planned3D.length}:${recorded3DSegments.length}`}
+          compact={resolvedSize === "compact"}
+        />
+      )}
+      <div className="map-toolbar-3d" role="group" aria-label="Map view mode">
+        <div className="map-mode-toggle">
+          <button type="button" aria-pressed={mode === "2d"} onClick={() => setMode("2d")}>2D</button>
+          <button type="button" aria-pressed={mode === "3d"} onClick={() => setMode("3d")}>3D</button>
+        </div>
+      </div>
       {error && <div className={styles.mapError} role="alert">{error}</div>}
     </div>
     {showHud && <div className={styles.mapHud}>

@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { addBasemap } from "@/lib/maps/basemap";
+import { plannedRouteStyle, recordedTrackStyle, waypointIcon } from "@/lib/maps/flight-route-style";
 import type * as Leaflet from "leaflet";
 import type { FlightTelemetryPoint, PostFlightReport } from "@/lib/portal/types";
 import { buildTelemetryTrackSegments, hasValidTelemetryCoordinates, type TelemetryEvidenceProvenance } from "./debrief-telemetry";
 import styles from "../flight-history.module.css";
+
+const PortalMap3D = dynamic(() => import("@/lib/maps/portal-map-3d"), { ssr: false });
 
 const DEFAULT_CENTER: Leaflet.LatLngTuple = [10.7769, 106.7009];
 
@@ -23,6 +27,7 @@ export default function FlightPathMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Leaflet.Map | null>(null);
   const layersRef = useRef<Leaflet.Layer[]>([]);
+  const [mode, setMode] = useState<"2d" | "3d">("2d");
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const points = useMemo(() => telemetry.filter(hasValidTelemetryCoordinates), [telemetry]);
@@ -60,7 +65,7 @@ export default function FlightPathMap({
         : `0 OF ${telemetry.length} VALID POSITION FIXES`;
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (mode !== "2d" || !containerRef.current) return;
     let cancelled = false;
     let observer: ResizeObserver | undefined;
     void import("leaflet").then(({ default: L }) => {
@@ -74,8 +79,8 @@ export default function FlightPathMap({
       observer.observe(containerRef.current);
       setReady(true);
     }).catch(reason => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Flight map could not be loaded."); });
-    return () => { cancelled = true; observer?.disconnect(); layersRef.current = []; mapRef.current?.remove(); mapRef.current = null; };
-  }, []);
+    return () => { cancelled = true; observer?.disconnect(); layersRef.current = []; mapRef.current?.remove(); mapRef.current = null; setReady(false); };
+  }, [mode]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -93,13 +98,24 @@ export default function FlightPathMap({
           .map(point => [point.latitude!, point.longitude!] as Leaflet.LatLngTuple),
       ).filter(coords => coords.length > 0);
       const coordinates = segmentCoordsList.flat();
-      const plannedCoordinates = (planned?.waypoints ?? []).map(p => [p.latitude, p.longitude] as Leaflet.LatLngTuple);
-      if (plannedCoordinates.length) layersRef.current.push(L.polyline(plannedCoordinates, { color: "#d97706", weight: 3, dashArray: "8 8" }).bindTooltip("APPROVED EXECUTION ROUTE").addTo(map));
+      const waypoints = planned?.waypoints ?? [];
+      const plannedCoordinates = waypoints.map(p => [p.latitude, p.longitude] as Leaflet.LatLngTuple);
+      if (plannedCoordinates.length > 1) {
+        const positions = waypoints.at(-1)?.actionType === "Return"
+          ? [...plannedCoordinates, plannedCoordinates[0]]
+          : plannedCoordinates;
+        layersRef.current.push(L.polyline(positions, plannedRouteStyle).bindTooltip("APPROVED EXECUTION ROUTE").addTo(map));
+      }
+      plannedCoordinates.forEach((position, index) => {
+        layersRef.current.push(L.marker(position, { icon: waypointIcon(L, index + 1) })
+          .bindTooltip(`Waypoint ${waypoints[index].sequenceOrder}`).addTo(map));
+      });
       if (coordinates.length) {
+        // Draw each GPS segment separately so gaps remain visible on the map.
         for (const segmentCoords of segmentCoordsList) {
           const layer = segmentCoords.length >= 2
-            ? L.polyline(segmentCoords, { color: "#1754a1", weight: 4, opacity: 0.95 })
-            : L.circleMarker(segmentCoords[0], { radius: 4, color: "#ffffff", weight: 1.5, fillColor: "#1754a1", fillOpacity: 0.95 });
+            ? L.polyline(segmentCoords, recordedTrackStyle)
+            : L.circleMarker(segmentCoords[0], { radius: 4, color: "#ffffff", weight: 1.5, fillColor: recordedTrackStyle.color, fillOpacity: 0.95 });
           layersRef.current.push(layer.addTo(map));
         }
         const start = L.circleMarker(coordinates[0], { radius: 7, color: "#ffffff", weight: 2.5, fillColor: "#16a34a", fillOpacity: 1 }).bindTooltip("FLIGHT START").addTo(map);
@@ -111,17 +127,39 @@ export default function FlightPathMap({
     return () => { cancelled = true; };
   }, [points.length, segments, planned, ready]);
 
-  return <div className={styles.flightMap}>
-    <div ref={containerRef} className={styles.flightMapCanvas} />
-    <div className={styles.flightMapBanner}>{bannerText}</div>
-    {!points.length && !planned?.waypoints.length && <div className={styles.flightMapEmpty} role="status" aria-live="polite">
-      <div>
-        <span className={styles.flightMapEmptyIcon} aria-hidden="true">!</span>
-        <b>{missingRoute.title}</b>
-        <p>{missingRoute.message}</p>
-        <small>{missingRoute.action}</small>
+  const recorded3DSegments = useMemo(
+    () => segments.map(segment => segment.map(point => ({ latitude: point.latitude!, longitude: point.longitude! }))),
+    [segments],
+  );
+
+  return <>
+    <div className={styles.flightMapBar}>
+      <div className={styles.flightMapBanner}>{bannerText}</div>
+      <div className="map-mode-toggle" role="group" aria-label="Map view mode">
+        <button type="button" aria-pressed={mode === "2d"} onClick={() => setMode("2d")}>2D</button>
+        <button type="button" aria-pressed={mode === "3d"} onClick={() => setMode("3d")}>3D</button>
       </div>
-    </div>}
-    {error && <div className={styles.flightMapError} role="alert">{error}</div>}
-  </div>;
+    </div>
+    <div className={styles.flightMap}>
+      {mode === "2d" ? (
+        <div ref={containerRef} className={styles.flightMapCanvas} />
+      ) : (
+        <PortalMap3D
+          className={styles.flightMapCanvas}
+          plannedRoute={planned?.waypoints}
+          recordedSegments={recorded3DSegments}
+          fitKey={`${uavCode}:${points.length}:${planned?.waypoints.length ?? 0}`}
+        />
+      )}
+      {!points.length && !planned?.waypoints.length && <div className={styles.flightMapEmpty} role="status" aria-live="polite">
+        <div>
+          <span className={styles.flightMapEmptyIcon} aria-hidden="true">!</span>
+          <b>{missingRoute.title}</b>
+          <p>{missingRoute.message}</p>
+          <small>{missingRoute.action}</small>
+        </div>
+      </div>}
+      {error && <div className={styles.flightMapError} role="alert">{error}</div>}
+    </div>
+  </>;
 }

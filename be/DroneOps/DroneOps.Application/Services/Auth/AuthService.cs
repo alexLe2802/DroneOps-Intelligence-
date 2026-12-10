@@ -80,6 +80,7 @@ public class AuthService : IAuthService
             return null;
         }
 
+        // An operator waiting for activation receives a ticket for the OTP step.
         if (user.RequiresFirstLogin)
         {
             if (!user.IsActive || CanonicalRoles.Normalize(user.Role?.Name ?? string.Empty) != "uav_operator")

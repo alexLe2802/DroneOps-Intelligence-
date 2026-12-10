@@ -34,10 +34,15 @@ export function polygonError(points: GeofenceCoordinate[]): string | null {
   return Math.abs(area) < 1e-12 ? "The boundary must enclose an area; vertices cannot all be on one line." : null;
 }
 
-export function routeError(waypoints: MissionWaypoint[]): string | null {
+export function routeError(waypoints: MissionWaypoint[], options?: { automatic?: boolean }): string | null {
   if (waypoints.length < 2) return "Add at least two waypoints to define a flight route.";
   if (waypoints.some(point => !validCoordinate(point))) return "Waypoint coordinates are outside the valid latitude or longitude range.";
-  if (waypoints.some(point => point.altitude == null || !Number.isFinite(point.altitude) || point.altitude <= 10)) return "Every waypoint altitude must be greater than 10 m.";
+  const minAltitude = options?.automatic ? 10 : 0;
+  if (waypoints.some(point => point.altitude == null || !Number.isFinite(point.altitude) || point.altitude <= minAltitude)) {
+    return minAltitude > 0
+      ? "Every automatic waypoint altitude must be greater than 10 m."
+      : "Every waypoint altitude must be greater than 0 m.";
+  }
   if (waypoints[0].actionType !== "TakeOff") return "The first waypoint action must be TakeOff.";
   if (!["Land", "Return"].includes(waypoints[waypoints.length - 1].actionType)) return "The final waypoint action must be Land or Return/RTL.";
   if (waypoints.slice(1, -1).some(point => ["TakeOff", "Land", "Return"].includes(point.actionType))) return "Takeoff/Home, Land and Return/RTL actions are reserved for the route endpoints.";

@@ -57,6 +57,7 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
   const selectedReportIdRef = useRef<string | null>(null);
   const telemetryAbortRef = useRef<AbortController | null>(null);
 
+  // Cancel the earlier request so switching versions cannot show the previous report's samples.
   const loadTelemetryForReport = useCallback(async (targetReportId: string, clearPrevious = true) => {
     telemetryAbortRef.current?.abort();
     const controller = new AbortController();
@@ -182,6 +183,7 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
   const activeExecutionRoute = activeReport.executionRoute ?? data.report.executionRoute;
   const available = activeReport.generationStatus === "Available";
   const provenance = describeTelemetryEvidenceProvenance(telemetryState, activeReport.reportId, activeReport.revision);
+  // Use the selected report's samples for both the map and the evidence table.
   const samples = selectReportTelemetrySamples(telemetryState, activeReport.reportId);
   const trackSegments = buildTelemetryTrackSegments(samples);
   const { rows: visibleRows, totalCount, hasMore, isPreviewTruncated, summaryText } = sliceReportTelemetryRows(samples, showAllSamples);
@@ -272,14 +274,14 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
             <b>{coverageText}</b>
           </header>
           <FlightPathMap telemetry={samples} uavCode={activeReport.uavCode} planned={activeExecutionRoute} evidence={provenance} />
-          {provenance.kind !== "exact" && (
+          {provenance.kind !== "exact" && provenance.kind !== "reconstructed" && (
             <div className={`${styles.evidenceNotice} ${styles[`evidence_${provenance.kind}`] ?? ""}`} role="status">
               <b>{provenance.badge}</b>
               <span>{provenance.headline}. {provenance.detail}</span>
             </div>
           )}
           <div className={styles.routeEvidence}>
-            <p>Solid cobalt blue: recorded GPS from Revision {activeReport.revision} samples{trackSegments.length > 1 ? ` (${trackSegments.length} track segments separated by telemetry or GPS gaps)` : ""}. Dashed amber: immutable approved execution route.</p>
+            <p>Dashed blue with numbered pins = approved mission route. Solid orange = recorded flight path from Revision {activeReport.revision} samples{trackSegments.length > 1 ? ` (${trackSegments.length} track segments separated by telemetry or GPS gaps)` : ""}.</p>
             {activeExecutionRoute ? (
               <>
                 <p>Execution started {dateTime(activeExecutionRoute.startedAt)} · Altitude reference: {activeExecutionRoute.altitudeReference || "Unavailable"}</p>

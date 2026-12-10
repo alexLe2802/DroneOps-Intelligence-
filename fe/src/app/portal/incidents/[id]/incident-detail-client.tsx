@@ -328,6 +328,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
     setActionError("");
     setActionMessage("");
     try {
+      // Send the status and version shown on screen so the server can check for newer changes.
       const updated = await acknowledgeIncident(id, incident!.status, incident!.revision);
       setIncident(updated);
       setHistory(await getIncidentHistory(id));
@@ -345,6 +346,7 @@ export default function IncidentDetailClient({ id, account }: { id: string; acco
     setActionError("");
     setActionMessage("");
     try {
+      // Save the manager's note and reload the timeline after closing the incident.
       const updated = await resolveIncident(id, trimmedDraft, incident!.status, incident!.revision);
       setIncident(updated);
       setHistory(await getIncidentHistory(id));
