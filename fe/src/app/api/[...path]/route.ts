@@ -160,7 +160,16 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
       if (cookie) responseHeaders.append("Set-Cookie", cookie);
     }
     return new NextResponse(upstream.body, { status: upstream.status, headers: responseHeaders });
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("AUTH_COOKIE_SECRET")) {
+      console.error("API proxy cookie encryption misconfiguration", { path });
+      return NextResponse.json(
+        { message: "Authentication cookie encryption is not configured on the web server (AUTH_COOKIE_SECRET must be at least 32 characters)." },
+        { status: 500, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    console.error("API proxy upstream failure", { path, errorName: error instanceof Error ? error.name : "UnknownError" });
     return NextResponse.json({ message: aiRequest
       ? "AI assessment service is temporarily unavailable. Refresh assessment history before retrying."
       : "Backend services are temporarily unavailable. Please try again later." }, { status: 503, headers: { "Cache-Control": "no-store" } });
