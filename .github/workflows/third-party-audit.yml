@@ -179,7 +179,7 @@ jobs:
           scanners: vuln,misconfig
           severity: CRITICAL,HIGH
           ignore-unfixed: true
-          exit-code: "0"
+          exit-code: "1"
 
   gitleaks-secret-scan:
     name: Gitleaks — Secrets Scanning
