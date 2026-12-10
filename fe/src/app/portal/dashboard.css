@@ -6537,9 +6537,10 @@
 .mission-map-3d-wrap:fullscreen .mission-map{height:100vh!important}
 
 /* --- Toolbar --- */
-.map-toolbar-3d{position:absolute;z-index:800;top:12px;left:12px;display:flex;gap:4px;padding:3px;background:#0a1929e6;border:1px solid #284858;border-radius:6px}
+.map-toolbar-3d{position:absolute;z-index:1050;top:12px;left:12px;display:flex;gap:4px;padding:3px;background:#0a1929e6;border:1px solid #284858;border-radius:6px;box-shadow:0 2px 8px rgba(13,28,46,.18)}
+.mission-map-3d-wrap .leaflet-top.leaflet-left{left:98px}
 .map-toolbar-actions{left:112px}
-.terrain-status{position:absolute;z-index:800;top:58px;left:12px;max-width:calc(100% - 24px);padding:7px 10px;background:#08121be8;color:#8ee4ff;font:10px/1.5 Consolas,monospace;pointer-events:none}
+.terrain-status{position:absolute;z-index:1050;top:58px;left:12px;max-width:calc(100% - 24px);padding:7px 10px;background:#08121be8;color:#8ee4ff;font:10px/1.5 Consolas,monospace;pointer-events:none}
 .map-mode-toggle{display:flex;border-radius:4px;overflow:hidden}
 .map-mode-toggle button{padding:6px 10px;border:0;background:#152233;color:#8bb8d0;font:700 10px Consolas,monospace;cursor:pointer;transition:background .15s,color .15s}
 .map-mode-toggle button[aria-pressed=true]{background:#1d5574;color:#7ddcff}
@@ -6549,7 +6550,7 @@
 .map-toolbar-btn:disabled,.map-mode-toggle button:disabled{opacity:.4;cursor:default}
 
 /* --- Terrain disclaimer --- */
-.terrain-disclaimer{position:absolute;z-index:800;top:96px;left:12px;max-width:260px;padding:7px 10px;background:#322a1ae8;border:1px solid #5e4a24;border-radius:4px;color:#e7c77e;font:8px/1.5 Consolas,monospace;pointer-events:none}
+.terrain-disclaimer{position:absolute;z-index:1050;top:96px;left:12px;max-width:260px;padding:7px 10px;background:#322a1ae8;border:1px solid #5e4a24;border-radius:4px;color:#e7c77e;font:8px/1.5 Consolas,monospace;pointer-events:none}
 
 /* --- Fence drag handles --- */
 .fence-handle{display:block;width:16px;height:16px;border:3px solid #fff;border-radius:50%;background:#14785e;box-shadow:0 1px 6px #0008;cursor:grab}

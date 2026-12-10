@@ -68,7 +68,7 @@ export default function MissionMap2D({ showUserLocation = false, waypoints, geof
         fadeAnimation: false,
         markerZoomAnimation: false,
       });
-      map.zoomControl.setPosition("bottomleft");
+      map.zoomControl.setPosition("bottomright");
       mapRef.current = map;
       const rememberView = () => {
         const center = map.getCenter();

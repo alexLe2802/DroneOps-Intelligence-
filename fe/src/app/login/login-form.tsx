@@ -6,7 +6,7 @@ import { isLicenseDocument } from "@/lib/license-document";
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { GoogleAuthProvider, signInWithPopup, signOut, type Auth } from "firebase/auth";
 import { api } from "@/lib/auth/client";
 import { getFirebaseAuth } from "@/lib/auth/firebase";
@@ -45,8 +45,27 @@ export default function LoginForm({ emailChanged = false }: { emailChanged?: boo
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const inProgress = useRef(false);
+  const googleAttempt = useRef(0);
+  const googlePhase = useRef<"idle" | "popup" | "exchange">("idle");
+  const googleCleanup = useRef<(() => void) | null>(null);
   const emailInput = useRef<HTMLInputElement>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => () => {
+    googleCleanup.current?.();
+    googleCleanup.current = null;
+  }, []);
+
+  function cancelGoogleSignIn(message = "Google sign-in was cancelled.") {
+    if (googlePhase.current !== "popup") return;
+    googleCleanup.current?.();
+    googleCleanup.current = null;
+    googleAttempt.current += 1;
+    googlePhase.current = "idle";
+    inProgress.current = false;
+    setBusy(null);
+    setError(message);
+  }
 
   async function login(action: Action) {
     if (inProgress.current) return;
@@ -85,14 +104,52 @@ export default function LoginForm({ emailChanged = false }: { emailChanged?: boo
   async function loginWithGoogle() {
     if (inProgress.current) return;
     inProgress.current = true;
+    const attemptId = ++googleAttempt.current;
+    googlePhase.current = "popup";
     setBusy("google"); setError(""); setNotice("");
     let firebaseAuth: Auth | null = null;
     let completed = false;
+    let focusTimer: number | null = null;
+
+    const clearFocusWatch = () => {
+      if (focusTimer !== null) {
+        window.clearTimeout(focusTimer);
+        focusTimer = null;
+      }
+      window.removeEventListener("focus", handleWindowReturn);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (googleCleanup.current === clearFocusWatch) googleCleanup.current = null;
+    };
+
+    const handleWindowReturn = () => {
+      if (googlePhase.current !== "popup" || googleAttempt.current !== attemptId) return;
+      if (focusTimer !== null) window.clearTimeout(focusTimer);
+      // Give Firebase a short grace window to process a successful OAuth postMessage
+      // before unlocking the form when the browser hides popup-closed detection under COOP.
+      focusTimer = window.setTimeout(() => {
+        if (googlePhase.current === "popup" && googleAttempt.current === attemptId) {
+          cancelGoogleSignIn();
+        }
+      }, 1200);
+    };
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) handleWindowReturn();
+    };
+
+    googleCleanup.current?.();
+    googleCleanup.current = clearFocusWatch;
+    window.addEventListener("focus", handleWindowReturn);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     try {
       firebaseAuth = getFirebaseAuth();
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       const result = await signInWithPopup(firebaseAuth, provider);
+      clearFocusWatch();
+      if (googleAttempt.current !== attemptId) return;
+      googlePhase.current = "exchange";
       const credential = GoogleAuthProvider.credentialFromResult(result);
       if (!credential?.idToken) throw new Error("Google did not return a valid identity token. Please try again.");
 
@@ -101,18 +158,25 @@ export default function LoginForm({ emailChanged = false }: { emailChanged?: boo
         headers: { "X-Login-Mode": mode },
         body: JSON.stringify({ idToken: credential.idToken }),
       });
+      if (googleAttempt.current !== attemptId) return;
       if (!session.account || session.account.role !== roleByMode[mode]) {
         await api("/auth/logout", { method: "POST" });
         throw new Error(roleMismatch[mode]);
       }
       completed = true;
     } catch (value) {
-      setError(googleErrorMessage(value));
+      if (googleAttempt.current === attemptId) {
+        setError(googleErrorMessage(value));
+      }
     } finally {
+      clearFocusWatch();
       if (firebaseAuth) await signOut(firebaseAuth).catch(() => undefined);
-      inProgress.current = false;
-      setBusy(null);
-      if (completed) window.location.replace("/portal");
+      if (googleAttempt.current === attemptId) {
+        googlePhase.current = "idle";
+        inProgress.current = false;
+        setBusy(null);
+        if (completed) window.location.replace("/portal");
+      }
     }
   }
 
@@ -188,6 +252,7 @@ export default function LoginForm({ emailChanged = false }: { emailChanged?: boo
           ? <span className="google-login-busy">Connecting to Google...</span>
           : <><span className="google-login-mark" aria-hidden="true"><Image src="/google-signin.png" alt="" width={720} height={160} priority /></span><span>Sign in with Google</span></>}
       </button>
+      {busy === "google" && <button type="button" className="text-button" onClick={() => cancelGoogleSignIn()}>Cancel Google sign-in</button>}
     </div>
 
     {mode === "pilot" && <button type="button" className="pilot-register-link" disabled={busy !== null} onClick={() => { setRegisterOpen(true); setNotice(""); setError(""); }}>Request Pilot Registration</button>}
