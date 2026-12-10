@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { addBasemap } from "@/lib/maps/basemap";
 import { plannedRouteStyle } from "@/lib/maps/flight-route-style";
 import type * as Leaflet from "leaflet";
-import type { MissionTelemetry, MissionWaypoint } from "@/lib/portal/types";
+import type { Geofence, MissionTelemetry, MissionWaypoint } from "@/lib/portal/types";
+
+const PortalMap3D = dynamic(() => import("@/lib/maps/portal-map-3d"), { ssr: false });
 import { hasTelemetryPosition } from "@/lib/portal/telemetry-position";
 import { mapLinkState } from "@/lib/portal/map-link-state";
 import { formatWeatherTime } from "@/lib/portal/weather-display";
@@ -31,12 +34,14 @@ export default function LiveMap({ missionId, telemetry, waypoints, sequence, rec
   const routeLayersRef = useRef<Leaflet.Polyline[]>([]);
   const waypointLayersRef = useRef<Leaflet.CircleMarker[]>([]);
   const centeredViewRef = useRef("");
+  const [mode, setMode] = useState<"2d" | "3d">("2d");
+  const [geofences, setGeofences] = useState<Geofence[]>([]);
   const [ready, setReady] = useState(false);
   const [airspaceState, setAirspaceState] = useState<"loading" | "loaded" | "empty" | "error">("loading");
   const [mapError, setMapError] = useState("");
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (mode !== "2d" || !containerRef.current) return;
     let cancelled = false;
     let resizeObserver: ResizeObserver | undefined;
     void import("leaflet").then(({ default: L }) => {
@@ -71,7 +76,14 @@ export default function LiveMap({ missionId, telemetry, waypoints, sequence, rec
       mapRef.current?.stop();
       mapRef.current?.remove();
       mapRef.current = null;
+      setReady(false);
     };
+  }, [mode]);
+
+  useEffect(() => {
+    let active = true;
+    void getGeofences().then(zones => { if (active) setGeofences(zones); }).catch(() => {});
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -194,8 +206,27 @@ export default function LiveMap({ missionId, telemetry, waypoints, sequence, rec
   }, [missionId, ready, recenterToken, telemetry, waypoints]);
 
   const noSpatialData = waypoints.length === 0 && !hasPosition(telemetry);
-  return <div className={styles.mapStage}>
-    <div ref={containerRef} className={styles.mapCanvas} />
+  const dronePosition = hasPosition(telemetry)
+    ? { latitude: telemetry.latitude, longitude: telemetry.longitude, label: `UAV ${livePosition ? "LIVE" : "LAST KNOWN"}`, state: linkState }
+    : null;
+  return <div className={`${styles.mapStage} mission-map-3d-wrap live-map-3d-stage`}>
+    {mode === "2d" ? (
+      <div ref={containerRef} className={styles.mapCanvas} />
+    ) : (
+      <PortalMap3D
+        className={styles.mapCanvas}
+        geofences={geofences}
+        plannedRoute={waypoints}
+        dronePosition={dronePosition}
+        fitKey={`${missionId}:${recenterToken}`}
+      />
+    )}
+    <div className="map-toolbar-3d" role="group" aria-label="Map view mode">
+      <div className="map-mode-toggle">
+        <button type="button" aria-pressed={mode === "2d"} onClick={() => setMode("2d")}>2D</button>
+        <button type="button" aria-pressed={mode === "3d"} onClick={() => setMode("3d")}>3D</button>
+      </div>
+    </div>
     <div className={styles.mapTopLeft}>AIRSPACE MAP · {hasPosition(telemetry) ? livePosition ? "LIVE POSITION" : "LAST KNOWN POSITION" : "POSITION UNAVAILABLE"}</div>
     <div className={styles.mapTopRight} data-state={linkState}><i /> {streamLive ? `TELEMETRY ${linkState.toUpperCase()}` : "LIVE STREAM UNAVAILABLE"}</div>
     {hasPosition(telemetry) && !livePosition && <div className={styles.mapLastKnown} role="status">Last known position · {formatWeatherTime(telemetry.sourceTimestamp)}</div>}

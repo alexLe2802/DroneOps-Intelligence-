@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { addBasemap } from "@/lib/maps/basemap";
 import { plannedRouteStyle, recordedTrackStyle, waypointIcon } from "@/lib/maps/flight-route-style";
 import type * as Leaflet from "leaflet";
 import type { FlightTelemetryPoint, PostFlightReport } from "@/lib/portal/types";
 import { buildTelemetryTrackSegments, hasValidTelemetryCoordinates, type TelemetryEvidenceProvenance } from "./debrief-telemetry";
 import styles from "../flight-history.module.css";
+
+const PortalMap3D = dynamic(() => import("@/lib/maps/portal-map-3d"), { ssr: false });
 
 const DEFAULT_CENTER: Leaflet.LatLngTuple = [10.7769, 106.7009];
 
@@ -24,6 +27,7 @@ export default function FlightPathMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Leaflet.Map | null>(null);
   const layersRef = useRef<Leaflet.Layer[]>([]);
+  const [mode, setMode] = useState<"2d" | "3d">("2d");
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const points = useMemo(() => telemetry.filter(hasValidTelemetryCoordinates), [telemetry]);
@@ -61,7 +65,7 @@ export default function FlightPathMap({
         : `0 OF ${telemetry.length} VALID POSITION FIXES`;
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (mode !== "2d" || !containerRef.current) return;
     let cancelled = false;
     let observer: ResizeObserver | undefined;
     void import("leaflet").then(({ default: L }) => {
@@ -75,8 +79,8 @@ export default function FlightPathMap({
       observer.observe(containerRef.current);
       setReady(true);
     }).catch(reason => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Flight map could not be loaded."); });
-    return () => { cancelled = true; observer?.disconnect(); layersRef.current = []; mapRef.current?.remove(); mapRef.current = null; };
-  }, []);
+    return () => { cancelled = true; observer?.disconnect(); layersRef.current = []; mapRef.current?.remove(); mapRef.current = null; setReady(false); };
+  }, [mode]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -123,8 +127,28 @@ export default function FlightPathMap({
     return () => { cancelled = true; };
   }, [points.length, segments, planned, ready]);
 
-  return <div className={styles.flightMap}>
-    <div ref={containerRef} className={styles.flightMapCanvas} />
+  const recorded3DSegments = useMemo(
+    () => segments.map(segment => segment.map(point => ({ latitude: point.latitude!, longitude: point.longitude! }))),
+    [segments],
+  );
+
+  return <div className={`${styles.flightMap} mission-map-3d-wrap`}>
+    {mode === "2d" ? (
+      <div ref={containerRef} className={styles.flightMapCanvas} />
+    ) : (
+      <PortalMap3D
+        className={styles.flightMapCanvas}
+        plannedRoute={planned?.waypoints}
+        recordedSegments={recorded3DSegments}
+        fitKey={`${uavCode}:${points.length}:${planned?.waypoints.length ?? 0}`}
+      />
+    )}
+    <div className="map-toolbar-3d" role="group" aria-label="Map view mode">
+      <div className="map-mode-toggle">
+        <button type="button" aria-pressed={mode === "2d"} onClick={() => setMode("2d")}>2D</button>
+        <button type="button" aria-pressed={mode === "3d"} onClick={() => setMode("3d")}>3D</button>
+      </div>
+    </div>
     <div className={styles.flightMapBanner}>{bannerText}</div>
     {!points.length && !planned?.waypoints.length && <div className={styles.flightMapEmpty} role="status" aria-live="polite">
       <div>

@@ -9,8 +9,8 @@ export function proxy(request: NextRequest) {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'", // Existing drone uses style attributes; scripts still require nonces.
-    "img-src 'self' data: blob: https://server.arcgisonline.com https://diaswbzjhvzwxcadlias.supabase.co", "font-src 'self'",
-    `connect-src 'self' https://server.arcgisonline.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com${firebaseAuthOrigin ? ` ${firebaseAuthOrigin}` : ""}${dev ? " ws://localhost:* ws://127.0.0.1:*" : ""}`,
+    "img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com/elevation-tiles-prod/ https://diaswbzjhvzwxcadlias.supabase.co", "font-src 'self'",
+    `connect-src 'self' https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com/elevation-tiles-prod/ https://identitytoolkit.googleapis.com https://securetoken.googleapis.com${firebaseAuthOrigin ? ` ${firebaseAuthOrigin}` : ""}${dev ? " ws://localhost:* ws://127.0.0.1:*" : ""}`,
     "worker-src 'self' blob:",
     `frame-src${firebaseAuthOrigin ? ` ${firebaseAuthOrigin}` : " 'none'"}`,
     "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",

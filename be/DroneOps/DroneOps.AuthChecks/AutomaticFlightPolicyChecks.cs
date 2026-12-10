@@ -26,6 +26,8 @@ internal static class AutomaticFlightPolicyChecks
         Check(Valid(limits, 2.77m, 2.77m), "below-10 km/h target can be represented without rounding upward");
         Check(!Valid(limits with { MaxAltitudeMeters = 31 }), "altitude ceiling above 30 m rejected");
         Check(!Valid(limits with { MaxAltitudeMeters = 19 }), "waypoint above selected ceiling rejected");
+        Check(AutomaticFlightPolicy.Errors(true, "Relative", 3m, 5m, limits, [((decimal?)10m, "TakeOff"), ((decimal?)20m, "Land")]).Count > 0, "automatic waypoint at or below 10 m rejected");
+        Check(AutomaticFlightPolicy.Errors(true, "Relative", 3m, 5m, limits, [((decimal?)10.1m, "TakeOff"), ((decimal?)20m, "Land")]).Count == 0, "automatic waypoint above 10 m passes");
         Check(!Valid(limits, frame: "MSL") && !Valid(limits, frame: "AGL"), "absolute/terrain heights are not misinterpreted as relative ceiling");
         Check(!Valid(limits with { TakeoffSpeedMetersPerSecond = 2 }), "takeoff rate above cap rejected");
         Check(!Valid(limits with { TakeoffSpeedMetersPerSecond = 1.5m, ClimbSpeedMetersPerSecond = 1 }), "takeoff cannot exceed climb cap");

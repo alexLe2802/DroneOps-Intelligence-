@@ -1,6 +1,6 @@
 import type * as Leaflet from "leaflet";
 
-export const plannedRouteStyle = { color: "#1754a1", weight: 4, opacity: 0.95 };
+export const plannedRouteStyle = { color: "#1754a1", weight: 4, opacity: 0.95, dashArray: "8 6" };
 export const recordedTrackStyle = { color: "#d97706", weight: 4, opacity: 0.95 };
 
 export function waypointIcon(L: typeof Leaflet, number: number, flagged = false) {

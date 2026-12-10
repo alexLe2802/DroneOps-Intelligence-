@@ -1,8 +1,15 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { sealCookieToken, unsealCookieToken } from "./cookie-crypto";
 import type { AuthSession, AccountRole } from "./types";
 
 export const accessCookie = process.env.NODE_ENV === "production" ? "__Host-droneops_access" : "droneops_access";
+export function sealAccessToken(token: string): string {
+  return sealCookieToken(token, "droneops:access");
+}
+export function unsealAccessToken(value: unknown): string | null {
+  return unsealCookieToken(value, "droneops:access");
+}
 export function backendUrl() {
   const url = new URL(process.env.API_BASE_URL ?? "http://localhost:5159");
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/") throw new Error("API_BASE_URL must be a trusted backend origin.");
@@ -36,6 +43,6 @@ export async function sessionFromToken(token: string): Promise<AuthSession | nul
   } catch { return null; }
 }
 export async function readSession(): Promise<AuthSession | null> {
-  const token = (await cookies()).get(accessCookie)?.value;
+  const token = unsealAccessToken((await cookies()).get(accessCookie)?.value);
   return token ? sessionFromToken(token) : null;
 }

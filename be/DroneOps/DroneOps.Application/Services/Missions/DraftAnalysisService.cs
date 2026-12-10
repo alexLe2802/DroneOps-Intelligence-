@@ -16,9 +16,10 @@ public sealed class DraftAnalysisService(AppDbContext db, IMissionWeatherQuerySe
         if (r.UavId == Guid.Empty || r.Name?.Trim().Length is null or < 2 or > 200 ||
             r.StartTime <= DateTimeOffset.UtcNow || r.EndTime <= r.StartTime)
             throw new ArgumentException("Select an active aircraft, name the mission and enter a valid future schedule.");
+        var automatic = r.Automatic == true;
         if (r.Waypoints is not { Count: >= 2 and <= 500 } || r.Waypoints.Where((w, i) =>
             w == null || w.SequenceOrder != i + 1 || w.Latitude is null or < -90 or > 90 || w.Longitude is null or < -180 or > 180 ||
-            w.Altitude is null or <= 10 or > 100000 || (i == 0 ? w.ActionType != "TakeOff" :
+            w.Altitude is null || (automatic ? w.Altitude <= 10 : w.Altitude <= 0) || w.Altitude > 100000 || (i == 0 ? w.ActionType != "TakeOff" :
             i == r.Waypoints.Count - 1 ? w.ActionType is not ("Land" or "Return") : w.ActionType is not ("FlyThrough" or "Hover"))).Any())
             throw new ArgumentException("Enter a valid ordered route with takeoff and a final Land or Return waypoint.");
         if (r.Cruise is < 0.1m or > 1000 || r.Ceiling is < 0.1m or > 1000)
@@ -27,7 +28,6 @@ public sealed class DraftAnalysisService(AppDbContext db, IMissionWeatherQuerySe
         var uav = await db.UAVs.AsNoTracking().SingleOrDefaultAsync(u => u.Id == r.UavId &&
             u.Pilot.UserId == actor && u.Status == "Active", ct)
             ?? throw new KeyNotFoundException("Active aircraft unavailable for this pilot.");
-        var automatic = r.Automatic == true;
         var limits = automatic ? r.Limits ?? AutomaticFlightPolicy.DefaultLimits() : null;
         var findings = new List<string>();
         var hardwareCap = uav.MaxSpeedKmh > 0 ? decimal.Floor(uav.MaxSpeedKmh.Value / 3.6m * 100) / 100 : (decimal?)null;

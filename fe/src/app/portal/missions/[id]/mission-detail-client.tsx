@@ -316,7 +316,7 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
             </select>
           </label>}
         </header>
-        {displayedWaypoints.length > 0 ? <MissionMap waypoints={displayedWaypoints} geofences={geofences} readOnly findings={displayedFindings} /> : <div className="mission-route-empty"><span>⌁</span><h3>Route data unavailable</h3><p>No waypoint data was returned for this version.</p></div>}
+        {displayedWaypoints.length > 0 ? <MissionMap altitudeReference={selectedVersionOption.request?.proposedPlan?.altitudeReference ?? mission.altitudeReference} automaticFlight={Boolean(selectedVersionOption.request?.proposedPlan?.automaticFlightRequested ?? mission.automaticFlightRequested)} waypoints={displayedWaypoints} geofences={geofences} readOnly findings={displayedFindings} /> : <div className="mission-route-empty"><span>⌁</span><h3>Route data unavailable</h3><p>No waypoint data was returned for this version.</p></div>}
       </div>
       <aside className="mission-overview-panel">
         <header><p className="module-kicker">MISSION RECORD</p><h2>Plan Overview</h2></header>

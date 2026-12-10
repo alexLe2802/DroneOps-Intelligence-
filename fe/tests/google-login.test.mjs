@@ -5,14 +5,18 @@ import ts from "typescript";
 
 const compile = source => `data:text/javascript;base64,${Buffer.from(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText).toString("base64")}`;
 const server = new URL("../node_modules/next/server.js", import.meta.url).href;
-const activation = compile((await readFile(new URL("../src/lib/auth/pending-activation.ts", import.meta.url), "utf8")).replace('import "server-only";', ""));
+const cookieCrypto = compile((await readFile(new URL("../src/lib/auth/cookie-crypto.ts", import.meta.url), "utf8")).replace('import "server-only";', ""));
+const { unsealCookieToken } = await import(cookieCrypto);
+const activation = compile((await readFile(new URL("../src/lib/auth/pending-activation.ts", import.meta.url), "utf8"))
+  .replace('import "server-only";', "")
+  .replace('"./cookie-crypto"', JSON.stringify(cookieCrypto)));
 
 async function loadProxy(role = "uav_operator") {
   let source = await readFile(new URL("../src/app/api/[...path]/route.ts", import.meta.url), "utf8");
   source = source
     .replace('"@/lib/auth/pending-activation"', JSON.stringify(activation))
     .replace('"next/server"', JSON.stringify(server))
-    .replace(/^import .*auth\/server.*;$/m, `const accessCookie="droneops_access"; const backendUrl=()=>"http://backend.test"; const sessionFromToken=async()=>({account:{id:"pilot-id",email:"pilot@gmail.com",displayName:"Pilot",role:${JSON.stringify(role)},isActive:true},expiresAt:"2026-12-01T00:00:00Z"});`);
+    .replace(/^import .*auth\/server.*;$/m, `import { sealCookieToken, unsealCookieToken } from ${JSON.stringify(cookieCrypto)}; const accessCookie="droneops_access"; const sealAccessToken=t=>sealCookieToken(t,"droneops:access"); const unsealAccessToken=v=>unsealCookieToken(v,"droneops:access"); const backendUrl=()=>"http://backend.test"; const sessionFromToken=async()=>({account:{id:"pilot-id",email:"pilot@gmail.com",displayName:"Pilot",role:${JSON.stringify(role)},isActive:true},expiresAt:"2026-12-01T00:00:00Z"});`);
   return import(compile(source));
 }
 
@@ -35,7 +39,11 @@ for (const [mode, role] of [[undefined, "uav_operator"], ["pilot", "uav_operator
   try {
     const response = await POST(await googleRequest(mode), { params: Promise.resolve({ path: ["auth", "google-login"] }) });
     assert.equal(response.status, 200);
-    assert.match(response.headers.get("set-cookie") ?? "", /droneops_access=backend-jwt/);
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    assert.match(setCookie, /droneops_access=v1\./);
+    assert.doesNotMatch(setCookie, /backend-jwt/);
+    const sealed = response.cookies.get("droneops_access")?.value;
+    assert.equal(unsealCookieToken(sealed, "droneops:access"), "backend-jwt");
     assert.equal((await response.json()).account.role, role);
   } finally { mock.mock.restore(); }
 });

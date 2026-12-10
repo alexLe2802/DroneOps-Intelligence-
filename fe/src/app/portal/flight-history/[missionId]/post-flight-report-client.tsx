@@ -281,7 +281,7 @@ export default function PostFlightReportClient({ missionId, role, returnScope = 
             </div>
           )}
           <div className={styles.routeEvidence}>
-            <p>Blue with numbered pins = approved execution route. Solid orange = recorded GPS from Revision {activeReport.revision} samples{trackSegments.length > 1 ? ` (${trackSegments.length} track segments separated by telemetry or GPS gaps)` : ""}.</p>
+            <p>Dashed blue with numbered pins = approved mission route. Solid orange = recorded flight path from Revision {activeReport.revision} samples{trackSegments.length > 1 ? ` (${trackSegments.length} track segments separated by telemetry or GPS gaps)` : ""}.</p>
             {activeExecutionRoute ? (
               <>
                 <p>Execution started {dateTime(activeExecutionRoute.startedAt)} · Altitude reference: {activeExecutionRoute.altitudeReference || "Unavailable"}</p>
