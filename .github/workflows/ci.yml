@@ -146,11 +146,12 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          main_sha=$(curl --fail --silent --show-error --retry 3 --max-time 30 \
+          curl --fail --silent --show-error --retry 3 --max-time 30 \
             --header "Authorization: Bearer $GH_TOKEN" \
             --header 'Accept: application/vnd.github+json' \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" \
-            | python3 -c 'import json, sys; print(json.load(sys.stdin)["object"]["sha"])')
+            --output "$RUNNER_TEMP/main-ref.json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main"
+          main_sha=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["object"]["sha"])' "$RUNNER_TEMP/main-ref.json")
           if [ "$main_sha" = "$RELEASE_SHA" ]; then
             echo 'deploy=true' >> "$GITHUB_OUTPUT"
           else
@@ -215,11 +216,12 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          main_sha=$(curl --fail --silent --show-error --retry 3 --max-time 30 \
+          curl --fail --silent --show-error --retry 3 --max-time 30 \
             --header "Authorization: Bearer $GH_TOKEN" \
             --header 'Accept: application/vnd.github+json' \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" \
-            | python3 -c 'import json, sys; print(json.load(sys.stdin)["object"]["sha"])')
+            --output "$RUNNER_TEMP/main-ref.json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main"
+          main_sha=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["object"]["sha"])' "$RUNNER_TEMP/main-ref.json")
           if [ "$main_sha" = "$RELEASE_SHA" ]; then
             echo 'deploy=true' >> "$GITHUB_OUTPUT"
           else
@@ -331,11 +333,12 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          main_sha=$(curl --fail --silent --show-error --retry 3 --max-time 30 \
+          curl --fail --silent --show-error --retry 3 --max-time 30 \
             --header "Authorization: Bearer $GH_TOKEN" \
             --header 'Accept: application/vnd.github+json' \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" \
-            | python3 -c 'import json, sys; print(json.load(sys.stdin)["object"]["sha"])')
+            --output "$RUNNER_TEMP/main-ref.json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main"
+          main_sha=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["object"]["sha"])' "$RUNNER_TEMP/main-ref.json")
           if [ "$main_sha" = "$RELEASE_SHA" ]; then
             echo 'deploy=true' >> "$GITHUB_OUTPUT"
           else

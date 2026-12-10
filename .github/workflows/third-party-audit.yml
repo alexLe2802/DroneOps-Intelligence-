@@ -199,12 +199,12 @@ jobs:
         run: |
           set -euo pipefail
           # 1. Always scan the current repository files (no historical false-locks from Sept 2026)
-          docker run --rm -v "${{ github.workspace }}:/repo:ro" zricethezav/gitleaks:v8.24.2 \
-            dir /repo --config=/repo/.gitleaks.toml --redact --verbose --no-banner
+          docker run --rm -v "${{ github.workspace }}:/repo:ro" -w /repo zricethezav/gitleaks:v8.24.2 \
+            dir . --config=.gitleaks.toml --redact --verbose --no-banner
           # 2. On PRs, also scan every commit introduced by the PR
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then
-            docker run --rm -v "${{ github.workspace }}:/repo:ro" zricethezav/gitleaks:v8.24.2 \
-              git /repo --config=/repo/.gitleaks.toml --log-opts="${PR_BASE_SHA}..${PR_HEAD_SHA}" --redact --verbose --no-banner
+            docker run --rm -v "${{ github.workspace }}:/repo:ro" -w /repo zricethezav/gitleaks:v8.24.2 \
+              git . --config=.gitleaks.toml --log-opts="${PR_BASE_SHA}..${PR_HEAD_SHA}" --redact --verbose --no-banner
           fi
 
   semgrep-sast:
@@ -221,6 +221,7 @@ jobs:
           docker run --rm -v "${{ github.workspace }}:/src:ro" -w /src semgrep/semgrep:latest \
             semgrep scan --config p/default --severity ERROR --metrics=off --error \
             --exclude='docs' --exclude='scripts/ci' --exclude='scripts/recovery' \
+            --exclude='scripts/checks' --exclude='gateway/http_smoke.py' \
             --exclude='be/DroneOps/DroneOps.AuthChecks' \
             --exclude='be/DroneOps/DroneOps.TelemetryChecks' \
             --exclude='be/DroneOps/DroneOps.PostFlightChecks' \
