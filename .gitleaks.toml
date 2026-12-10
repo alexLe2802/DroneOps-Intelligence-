@@ -1,0 +1,14 @@
+title = "DroneOps Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow synthetic test fixtures only; all production code remains strictly scanned."
+paths = [
+  '''^be/DroneOps/DroneOps\.AuthChecks/''',
+  '''^be/DroneOps/DroneOps\.TelemetryChecks/''',
+  '''^be/DroneOps/DroneOps\.PostFlightChecks/''',
+  '''^fe/tests/''',
+  '''^gateway/test_.*\.py$''',
+]

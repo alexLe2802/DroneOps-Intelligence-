@@ -21,6 +21,8 @@ obj/
 .env
 .env.*
 !.env.example
+gateway/.sessions/
+*.private.json
 
 # Diagram deliverables: PlantUML source and PNG; ignore transient exports
 **/diagrams/**/*.svg
