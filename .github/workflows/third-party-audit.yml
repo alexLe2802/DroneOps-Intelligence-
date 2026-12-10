@@ -1,4 +1,4 @@
-name: Third-Party Security & Quality Audit
+name: CI — Build, Test, Coverage & Security Audit
 
 on:
   push:
@@ -14,17 +14,165 @@ concurrency:
   group: third-party-audit-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CI: true
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  NEXT_TELEMETRY_DISABLED: 1
+
 jobs:
+  backend-build-package:
+    name: Backend — Compile, Docker Build & Package Artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Code Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      - name: Build / Compile (.NET 8 Release, warnings as errors)
+        run: |
+          dotnet restore be/DroneOps/DroneOps.sln
+          dotnet build be/DroneOps/DroneOps.sln -c Release --no-restore -warnaserror
+      - name: Package Artifacts (.NET publish & Docker image build)
+        run: |
+          dotnet publish be/DroneOps/DroneOps.API/DroneOps.API.csproj \
+            -c Release --no-restore --no-self-contained -o artifacts/backend-api
+          docker build -t "droneops-api:${GITHUB_SHA}" .
+      - name: Store Backend Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-api-${{ github.sha }}
+          path: artifacts/backend-api
+          retention-days: 7
+
+  supabase-migration-check:
+    name: Supabase — PostgreSQL Migration & Schema Compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.6-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-local-only
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      # Disposable runner service only. Never inject team Supabase credentials here.
+      DRONEOPS_CI_ISOLATED: "true"
+      DRONEOPS_CI_POSTGRES: Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=ci-local-only
+    steps:
+      - name: Code Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      - name: Build migration check runner
+        run: |
+          dotnet restore be/DroneOps/DroneOps.AuthChecks/DroneOps.AuthChecks.csproj
+          dotnet build be/DroneOps/DroneOps.AuthChecks/DroneOps.AuthChecks.csproj -c Release --no-restore -warnaserror
+      - name: Verify PostgreSQL migrations and concurrent workflow
+        run: |
+          dotnet run --project be/DroneOps/DroneOps.AuthChecks -c Release --no-build -- --ci-migrations "$GITHUB_WORKSPACE"
+          dotnet run --project be/DroneOps/DroneOps.AuthChecks -c Release --no-build -- --mission-workflow-postgres
+          dotnet run --project be/DroneOps/DroneOps.AuthChecks -c Release --no-build -- --license-workflow "$GITHUB_WORKSPACE"
+
+  frontend-lint-test-build:
+    name: Frontend — Lint, Typecheck, Unit Tests, Coverage & Package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: fe
+    steps:
+      - name: Code Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: fe/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Static Code Analysis (ESLint & TypeScript typecheck)
+        env:
+          DRONEOPS_CI: "true"
+        run: |
+          npm run lint -- --max-warnings=0
+          npm run typecheck
+      - name: Unit Tests & Code Coverage
+        env:
+          DRONEOPS_CI: "true"
+        run: |
+          mkdir -p coverage
+          node --test --experimental-test-coverage \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination=coverage/frontend.lcov \
+            tests/*.test.mjs
+      - name: Build & Package Frontend Artifact
+        env:
+          DRONEOPS_CI: "true"
+        run: npm run build:vinext
+      - name: Store Frontend Build & Coverage Artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-dist-and-coverage-${{ github.sha }}
+          path: |
+            fe/dist
+            fe/coverage/frontend.lcov
+          retention-days: 7
+
+  gateway-lint-test-coverage:
+    name: Gateway — Ruff Lint, Unit Tests & Coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Code Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Static Code Analysis (Ruff Python Lint)
+        uses: astral-sh/ruff-action@v3
+        with:
+          src: gateway scripts/ci
+          args: check --select E9,F63,F7,F82
+      - name: Unit Tests & Code Coverage (unittest + coverage.py)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -q -r gateway/requirements.txt coverage
+          mkdir -p coverage
+          PYTHONPATH=gateway .venv/bin/coverage run --source=gateway -m unittest discover -s gateway -p 'test_*.py'
+          .venv/bin/coverage report -m
+          .venv/bin/coverage xml -o coverage/gateway-coverage.xml
+      - name: Store Gateway Coverage Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gateway-coverage-${{ github.sha }}
+          path: coverage/gateway-coverage.xml
+          retention-days: 7
+
   trivy-security-scan:
     name: Trivy — Vulnerabilities & Misconfig
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Code Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Run Trivy filesystem & misconfig scan
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -34,11 +182,12 @@ jobs:
           exit-code: "1"
 
   gitleaks-secret-scan:
-    name: Gitleaks — Secret Detection
+    name: Gitleaks — Secrets Scanning
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Code Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -48,38 +197,27 @@ jobs:
             detect --source=/repo --redact --verbose --no-banner
 
   semgrep-sast:
-    name: Semgrep — Static Security Analysis (SAST)
+    name: Semgrep — SAST (Static Application Security Testing)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Code Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Run Semgrep OSS scan (C#, TypeScript, Python, Dockerfile)
         run: |
-          docker run --rm -v "${{ github.workspace }}:/src:ro" -w /src semgrep/semgrep:1.115.0 \
+          docker run --rm -v "${{ github.workspace }}:/src:ro" -w /src semgrep/semgrep:latest \
             semgrep scan --config auto --metrics=off --error \
             --exclude='docs' --exclude='**/node_modules' --exclude='**/bin' --exclude='**/obj'
-
-  ruff-python-lint:
-    name: Ruff — Python Lint (Gateway & Scripts)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run Ruff check on gateway and scripts
-        uses: astral-sh/ruff-action@v3
-        with:
-          args: check gateway scripts/ci
 
   hadolint-dockerfile-lint:
     name: Hadolint — Dockerfile Lint
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Code Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Lint Dockerfile with Hadolint

@@ -1,8 +1,9 @@
-name: Production Deploy
+name: Production Deploy (CD)
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,8 +18,99 @@ env:
   NEXT_TELEMETRY_DISABLED: 1
 
 jobs:
+  staging-verify-and-dast:
+    name: Staging — Ephemeral Deploy, Integration Smoke & OWASP ZAP DAST
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17.6-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-local-only
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      # Disposable staging database on runner only. Never inject production Supabase credentials here.
+      DRONEOPS_CI_ISOLATED: "true"
+      DRONEOPS_CI_POSTGRES: Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=ci-local-only
+    steps:
+      - name: Code Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Enable verified TLS on ephemeral staging PostgreSQL
+        env:
+          CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: python3 scripts/ci/postgres_tls.py
+      - name: Build & Deploy backend container to ephemeral staging (127.0.0.1:18080)
+        run: |
+          set -euo pipefail
+          docker build -t "droneops-staging-api:${GITHUB_SHA}" .
+          STAGING_CONN="${DRONEOPS_CI_POSTGRES};SSL Mode=VerifyFull;Root Certificate=/run/ci/postgres.crt"
+          JWT_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
+          API_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+          docker run --detach --rm --network host --name droneops-staging-api \
+            --mount "type=bind,src=${DRONEOPS_CI_CA},dst=/run/ci/postgres.crt,readonly" \
+            -e "ConnectionStrings__DefaultConnection=${STAGING_CONN}" \
+            -e "ASPNETCORE_ENVIRONMENT=Production" \
+            -e "ASPNETCORE_HTTP_PORTS=18080" \
+            -e "PORT=18080" \
+            -e "Monitoring__Enabled=false" \
+            -e "Monitoring__DedicatedProcessRequired=true" \
+            -e "FlightExecution__Enabled=false" \
+            -e "Jwt__Key=${JWT_KEY}" \
+            -e "Jwt__Issuer=droneops-staging" \
+            -e "Jwt__Audience=droneops-staging" \
+            -e "IntegrationSettings__ApiKey=${API_KEY}" \
+            "droneops-staging-api:${GITHUB_SHA}" >/dev/null
+      - name: Integration & Smoke Tests on Staging
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 40); do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:18080/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent --show-error http://127.0.0.1:18080/health | grep -q '"status":"ok"'
+          # Verify protected endpoints enforce authentication
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18080/api/missions)
+          if [ "$code" != "401" ] && [ "$code" != "403" ]; then
+            echo "::error::Staging auth boundary check failed: /api/missions returned HTTP $code"
+            exit 1
+          fi
+          echo "Staging integration & smoke tests passed (/health=200, /api/missions=$code)."
+      - name: DAST — OWASP ZAP Baseline Scan against Staging
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/zap-wrk"
+          chmod 777 "$RUNNER_TEMP/zap-wrk"
+          docker run --rm --network host \
+            -v "$RUNNER_TEMP/zap-wrk:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://127.0.0.1:18080 -I -r zap-report.html -w zap-report.md
+      - name: Store DAST Report Artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dast-owasp-zap-report-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/zap-wrk/zap-report.html
+            ${{ runner.temp }}/zap-wrk/zap-report.md
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Clean up ephemeral staging container
+        if: always()
+        run: docker rm --force droneops-staging-api >/dev/null 2>&1 || true
+
   cloudflare-production:
     name: Deploy Cloudflare production
+    needs: staging-verify-and-dast
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -72,7 +164,7 @@ jobs:
           DRONEOPS_CI: "false"
           RELEASE_SHA: ${{ github.sha }}
         run: npx --no-install cf deploy --prebuilt --tag "$RELEASE_SHA" --message "GitHub Actions main $RELEASE_SHA"
-      - name: Verify production pages
+      - name: Smoke / Sanity Tests (Production FE)
         if: steps.latest.outputs.deploy == 'true'
         run: |
           for origin in https://droneops.click https://www.droneops.click; do
@@ -94,6 +186,7 @@ jobs:
 
   backend-gcp-production:
     name: Deploy Backend GCP VM
+    needs: staging-verify-and-dast
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -141,7 +234,7 @@ jobs:
       - name: Set up Cloud SDK
         if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
         uses: google-github-actions/setup-gcloud@v2
-      - name: Deploy backend container to GCP VM via IAP
+      - name: Deploy backend container to GCP VM with health-based auto-rollback
         if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
         env:
           GCP_PROJECT: ${{ secrets.GCP_PROJECT_ID || 'droneops-intelligence' }}
@@ -167,6 +260,14 @@ jobs:
           set -euo pipefail
           SHA="$1"
           IMAGE="us-central1-docker.pkg.dev/droneops-intelligence/droneops/api:latest"
+          rollback() {
+            echo "::warning::Health check failed; rolling back to droneops-api-prev..."
+            docker rm -f droneops-api-weight 2>/dev/null || true
+            if docker ps -a --format '{{.Names}}' | grep -qx 'droneops-api-prev'; then
+              docker rename droneops-api-prev droneops-api-weight
+              docker start droneops-api-weight || true
+            fi
+          }
           if [ ! -f ~/.droneops-api.env ]; then
             umask 077
             docker inspect droneops-api-weight --format '{{range .Config.Env}}{{println .}}{{end}}' \
@@ -184,17 +285,27 @@ jobs:
           docker rm -f droneops-api-prev 2>/dev/null || true
           docker stop droneops-api-weight && docker rename droneops-api-weight droneops-api-prev
           if ! docker run -d --name droneops-api-weight --restart unless-stopped -p 127.0.0.1:8081:8080 --env-file ~/.droneops-api.env "$IMAGE"; then
-            docker rename droneops-api-prev droneops-api-weight
-            docker start droneops-api-weight
+            rollback
             exit 1
           fi
-          sleep 3
-          docker ps --filter name=droneops-api-weight --filter status=running --format '{{.Names}} {{.Status}}' | grep -q '^droneops-api-weight '
+          healthy=false
+          for i in $(seq 1 30); do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:8081/health | grep -q '"status":"ok"'; then
+              healthy=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$healthy" != "true" ]; then
+            rollback
+            exit 1
+          fi
           REMOTE
-          echo "Deployed backend commit $RELEASE_SHA to GCP VM $VM_NAME ($ZONE) via IAP." >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployed backend commit $RELEASE_SHA to GCP VM $VM_NAME ($ZONE) via IAP (health verified)." >> "$GITHUB_STEP_SUMMARY"
 
   backend-oci-production:
     name: Deploy Backend OCI VM
+    needs: staging-verify-and-dast
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -231,7 +342,7 @@ jobs:
             echo 'deploy=false' >> "$GITHUB_OUTPUT"
             echo "Skipped superseded commit $RELEASE_SHA; main is now $main_sha." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Deploy backend container to OCI VM over SSH
+      - name: Deploy backend container to OCI VM with health-based auto-rollback
         if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
         env:
           OCI_SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
@@ -250,6 +361,14 @@ jobs:
           set -euo pipefail
           SHA="$1"
           IMAGE="droneops-api:latest"
+          rollback() {
+            echo "::warning::Health check failed; rolling back to droneops-api-prev..."
+            docker rm -f droneops-api-weight 2>/dev/null || true
+            if docker ps -a --format '{{.Names}}' | grep -qx 'droneops-api-prev'; then
+              docker rename droneops-api-prev droneops-api-weight
+              docker start droneops-api-weight || true
+            fi
+          }
           if [ ! -f ~/.droneops-api.env ]; then
             echo "::error::Missing ~/.droneops-api.env on OCI VM."
             exit 1
@@ -268,13 +387,71 @@ jobs:
             docker rename droneops-api-weight droneops-api-prev
           fi
           if ! docker run -d --name droneops-api-weight --restart unless-stopped -p 127.0.0.1:8081:8080 --env-file ~/.droneops-api.env "$IMAGE"; then
-            if docker ps -a --format '{{.Names}}' | grep -qx 'droneops-api-prev'; then
-              docker rename droneops-api-prev droneops-api-weight
-              docker start droneops-api-weight || true
-            fi
+            rollback
             exit 1
           fi
-          sleep 3
-          docker ps --filter name=droneops-api-weight --filter status=running --format '{{.Names}} {{.Status}}' | grep -q '^droneops-api-weight '
+          healthy=false
+          for i in $(seq 1 30); do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:8081/health | grep -q '"status":"ok"'; then
+              healthy=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$healthy" != "true" ]; then
+            rollback
+            exit 1
+          fi
           REMOTE
-          echo "Deployed backend commit $RELEASE_SHA to OCI VM ($OCI_VM_HOST)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Smoke / Sanity Test (Public Backend HTTPS)
+        if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
+        run: |
+          set -euo pipefail
+          body=$(curl --fail --silent --show-error --retry 3 --retry-delay 5 --max-time 20 https://api.droneops.click/health)
+          echo "$body" | grep -q '"status":"ok"'
+          echo "Deployed backend commit ${{ github.sha }} to OCI VM (${{ secrets.OCI_VM_HOST }}) and verified https://api.droneops.click/health." >> "$GITHUB_STEP_SUMMARY"
+
+  post-deploy-monitoring-and-release:
+    name: Post-deployment Check & Release Summary
+    needs: [cloudflare-production, backend-oci-production, backend-gcp-production]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 10
+          persist-credentials: false
+      - name: Post-deployment Synthetic Check & Release Documentation
+        env:
+          FE_RESULT: ${{ needs.cloudflare-production.result }}
+          OCI_RESULT: ${{ needs.backend-oci-production.result }}
+          GCP_RESULT: ${{ needs.backend-gcp-production.result }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Production Release Summary (\`${RELEASE_SHA:0:8}\`)"
+            echo ""
+            echo "| Stage | Status |"
+            echo "| --- | --- |"
+            echo "| Frontend (Cloudflare Worker) | \`$FE_RESULT\` |"
+            echo "| Backend (OCI VM) | \`$OCI_RESULT\` |"
+            echo "| Backend (GCP VM) | \`$GCP_RESULT\` |"
+            echo ""
+            echo "### Post-deployment Endpoint Health"
+            echo ""
+            echo "| Endpoint | HTTP | Latency |"
+            echo "| --- | --- | --- |"
+            for url in https://droneops.click/ https://droneops.click/login https://api.droneops.click/health; do
+              metrics=$(curl --silent --location --max-time 20 --output /dev/null --write-out '%{http_code} %{time_total}s' "$url" || echo "ERR 0s")
+              code=$(echo "$metrics" | awk '{print $1}')
+              latency=$(echo "$metrics" | awk '{print $2}')
+              echo "| $url | \`$code\` | \`$latency\` |"
+            done
+            echo ""
+            echo "### Recent Commits Included"
+            echo '```text'
+            git log -n 5 --oneline
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
