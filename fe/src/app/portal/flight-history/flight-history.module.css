@@ -351,17 +351,25 @@
 }
 .flightMap { position: relative; height: 360px; background: #e8eef6; }
 .flightMapCanvas { position: absolute; inset: 0; z-index: 1; }
+.flightMap :global(.map-toolbar-actions) { left: 12px; }
+.flightMapBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--outline-variant);
+}
 .flightMapBanner {
-  position: absolute;
-  z-index: 500;
-  top: 12px;
-  left: 12px;
+  max-inline-size: 100%;
   padding: 7px 12px;
   border: 1px solid var(--outline);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.95);
+  background: var(--surface-low);
   color: var(--primary);
-  font: 700 12px var(--font-mono);
+  font: 700 12px/1.4 var(--font-mono);
+  overflow-wrap: anywhere;
 }
 .flightMapEmpty {
   position: absolute;

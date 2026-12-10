@@ -132,32 +132,34 @@ export default function FlightPathMap({
     [segments],
   );
 
-  return <div className={`${styles.flightMap} mission-map-3d-wrap`}>
-    {mode === "2d" ? (
-      <div ref={containerRef} className={styles.flightMapCanvas} />
-    ) : (
-      <PortalMap3D
-        className={styles.flightMapCanvas}
-        plannedRoute={planned?.waypoints}
-        recordedSegments={recorded3DSegments}
-        fitKey={`${uavCode}:${points.length}:${planned?.waypoints.length ?? 0}`}
-      />
-    )}
-    <div className="map-toolbar-3d" role="group" aria-label="Map view mode">
-      <div className="map-mode-toggle">
+  return <>
+    <div className={styles.flightMapBar}>
+      <div className={styles.flightMapBanner}>{bannerText}</div>
+      <div className="map-mode-toggle" role="group" aria-label="Map view mode">
         <button type="button" aria-pressed={mode === "2d"} onClick={() => setMode("2d")}>2D</button>
         <button type="button" aria-pressed={mode === "3d"} onClick={() => setMode("3d")}>3D</button>
       </div>
     </div>
-    <div className={styles.flightMapBanner}>{bannerText}</div>
-    {!points.length && !planned?.waypoints.length && <div className={styles.flightMapEmpty} role="status" aria-live="polite">
-      <div>
-        <span className={styles.flightMapEmptyIcon} aria-hidden="true">!</span>
-        <b>{missingRoute.title}</b>
-        <p>{missingRoute.message}</p>
-        <small>{missingRoute.action}</small>
-      </div>
-    </div>}
-    {error && <div className={styles.flightMapError} role="alert">{error}</div>}
-  </div>;
+    <div className={styles.flightMap}>
+      {mode === "2d" ? (
+        <div ref={containerRef} className={styles.flightMapCanvas} />
+      ) : (
+        <PortalMap3D
+          className={styles.flightMapCanvas}
+          plannedRoute={planned?.waypoints}
+          recordedSegments={recorded3DSegments}
+          fitKey={`${uavCode}:${points.length}:${planned?.waypoints.length ?? 0}`}
+        />
+      )}
+      {!points.length && !planned?.waypoints.length && <div className={styles.flightMapEmpty} role="status" aria-live="polite">
+        <div>
+          <span className={styles.flightMapEmptyIcon} aria-hidden="true">!</span>
+          <b>{missingRoute.title}</b>
+          <p>{missingRoute.message}</p>
+          <small>{missingRoute.action}</small>
+        </div>
+      </div>}
+      {error && <div className={styles.flightMapError} role="alert">{error}</div>}
+    </div>
+  </>;
 }
