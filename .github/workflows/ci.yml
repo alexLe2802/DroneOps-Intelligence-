@@ -244,8 +244,12 @@ jobs:
         id: secrets
         env:
           HAS_SA: ${{ secrets.GCP_SA_KEY != '' }}
+          USE_OCI: ${{ secrets.OCI_SSH_PRIVATE_KEY != '' && secrets.OCI_VM_HOST != '' }}
         run: |
-          if [ "$HAS_SA" = "true" ]; then
+          if [ "$USE_OCI" = "true" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped GCP VM backend deploy because OCI backend secrets (OCI_SSH_PRIVATE_KEY + OCI_VM_HOST) are active." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$HAS_SA" = "true" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -328,3 +332,91 @@ jobs:
           docker ps --filter name=droneops-api-weight --filter status=running --format '{{.Names}} {{.Status}}' | grep -q '^droneops-api-weight '
           REMOTE
           echo "Deployed backend commit $RELEASE_SHA to GCP VM $VM_NAME ($ZONE) via IAP." >> "$GITHUB_STEP_SUMMARY"
+
+  backend-oci-production:
+    name: Deploy Backend OCI VM
+    needs: quality-gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: backend-oci-production
+      cancel-in-progress: false
+    steps:
+      - name: Check OCI SSH deploy secrets
+        id: secrets
+        env:
+          HAS_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY != '' }}
+          HAS_HOST: ${{ secrets.OCI_VM_HOST != '' }}
+        run: |
+          if [ "$HAS_KEY" = "true" ] && [ "$HAS_HOST" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped OCI VM backend deploy: set repository secrets OCI_SSH_PRIVATE_KEY and OCI_VM_HOST (optional OCI_VM_USER, default ubuntu) to enable automatic backend deployment to Oracle Cloud." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Skip superseded commits
+        id: latest
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_sha=$(curl --fail --silent --show-error --retry 3 --max-time 30 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" \
+            | python3 -c 'import json, sys; print(json.load(sys.stdin)["object"]["sha"])')
+          if [ "$main_sha" = "$RELEASE_SHA" ]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'deploy=false' >> "$GITHUB_OUTPUT"
+            echo "Skipped superseded commit $RELEASE_SHA; main is now $main_sha." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Deploy backend container to OCI VM over SSH
+        if: steps.secrets.outputs.ready == 'true' && steps.latest.outputs.deploy == 'true'
+        env:
+          OCI_SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
+          OCI_VM_HOST: ${{ secrets.OCI_VM_HOST }}
+          OCI_VM_USER: ${{ secrets.OCI_VM_USER || 'ubuntu' }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEY_FILE="$RUNNER_TEMP/oci_deploy_key"
+          printf '%s\n' "$OCI_SSH_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -i "$KEY_FILE" "$OCI_VM_USER@$OCI_VM_HOST" \
+            "bash -s $RELEASE_SHA" <<'REMOTE'
+          set -euo pipefail
+          SHA="$1"
+          IMAGE="droneops-api:latest"
+          if [ ! -f ~/.droneops-api.env ]; then
+            echo "::error::Missing ~/.droneops-api.env on OCI VM."
+            exit 1
+          fi
+          if [ -d ~/DroneOps-Intelligence-/.git ]; then
+            git -C ~/DroneOps-Intelligence- fetch origin main
+            git -C ~/DroneOps-Intelligence- checkout -B main "$SHA"
+          else
+            git clone --depth 1 --branch main https://github.com/alexLe2802/DroneOps-Intelligence-.git ~/DroneOps-Intelligence-
+            git -C ~/DroneOps-Intelligence- checkout -B main "$SHA"
+          fi
+          docker build -t "$IMAGE" ~/DroneOps-Intelligence-
+          docker rm -f droneops-api-prev 2>/dev/null || true
+          if docker ps -a --format '{{.Names}}' | grep -qx 'droneops-api-weight'; then
+            docker stop droneops-api-weight || true
+            docker rename droneops-api-weight droneops-api-prev
+          fi
+          if ! docker run -d --name droneops-api-weight --restart unless-stopped -p 127.0.0.1:8081:8080 --env-file ~/.droneops-api.env "$IMAGE"; then
+            if docker ps -a --format '{{.Names}}' | grep -qx 'droneops-api-prev'; then
+              docker rename droneops-api-prev droneops-api-weight
+              docker start droneops-api-weight || true
+            fi
+            exit 1
+          fi
+          sleep 3
+          docker ps --filter name=droneops-api-weight --filter status=running --format '{{.Names}} {{.Status}}' | grep -q '^droneops-api-weight '
+          REMOTE
+          echo "Deployed backend commit $RELEASE_SHA to OCI VM ($OCI_VM_HOST)." >> "$GITHUB_STEP_SUMMARY"
