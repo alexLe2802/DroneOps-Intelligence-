@@ -2,6 +2,7 @@ using System.Data;
 using DroneOps.Application.Interfaces.Notifications;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DroneOps.Application.DTOs.Request.UAVs;
 using DroneOps.Domain.Entities;
 using DroneOps.Persistence.Data;
@@ -20,7 +21,7 @@ public sealed class UavReviewWorkflow(AppDbContext db, INotificationService? not
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     // Only Operator-editable registry fields; never copy ownership, status, FC binding or media.
     private static readonly System.Reflection.PropertyInfo[] Fields = typeof(UpdateUavRequest).GetProperties()
-        .Where(p => p.Name != nameof(UpdateUavRequest.ExpectedVersion)).ToArray();
+        .Where(p => p.Name is not (nameof(UpdateUavRequest.ExpectedVersion) or nameof(UpdateUavRequest.ManufacturerDocument))).ToArray();
     public static UpdateUavRequest Snapshot(UAV uav)
     {
         var value = new UpdateUavRequest();
@@ -32,6 +33,16 @@ public sealed class UavReviewWorkflow(AppDbContext db, INotificationService? not
         var snapshot = new UpdateUavRequest();
         foreach (var field in Fields) field.SetValue(snapshot, field.GetValue(value));
         return JsonSerializer.Serialize(snapshot, Json);
+    }
+    private static JsonObject ReadSnapshot(string json)
+    {
+        var snapshot = JsonNode.Parse(json)!.AsObject();
+        if (!snapshot.ContainsKey("weightKg") && snapshot.TryGetPropertyValue("emptyWeightKg", out var weight))
+            snapshot["weightKg"] = weight?.DeepClone();
+        snapshot.Remove("emptyWeightKg");
+        snapshot.Remove("maxTakeoffWeightKg");
+        snapshot.Remove("maxPayloadKg");
+        return snapshot;
     }
     public void RecordRegistration(UAV uav, Guid actor) => db.UavReviewRequests.Add(new UavReviewRequest
     {
@@ -46,10 +57,24 @@ public sealed class UavReviewWorkflow(AppDbContext db, INotificationService? not
         if (!manager && uav.Pilot.UserId != actor) throw new UnauthorizedAccessException("UAV is outside your scope.");
         var history = await db.UavReviewRequests.AsNoTracking().Where(x => x.UavId == id)
             .OrderByDescending(x => x.SubmittedAt).ThenByDescending(x => x.Id).ToListAsync(ct);
-        object View(UavReviewRequest row) => new { row.Id, row.Kind, row.Status, row.SubmittedBy, row.SubmittedAt,
-            row.BaseVersion, row.ReviewedBy, row.ReviewedAt, row.Reason,
-            CurrentAtSubmission = JsonSerializer.Deserialize<JsonElement>(row.BaseInformationJson),
-            Proposed = JsonSerializer.Deserialize<JsonElement>(row.ProposedInformationJson) };
+        var userIds = history
+            .SelectMany(x => new[] { x.SubmittedBy, x.ReviewedBy })
+            .Where(x => x.HasValue)
+            .Select(x => x!.Value)
+            .Distinct()
+            .ToList();
+        var userNames = userIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Users.AsNoTracking()
+                .Where(u => userIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => string.IsNullOrWhiteSpace(u.FullName) ? u.Email : u.FullName, ct);
+        object View(UavReviewRequest row) => new { row.Id, row.Kind, row.Status, row.SubmittedBy,
+            SubmittedByName = row.SubmittedBy.HasValue && userNames.TryGetValue(row.SubmittedBy.Value, out var sName) ? sName : null,
+            row.SubmittedAt, row.BaseVersion, row.ReviewedBy,
+            ReviewedByName = row.ReviewedBy.HasValue && userNames.TryGetValue(row.ReviewedBy.Value, out var rName) ? rName : null,
+            row.ReviewedAt, row.Reason,
+            CurrentAtSubmission = ReadSnapshot(row.BaseInformationJson),
+            Proposed = ReadSnapshot(row.ProposedInformationJson) };
         return new { uav.RegistryVersion, uav.Status, HasApprovedInformation = IsApproved(uav),
             Current = Snapshot(uav), Pending = history.Where(x => x.Status == "Pending").Select(View).SingleOrDefault(),
             History = history.Select(View), LegacyHistoryUnavailable = history.Count == 0 };
@@ -61,6 +86,8 @@ public sealed class UavReviewWorkflow(AppDbContext db, INotificationService? not
             var owner = await db.Pilots.SingleAsync(x => x.Id == uav.PilotId, ct);
             if (owner.UserId != actor) throw new UnauthorizedAccessException("UAV is outside your scope.");
             if (proposed.ExpectedVersion != uav.RegistryVersion) throw new InvalidOperationException("UAV changed. Reload before submitting.");
+            var attachment = proposed.ManufacturerDocument?.ToDocument(actor);
+            proposed.ManufacturerDocumentId = attachment?.Id ?? uav.ManufacturerDocumentId;
             var before = Encode(Snapshot(uav));
             var after = Encode(proposed);
             if (before == after && uav.Status != "Rejected") return;
@@ -72,6 +99,11 @@ public sealed class UavReviewWorkflow(AppDbContext db, INotificationService? not
                 throw new InvalidOperationException("UAV code already exists.");
             var pending = await db.UavReviewRequests.SingleOrDefaultAsync(x => x.UavId == id && x.Status == "Pending", ct);
             if (pending is not null) throw new InvalidOperationException("A proposal is awaiting review. Wait for its decision before resubmitting.");
+            if (attachment != null)
+            {
+                attachment.UavId = id;
+                db.RegistryDocuments.Add(attachment);
+            }
             db.UavReviewRequests.Add(new UavReviewRequest
             {
                 Id = Guid.NewGuid(), UavId = id, SubmittedBy = actor, SubmittedAt = DateTimeOffset.UtcNow,
@@ -108,9 +140,7 @@ public sealed class UavReviewWorkflow(AppDbContext db, INotificationService? not
                 if (action == "approve")
                 {
                     if (pending.SubmittedBy == actor) throw new InvalidOperationException("A Manager cannot approve their own UAV submission.");
-                    if (uav.ImageStoragePath is not null && uav.ImageModerationStatus != "Approved")
-                        throw new InvalidOperationException("Image moderation must pass before UAV approval. It is not Manager approval.");
-                    var value = JsonSerializer.Deserialize<UpdateUavRequest>(pending.ProposedInformationJson, Json)!;
+                    var value = ReadSnapshot(pending.ProposedInformationJson).Deserialize<UpdateUavRequest>(Json)!;
                     if (await db.UAVs.AnyAsync(x => x.Id != id && x.Code.ToLower() == value.Code.ToLower(), ct))
                         throw new InvalidOperationException("Proposed UAV code is already in use.");
                     foreach (var field in Fields) typeof(UAV).GetProperty(field.Name)!.SetValue(uav, field.GetValue(value));
@@ -151,7 +181,6 @@ public sealed class UavReviewWorkflow(AppDbContext db, INotificationService? not
                 var owner = await db.UAVs.AsNoTracking().Where(x => x.Id == id).Select(x => x.Pilot.UserId).SingleAsync(ct);
                 await notifications.PublishToUserAsync(owner, "UavReviewDecision", "UAV review decision",
                     $"UAV action '{action}' saved. Reason: {decision.Reason.Trim()}", actor, id, "UAV", $"/portal/uav/{id}", ct);
-                await notifications.RefreshUavManualReviewAsync(ct);
             }
             catch (Exception exception) when (!ct.IsCancellationRequested)
             { logger?.LogWarning(exception, "UAV decision saved but notification failed for {UavId}", id); }

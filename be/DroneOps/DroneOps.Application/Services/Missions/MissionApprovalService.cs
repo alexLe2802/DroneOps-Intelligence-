@@ -45,9 +45,10 @@ public sealed class MissionApprovalService(
             from request in db.MissionUpdateRequests.AsNoTracking()
             join mission in db.Missions.AsNoTracking() on request.MissionId equals mission.Id
             where request.Status == "Pending" &&
-                  (mission.Status == "Draft" || mission.Status == "Rejected" || mission.Status == "Approved" ||
+                  (mission.Status == "Awaiting Permit" || mission.Status == "Permit Review" || mission.Status == "Draft" || mission.Status == "Rejected" || mission.Status == "Approved" ||
                    mission.Status == "Pending Confirm" || mission.Status == "Pending Review" || mission.Status == "Pending" ||
-                   mission.Status == "PendingApproval" || mission.Status == "Submitted")
+                   mission.Status == "PendingApproval" || mission.Status == "Submitted") &&
+                  (mission.Status != "Rejected" || !request.IsInitial)
             select new { Request = request, Mission = mission };
 
         if (!string.IsNullOrWhiteSpace(filter.Search))
@@ -58,6 +59,44 @@ public sealed class MissionApprovalService(
         if (filter.UavId.HasValue) query = query.Where(x => x.Mission.UAVId == filter.UavId);
         if (filter.FromDate.HasValue) query = query.Where(x => x.Request.CreatedAt >= filter.FromDate.Value);
         if (filter.ToDate.HasValue) query = query.Where(x => x.Request.CreatedAt <= filter.ToDate.Value);
+
+        var rejectedPending = await query
+            .Where(x => x.Mission.Status == "Rejected")
+            .Select(x => new { x.Request.Id, x.Request.MissionId, x.Request.ProposedPlanJson })
+            .ToListAsync(ct);
+        if (rejectedPending.Count > 0)
+        {
+            var rejectedMissionIds = rejectedPending.Select(x => x.MissionId).Distinct().ToArray();
+            var rejectedMissions = await db.Missions.AsNoTracking()
+                .Include(x => x.Waypoints)
+                .Where(x => rejectedMissionIds.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, ct);
+            var unrevisedRequestIds = new HashSet<Guid>();
+            foreach (var item in rejectedPending)
+            {
+                if (!rejectedMissions.TryGetValue(item.MissionId, out var rejectedMission)) continue;
+                try
+                {
+                    var dto = System.Text.Json.JsonSerializer.Deserialize<CreateMissionRequest>(
+                        item.ProposedPlanJson,
+                        DroneOps.Application.Validators.Missions.MissionValidationService.JsonOptions);
+                    if (dto is null ||
+                        MissionValidationService.Hash(MissionPlans.Propose(rejectedMission, dto)) ==
+                        MissionValidationService.Hash(rejectedMission))
+                    {
+                        unrevisedRequestIds.Add(item.Id);
+                    }
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    unrevisedRequestIds.Add(item.Id);
+                }
+            }
+            if (unrevisedRequestIds.Count > 0)
+            {
+                query = query.Where(x => !unrevisedRequestIds.Contains(x.Request.Id));
+            }
+        }
 
         var totalCount = await query.CountAsync(ct);
         var rows = await query.OrderBy(x => x.Request.CreatedAt)
@@ -71,6 +110,12 @@ public sealed class MissionApprovalService(
             .Include(x => x.UAV)
             .Where(x => missionIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, ct);
+
+        var permitIds = await db.RegistryDocuments.AsNoTracking()
+            .Where(x => x.MissionId.HasValue && missionIds.Contains(x.MissionId.Value))
+            .GroupBy(x => x.MissionId!.Value)
+            .Select(g => new { MissionId = g.Key, Id = g.OrderByDescending(x => x.UploadedAt).ThenByDescending(x => x.Id).First().Id })
+            .ToDictionaryAsync(x => x.MissionId, x => (Guid?)x.Id, ct);
 
         var requestedRunIds = rows
             .Where(x => x.Request.ValidationRunId.HasValue)
@@ -101,7 +146,79 @@ public sealed class MissionApprovalService(
         var items =
             new List<PendingApprovalItemResponse>();
 
-        var currentRestrictionHash = MissionValidationService.RestrictionHash(await db.Geofences.AsNoTracking().ToListAsync(ct));
+        var pilotIds = missionsById.Values
+            .Select(m => m.CreatedBy)
+            .Distinct()
+            .ToArray();
+
+        // Batch pilot completed missions (latest 10 per pilot) and distinct incident counts
+        var completedMissionsRaw = pilotIds.Length == 0
+            ? []
+            : await db.Missions.AsNoTracking()
+                .Include(m => m.UAV)
+                .Where(m => pilotIds.Contains(m.CreatedBy) && m.Status == "Completed")
+                .OrderByDescending(m => m.EndTime ?? m.StartTime ?? m.CreatedAt)
+                .Select(m => new
+                {
+                    m.Id,
+                    m.CreatedBy,
+                    m.Name,
+                    UavCode = m.UAV != null ? m.UAV.Code : null,
+                    m.StartTime,
+                    m.EndTime
+                })
+                .ToListAsync(ct);
+
+        var pilotIncidentsRaw = pilotIds.Length == 0
+            ? []
+            : await db.Incidents.AsNoTracking()
+                .Where(i => pilotIds.Contains(i.Mission.CreatedBy))
+                .Select(i => new
+                {
+                    i.Id,
+                    i.MissionId,
+                    PilotId = i.Mission.CreatedBy,
+                    i.Status
+                })
+                .ToListAsync(ct);
+
+        var incidentsByMissionId = pilotIncidentsRaw
+            .GroupBy(i => i.MissionId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Id).Distinct().Count());
+
+        var pilotRecordsById = pilotIds.ToDictionary(
+            pid => pid,
+            pid =>
+            {
+                var pilotCompleted = completedMissionsRaw.Where(m => m.CreatedBy == pid).ToList();
+                var pilotIncidents = pilotIncidentsRaw.Where(i => i.PilotId == pid)
+                    .DistinctBy(i => i.Id)
+                    .ToList();
+
+                return new PilotApprovalTrackRecord
+                {
+                    CompletedMissionsCount = pilotCompleted.Count,
+                    TotalIncidentsCount = pilotIncidents.Count,
+                    OpenIncidentsCount = pilotIncidents.Count(i =>
+                        !string.Equals(i.Status, "Resolved", StringComparison.OrdinalIgnoreCase)),
+                    RecentCompletedMissions = pilotCompleted
+                        .Take(10)
+                        .Select(m => new PilotCompletedMissionSummary
+                        {
+                            MissionId = m.Id,
+                            MissionName = m.Name,
+                            UavCode = m.UavCode,
+                            StartTime = m.StartTime,
+                            EndTime = m.EndTime,
+                            IncidentCount = incidentsByMissionId.TryGetValue(m.Id, out var cnt) ? cnt : 0
+                        })
+                        .ToList()
+                };
+            });
+
+        // Pre-parse proposed plans so we can batch-load all referenced UAVs (including updated UAV assignments)
+        var parsedRows = new List<(MissionUpdateRequest Request, Mission Mission, Mission Proposed)>();
+        var uavIds = new HashSet<Guid>();
         foreach (var row in rows)
         {
             if (!missionsById.TryGetValue(row.Mission.Id, out var mission))
@@ -133,10 +250,24 @@ public sealed class MissionApprovalService(
                 proposedDto = MissionPlans.Dto(mission);
             }
             var proposed = MissionPlans.Propose(mission, proposedDto);
+            if (proposed.UAVId.HasValue) uavIds.Add(proposed.UAVId.Value);
+            if (mission.UAVId.HasValue) uavIds.Add(mission.UAVId.Value);
+            parsedRows.Add((row.Request, mission, proposed));
+        }
+
+        var uavsById = uavIds.Count == 0
+            ? new Dictionary<Guid, UAV>()
+            : await db.UAVs.AsNoTracking()
+                .Where(u => uavIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, ct);
+
+        var currentRestrictionHash = MissionValidationService.RestrictionHash(await db.Geofences.AsNoTracking().ToListAsync(ct));
+        foreach (var (request, mission, proposed) in parsedRows)
+        {
             MissionValidationRun? validationRun = null;
-            if (row.Request.ValidationRunId.HasValue)
+            if (request.ValidationRunId.HasValue)
             {
-                runsById.TryGetValue(row.Request.ValidationRunId.Value, out validationRun);
+                runsById.TryGetValue(request.ValidationRunId.Value, out validationRun);
             }
             else
             {
@@ -148,23 +279,34 @@ public sealed class MissionApprovalService(
             if (evidence is not null && validationRun is not null)
                 evidence.Stale = validationRun.PlanHash != MissionValidationService.Hash(proposed) ||
                     evidence.RestrictionRevision != currentRestrictionHash;
-            if (evidence is not null && MissionReviewPolicy.NeedsConfirmation(row.Request, evidence))
+            if (evidence is not null && MissionReviewPolicy.NeedsConfirmation(request, evidence))
                 evidence.Warnings.Add("Pilot High Risk confirmation is required for this review request.");
+
+            var effectiveUavId = proposed.UAVId ?? mission.UAVId;
+            UAV? effectiveUav = null;
+            if (effectiveUavId.HasValue)
+            {
+                uavsById.TryGetValue(effectiveUavId.Value, out effectiveUav);
+            }
+            if (effectiveUavId == mission.UAVId) effectiveUav ??= mission.UAV;
+
+            pilotRecordsById.TryGetValue(mission.CreatedBy, out var pilotRecord);
 
             items.Add(
                 new PendingApprovalItemResponse
                 {
-                    RequiresPilotConfirmation = MissionReviewPolicy.NeedsConfirmation(row.Request, evidence),
-                    ProposalAuthorId = row.Request.ActorId,
-                    IsInitial = row.Request.IsInitial,
-                    UpdateRequestId = row.Request.Id,
+                    PermitDocumentId = permitIds.GetValueOrDefault(mission.Id),
+                    RequiresPilotConfirmation = MissionReviewPolicy.NeedsConfirmation(request, evidence),
+                    ProposalAuthorId = request.ActorId,
+                    IsInitial = request.IsInitial,
+                    UpdateRequestId = request.Id,
                     CurrentPlan = MissionPlans.Dto(mission),
                     ProposedPlan = MissionPlans.Dto(proposed),
                     MissionId = mission.Id,
                     MissionName = proposed.Name,
                     Description = proposed.Description,
                     Status = mission.Status,
-                    CreatedAt = row.Request.CreatedAt.UtcDateTime,
+                    CreatedAt = request.CreatedAt.UtcDateTime,
                     StartTime = proposed.StartTime,
                     EndTime = proposed.EndTime,
 
@@ -175,8 +317,8 @@ public sealed class MissionApprovalService(
                         mission.Creator?.Email,
 
                     UavId = proposed.UAVId,
-                    UavCode = mission.UAV?.Code,
-                    UavName = mission.UAV?.Name,
+                    UavCode = effectiveUav?.Code,
+                    UavName = effectiveUav?.Name,
 
                     WaypointCount =
                         proposed.Waypoints.Count,
@@ -189,7 +331,36 @@ public sealed class MissionApprovalService(
 
                     ValidationIssues =
                         evidence?.Issues
-                        ?? ["Revalidate this mission."]
+                        ?? ["Revalidate this mission."],
+
+                    PilotRecord = pilotRecord,
+                    AssignedUav = effectiveUav is null
+                        ? null
+                        : new ApprovalUavSummary
+                        {
+                            Id = effectiveUav.Id,
+                            Code = effectiveUav.Code,
+                            Name = effectiveUav.Name,
+                            Status = effectiveUav.Status,
+                            HasPendingProposal = effectiveUav.HasPendingProposal,
+                            Manufacturer = effectiveUav.Manufacturer,
+                            Model = effectiveUav.Model,
+                            SerialNumber = effectiveUav.SerialNumber,
+                            WeightKg = effectiveUav.WeightKg,
+                            BatteryType = effectiveUav.BatteryType,
+                            BatteryCapacityMah = effectiveUav.BatteryCapacityMah,
+                            BatteryVoltage = effectiveUav.BatteryVoltage,
+                            BatteryCellCount = effectiveUav.BatteryCellCount,
+                            MaxFlightTimeMinutes = effectiveUav.MaxFlightTimeMinutes,
+                            MaxRangeKm = effectiveUav.MaxRangeKm,
+                            MaxSpeedKmh = effectiveUav.MaxSpeedKmh,
+                            MaxWindSpeedMps = effectiveUav.MaxWindSpeedMps,
+                            MaxOperatingAltitudeMeters = effectiveUav.MaxOperatingAltitudeMeters,
+                            LastMaintenanceAt = effectiveUav.LastMaintenanceAt,
+                            NextMaintenanceAt = effectiveUav.NextMaintenanceAt,
+                            TotalFlightHours = effectiveUav.TotalFlightHours,
+                            TotalFlights = effectiveUav.TotalFlights
+                        }
                 });
         }
 
@@ -275,7 +446,7 @@ public sealed class MissionApprovalService(
      request.Comment,
      request.UpdateRequestId,
      request.ValidationRunId,
-     ct);
+     ct, request);
 
         await TryPublishDecisionNotificationAsync(
             response,
@@ -336,7 +507,7 @@ string decision,
 string? comment,
 Guid? updateRequestId,
 Guid? reviewedValidationRunId,
-CancellationToken ct)
+CancellationToken ct, ApproveMissionRequest? permitReview = null)
     {
         var outcome =
             await approvalRepository.ExecuteSerializableAsync(
@@ -489,6 +660,7 @@ CancellationToken ct)
                         mission.Name = proposedMission.Name;
                         mission.AutomaticFlightRequested = proposedMission.AutomaticFlightRequested;
                         mission.AutomaticFlightLimits = proposedMission.AutomaticFlightLimits;
+                        mission.FlightPurpose = proposedMission.FlightPurpose;
                         mission.Description = proposedMission.Description;
                         mission.UAVId = proposedMission.UAVId;
                         mission.AltitudeReference = proposedMission.AltitudeReference;
@@ -499,7 +671,20 @@ CancellationToken ct)
                         mission.Waypoints = proposedMission.Waypoints;
                         db.Waypoints.AddRange(proposedMission.Waypoints);
 
-                        mission.Status = "Approved";
+                        var permitId = await db.RegistryDocuments.Where(x => x.MissionId == missionId)
+                            .OrderByDescending(x => x.UploadedAt).ThenByDescending(x => x.Id)
+                            .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(transactionCt);
+                        if (permitReview?.PermitDocumentId != permitId)
+                            throw new InvalidOperationException("The permit changed. Reload the review.");
+                        if (permitReview?.PermitDecision is not ("Valid" or "Supplement" or "Exempt") ||
+                            (permitReview.PermitDecision == "Valid" && permitId is null))
+                            throw new ArgumentException("Confirm the permit outcome before approving the plan.");
+                        if (permitReview.PermitDecision != "Valid" && string.IsNullOrWhiteSpace(comment))
+                            throw new ArgumentException("Record the exemption basis or the required correction.");
+                        mission.Status = permitReview.PermitDecision == "Supplement" ? "Awaiting Permit" : "Approved";
+                        if (mission.Status == "Awaiting Permit")
+                            db.Notifications.Add(PermitNotifications.For(mission, mission.CreatedBy, managerId,
+                                "Flight permit required", comment!));
                     }
                     else if (updateRequest.IsInitial)
                     {
@@ -522,6 +707,8 @@ CancellationToken ct)
 
                         UserId = managerId,
                         Status = decision,
+                        PermitDecision = permitReview?.PermitDecision,
+                        PermitDocumentId = permitReview?.PermitDocumentId,
                         Comment = comment,
                         ApprovedAt = decidedAt,
 
@@ -603,7 +790,7 @@ CancellationToken ct)
         string? reason,
         CancellationToken ct)
     {
-        if (response.IdempotentReplay ||
+        if (response.NewStatus == "Awaiting Permit" || response.IdempotentReplay ||
             notificationService is null)
         {
             return;

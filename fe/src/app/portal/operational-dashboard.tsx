@@ -161,24 +161,24 @@ export default function OperationalDashboard({ account }: { account: Account }) 
   return <PortalShell account={account} dashboard>
     <section className={`critical-banner${hasIncidents ? "" : " clear"}`}>
       <span className="dash-icon">{hasIncidents ? "!" : "✓"}</span>
-      <div>{hasIncidents ? "REQUIRES ACTION" : "AIRSPACE STATUS"}<br />LIVE INCIDENT REGISTRY</div>
+      <div>{hasIncidents ? "ACTION REQUIRED" : "AIRSPACE STATUS"}<br />INCIDENT MONITOR</div>
       <p>{incidents === null
         ? "Incident status is temporarily unavailable. Other dashboard modules remain operational."
         : hasIncidents
           ? `${unresolvedIncidents} unresolved incident${unresolvedIncidents === 1 ? "" : "s"} require operational review.`
           : "No unresolved incidents require immediate attention."}</p>
       <div className="critical-banner-actions">
-        <Link className="preset-button" href="/portal/flight-history">FLIGHT HISTORY</Link>
-        {hasIncidents && <Link className="new-mission danger-button" href="/portal/incidents">OPEN INCIDENTS</Link>}
+        <Link className="preset-button" href="/portal/flight-history">Flight History</Link>
+        {hasIncidents && <Link className="new-mission danger-button" href="/portal/incidents">Open Incidents</Link>}
       </div>
     </section>
 
     {warnings.length > 0 && <section className="dashboard-service-warning" role="status"><b>PARTIAL BACKEND ACCESS</b>{warnings.map(message => <p key={message}>{message}</p>)}</section>}
 
     <section className="dashboard-heading">
-      <div><h1>Mission &amp; Fleet Operations Hub</h1><Link href="/portal/flight-history">Operational analytics · filter by date, UAV or mission</Link></div>
-      <Link className="preset-button" href="/portal/geofences">⌁ SECTOR PRESETS</Link>
-      <Link className="new-mission" href={manager ? "/portal/uav-management" : "/portal/missions/new"}>{manager ? "REVIEW UAV QUEUE" : "+ NEW MISSION DISPATCH"}</Link>
+      <div><h1>Mission &amp; Fleet Operations</h1><Link href="/portal/flight-history">Operational analytics · filter by date, UAV or mission</Link></div>
+      <Link className="preset-button" href="/portal/geofences">Airspace &amp; Geofences</Link>
+      <Link className="new-mission" href={manager ? "/portal/uav-management" : "/portal/missions/new"}>{manager ? "Review UAV Queue" : "+ Create Mission"}</Link>
     </section>
 
     <section className="metric-grid" aria-label="Operational summary">
@@ -191,15 +191,15 @@ export default function OperationalDashboard({ account }: { account: Account }) 
 
     <div className="operations-grid">
       <section className="map-panel">
-        <header><b>◎ TAC-CANVAS // OPERATIONAL AIRSPACE</b><em>{mapCursor ? `${Math.abs(mapCursor.latitude).toFixed(5)}°${mapCursor.latitude >= 0 ? "N" : "S"}, ${Math.abs(mapCursor.longitude).toFixed(5)}°${mapCursor.longitude >= 0 ? "E" : "W"}` : "MOVE CURSOR OVER MAP"}</em></header>
+        <header><b>Operational Airspace</b><em>{mapCursor ? `${Math.abs(mapCursor.latitude).toFixed(5)}°${mapCursor.latitude >= 0 ? "N" : "S"}, ${Math.abs(mapCursor.longitude).toFixed(5)}°${mapCursor.longitude >= 0 ? "E" : "W"}` : "Move cursor over map"}</em></header>
         <DashboardMap geofences={zones} liveMissions={liveMissions ?? []} onCursorCoordinate={setMapCursor} />
-        <footer><span>Layers: <b>Geofences + live mission telemetry</b></span><span><Link href="/portal/geofences">AIRSPACE REGISTRY</Link> · <Link href="/portal/live-monitoring">LIVE MONITORING →</Link></span></footer>
+        <footer><span>Layers: <b>Geofences + live mission telemetry</b></span><span><Link href="/portal/geofences">Airspace Registry</Link> · <Link href="/portal/live-monitoring">Live Monitoring →</Link></span></footer>
       </section>
 
       <aside className="insight-column" tabIndex={0} aria-label="AI decision engine and latest incidents">
         <section className="ai-panel">
           <header><span className="dash-icon" aria-hidden="true">◎</span><div><h2>AI Decision Engine</h2></div><b>AI</b></header>
-          <article><div className="insight-mission-heading"><h3>{latestMission ? latestMission.missionName : "No mission context"}</h3><span className="insight-mission-status" data-status={latestMission ? statusKey(latestMission.status) : "idle"}>{latestMission?.status ?? "Idle"}</span></div><p>{latestMission ? `Latest mission record for ${latestMission.uavCode || "an unassigned UAV"}.` : "Create a mission before requesting an assessment."}</p><div className="insight-mission-actions"><span>{latestMission ? `${latestMission.totalIncidents} recorded incidents` : "No mission selected"}</span><Link className="module-link" href="/portal/ai-assessment">Open assessment</Link></div></article>
+          <article><div className="insight-mission-heading"><h3>{latestMission ? latestMission.missionName : "No mission context"}</h3><span className="insight-mission-status" data-status={latestMission ? statusKey(latestMission.status) : "idle"}>{latestMission?.status ?? "Idle"}</span></div><p>{latestMission ? `Latest mission record for ${latestMission.uavCode || "an unassigned UAV"}.` : "Create a mission before requesting an assessment."}</p><div className="insight-mission-actions"><span>{latestMission ? `${latestMission.totalIncidents} recorded incidents` : "No mission selected"}</span><Link className="module-link" href={latestMission ? `/portal/ai-assessment?missionId=${encodeURIComponent(latestMission.missionId)}` : "/portal/ai-assessment"}>Open assessment</Link></div></article>
         </section>
         <section className="incident-panel">
           <header><div><h2>Latest unresolved incidents</h2></div><Link href="/portal/incidents">View all</Link></header>
@@ -209,11 +209,42 @@ export default function OperationalDashboard({ account }: { account: Account }) 
     </div>
 
     <section className="missions-panel">
-      <header><div><span className="dash-icon">⌁</span><h2>Active Airborne Missions<span>Live missions and their latest telemetry connectivity</span></h2></div><label>⌕ <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Filter active missions" /></label></header>
-      <div className="table-wrap"><table><thead><tr><th>MISSION ID</th><th>UAV ASSET</th><th>ASSIGNED PILOT</th><th>FLIGHT PHASE</th><th>START</th><th>TELEMETRY</th><th>BATTERY</th><th>ACTION</th></tr></thead><tbody>
-        {filteredLive.map(item => <tr key={item.missionId} className={item.connectivityStatus === "Online" ? "" : "danger-row"}><td><b className="blue">{item.missionName}</b><span>{item.missionId.slice(0, 8).toUpperCase()}</span></td><td><b>{item.uavCode || "—"}</b><span>{item.uavName || "Unassigned"}</span></td><td>{item.pilotName || "—"}</td><td><span className="phase">{item.missionStatus}</span><span>{item.connectivityStatus}</span></td><td>{formatDate(item.startTime)}</td><td>{formatTelemetryAge(item.dataAgeSeconds)}</td><td><b className={item.batteryPercent != null && item.batteryPercent <= 20 ? "warn" : "ok"}>{item.batteryPercent == null ? "—" : `${item.batteryPercent.toFixed(0)}%`}</b></td><td><Link href={`/portal/live-monitoring?missionId=${encodeURIComponent(item.missionId)}`}>MONITOR →</Link></td></tr>)}
-        {filteredLive.length === 0 && <tr><td className="dashboard-table-empty" colSpan={8}>{liveMissions === null ? "Live mission data is currently unavailable." : query.trim() ? "No active mission matches this filter." : "No mission is currently airborne."}</td></tr>}
-      </tbody></table></div>
+      <header>
+        <div>
+          <span className="dash-icon" aria-hidden="true">⌁</span>
+          <h2 id="active-missions-heading">Active Airborne Missions<span>Live missions and their latest telemetry connectivity</span></h2>
+        </div>
+        <label className="missions-search"><span className="missions-search-icon" aria-hidden="true">⌕</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Filter active missions" aria-label="Filter active missions" /></label>
+      </header>
+      <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="active-missions-heading">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">MISSION ID</th>
+              <th scope="col">UAV ASSET</th>
+              <th scope="col">ASSIGNED PILOT</th>
+              <th scope="col">FLIGHT PHASE</th>
+              <th scope="col">START</th>
+              <th scope="col">TELEMETRY</th>
+              <th scope="col">BATTERY</th>
+              <th scope="col">ACTION</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredLive.map(item => <tr key={item.missionId} className={item.connectivityStatus === "Online" ? "" : "danger-row"}>
+              <th scope="row"><b className="blue">{item.missionName}</b><span className="mission-id-code">{item.missionId.slice(0, 8).toUpperCase()}</span></th>
+              <td><b>{item.uavCode || "—"}</b><span>{item.uavName || "Unassigned"}</span></td>
+              <td>{item.pilotName || "—"}</td>
+              <td><span className="phase">{item.missionStatus}</span><span className="connectivity-status" data-connectivity={statusKey(item.connectivityStatus)}>{item.connectivityStatus}</span></td>
+              <td className="mission-start-cell">{formatDate(item.startTime)}</td>
+              <td className="mission-telemetry-cell">{formatTelemetryAge(item.dataAgeSeconds)}</td>
+              <td className="mission-battery-cell"><b className={item.batteryPercent == null ? "muted" : item.batteryPercent <= 20 ? "warn" : "ok"}>{item.batteryPercent == null ? "—" : `${item.batteryPercent.toFixed(0)}%`}</b></td>
+              <td className="mission-action-cell"><Link className="mission-monitor-link" href={`/portal/live-monitoring?missionId=${encodeURIComponent(item.missionId)}`}>MONITOR →</Link></td>
+            </tr>)}
+            {filteredLive.length === 0 && <tr className="dashboard-table-empty-row"><td className="dashboard-table-empty" colSpan={8}>{liveMissions === null ? "Live mission data is currently unavailable." : query.trim() ? "No active mission matches this filter." : "No mission is currently airborne."}</td></tr>}
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section className="bottom-grid">

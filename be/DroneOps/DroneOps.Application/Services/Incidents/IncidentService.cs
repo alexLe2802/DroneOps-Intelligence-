@@ -37,6 +37,7 @@ public class IncidentService : IIncidentService
 
         if (!isManager)
         {
+            // Start with the caller's own incidents, then apply the requested filters.
             query = query.Where(i => i.Mission != null && i.Mission.CreatedBy == currentUserId!.Value);
         }
 
@@ -148,7 +149,7 @@ public class IncidentService : IIncidentService
 
         if (incident == null) return null;
 
-        // Kiểm tra phân quyền truy cập
+        // Managers can view all incidents. Operators can view incidents for missions they created.
         if (!isManager && (!currentUserId.HasValue || incident.Mission.CreatedBy != currentUserId.Value))
         {
             throw new UnauthorizedAccessException("You do not have permission to view this incident.");
@@ -252,6 +253,7 @@ public class IncidentService : IIncidentService
         CancellationToken cancellationToken, string? expectedStatus, int? expectedRevision)
     {
         var incident = await GetForMutationAsync(incidentId, currentUserId, isManager, cancellationToken);
+        // Check what the user saw before updating the incident. A newer entry needs a reload.
         if (expectedRevision.HasValue && incident.Revision != expectedRevision || expectedStatus != null && !string.Equals(incident.Status, expectedStatus, StringComparison.Ordinal))
             throw new InvalidOperationException("Incident changed. Reload its latest state before acting.");
         if (incident.Status == "Resolved")
@@ -284,6 +286,7 @@ public class IncidentService : IIncidentService
         Guid incidentId, Guid currentUserId, bool isManager, string resolutionNotes,
         CancellationToken cancellationToken, string? expectedStatus, int? expectedRevision)
     {
+        // Closing the incident requires a manager and a note for the timeline.
         if (!isManager)
         {
             throw new UnauthorizedAccessException("Only an Operations Manager may resolve an incident.");
@@ -321,6 +324,7 @@ public class IncidentService : IIncidentService
         bool isManager,
         CancellationToken cancellationToken = default)
     {
+        // Check the same access rules as the detail page before returning the timeline.
         _ = await GetRequiredDetailAsync(incidentId, currentUserId, isManager, cancellationToken);
         return await _context.IncidentTransitions
             .AsNoTracking()

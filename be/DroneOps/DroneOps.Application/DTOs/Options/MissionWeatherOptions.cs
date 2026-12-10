@@ -1,4 +1,6 @@
-﻿namespace DroneOps.Application.DTOs.Options;
+﻿using System.Text.Json.Serialization;
+
+namespace DroneOps.Application.DTOs.Options;
 
 public sealed class MissionWeatherOptions
 {
@@ -11,6 +13,9 @@ public sealed class MissionWeatherOptions
     public int RequestBudgetSeconds { get; set; } = 20;
 
     public int CacheMinutes { get; set; } = 10;
+
+    [JsonIgnore]
+    public string? VisualCrossingApiKey { get; set; }
 
     public decimal RouteSampleDistanceMeters { get; set; } = 1000;
 

@@ -24,6 +24,66 @@ public static class MissionRouteGeometry
         return 6371000 * 2 * Math.Asin(Math.Sqrt(Math.Clamp(a, 0, 1)));
     }
 
+    public static (double DistanceMeters, int? SegmentFrom, int? SegmentTo) DistanceToRouteMeters(
+        decimal latitude,
+        decimal longitude,
+        IReadOnlyList<DroneOps.Domain.Entities.Waypoint> orderedWaypoints)
+    {
+        if (orderedWaypoints.Count == 0)
+            return (0, null, null);
+        if (orderedWaypoints.Count == 1)
+            return (DistanceMeters(latitude, longitude, orderedWaypoints[0].Latitude, orderedWaypoints[0].Longitude),
+                orderedWaypoints[0].SequenceOrder, orderedWaypoints[0].SequenceOrder);
+
+        var pLat = (double)latitude;
+        var pLon = (double)longitude;
+        var cosLat = Math.Cos(pLat * Math.PI / 180.0);
+        const double metersPerDegLat = 111320.0;
+        var metersPerDegLon = metersPerDegLat * Math.Max(0.01, Math.Abs(cosLat));
+
+        double bestDistance = double.PositiveInfinity;
+        int? bestFrom = null;
+        int? bestTo = null;
+
+        for (var i = 1; i < orderedWaypoints.Count; i++)
+        {
+            var a = orderedWaypoints[i - 1];
+            var b = orderedWaypoints[i];
+
+            var ax = ((double)a.Longitude - pLon) * metersPerDegLon;
+            var ay = ((double)a.Latitude - pLat) * metersPerDegLat;
+            var bx = ((double)b.Longitude - pLon) * metersPerDegLon;
+            var by = ((double)b.Latitude - pLat) * metersPerDegLat;
+
+            var dx = bx - ax;
+            var dy = by - ay;
+            var lenSq = dx * dx + dy * dy;
+            double t = lenSq > 1e-12 ? Math.Clamp(-(ax * dx + ay * dy) / lenSq, 0.0, 1.0) : 0.0;
+
+            var projLat = (decimal)((double)a.Latitude + t * ((double)b.Latitude - (double)a.Latitude));
+            var projLon = (decimal)((double)a.Longitude + t * ((double)b.Longitude - (double)a.Longitude));
+            var dist = DistanceMeters(latitude, longitude, projLat, projLon);
+
+            if (dist < bestDistance)
+            {
+                bestDistance = dist;
+                bestFrom = a.SequenceOrder;
+                bestTo = b.SequenceOrder;
+            }
+        }
+
+        return (bestDistance, bestFrom, bestTo);
+    }
+
+    public static string? ClassifyRouteDeviationSeverity(double deviationMeters) => deviationMeters switch
+    {
+        < 10.0 => null,
+        < 25.0 => "Low",
+        < 50.0 => "Medium",
+        < 100.0 => "High",
+        _ => "Critical"
+    };
+
     public record Point(double Latitude, double Longitude);
     private static double Cross(Point a, Point b, Point c) => (b.Longitude - a.Longitude) * (c.Latitude - a.Latitude) - (b.Latitude - a.Latitude) * (c.Longitude - a.Longitude);
     private static bool On(Point p, Point a, Point b) => Math.Abs(Cross(a, b, p)) < 1e-10 && p.Latitude >= Math.Min(a.Latitude, b.Latitude) - 1e-10 && p.Latitude <= Math.Max(a.Latitude, b.Latitude) + 1e-10 && p.Longitude >= Math.Min(a.Longitude, b.Longitude) - 1e-10 && p.Longitude <= Math.Max(a.Longitude, b.Longitude) + 1e-10;

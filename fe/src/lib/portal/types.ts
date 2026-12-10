@@ -11,12 +11,12 @@ export type RecoveryEnergyProfile = {
   usableCapacityWh: number; cruisePowerWatts: number; climbPowerWatts: number; descentPowerWatts: number;
   landingPowerWatts: number; hoverPowerWatts: number; minimumGroundSpeedMetersPerSecond: number;
   returnAltitudeMeters: number; landingDurationSeconds: number; holdDurationSeconds: number; energyMarginFactor: number;
-  remainingEnergyCurve: {batteryPercent: number; lowerBoundWh: number}[];
+  remainingEnergyCurve: { batteryPercent: number; lowerBoundWh: number }[];
 };
 export type LandingSiteSurvey = { surveyedAtUtc: string; validUntilUtc: string; groundClear: boolean; approachClear: boolean; evidenceReference: string };
 import type { AccountRole } from "@/lib/auth/types";
 
-export type MissionStatus = "Draft" | "Submitted" | "Pending" | "PendingApproval" | "Pending Review" | "Pending Confirm" | "Approved" | "InProgress" | "Completed" | "Rejected" | "Cancelled";
+export type MissionStatus = "Draft" | "Submitted" | "Pending" | "PendingApproval" | "Pending Review" | "Pending Confirm" | "Awaiting Permit" | "Permit Review" | "Approved" | "InProgress" | "Completed" | "Rejected" | "Cancelled";
 
 export type PilotMission = {
   automaticFlightRequested?: boolean;
@@ -24,6 +24,7 @@ export type PilotMission = {
   id: string;
   createdBy?: string;
   name: string;
+  uavName?: string | null;
   description: string | null;
   status: MissionStatus;
   uavId: string | null;
@@ -58,6 +59,8 @@ export type MissionWaypoint = {
   actionType: WaypointAction;
 };
 export type CreateMissionRequest = {
+  flightPurpose?: string | null;
+  flightPermit?: import("./registry-file").RegistryFile;
   automaticFlightRequested?: boolean;
   automaticFlightLimits?: AutomaticFlightLimits | null;
   operationId?: string;
@@ -73,7 +76,7 @@ export type CreateMissionRequest = {
   endTime: string;
   waypoints: MissionWaypoint[];
 };
-export type MissionUpdateSummary = { requiresPilotConfirmation?: boolean; pilotConfirmedBy?: string | null; pilotConfirmedAt?: string | null; id: string; status: string; isInitial: boolean; createdAt: string; actorId: string; reviewedBy?: string | null; reviewedAt?: string | null; reason?: string | null; basePlan?: CreateMissionRequest | null; proposedPlan: CreateMissionRequest; validation?: MissionValidationResult | null };
+export type MissionUpdateSummary = { requiresPilotConfirmation?: boolean; pilotConfirmedBy?: string | null; pilotConfirmedAt?: string | null; id: string; status: string; isInitial: boolean; createdAt: string; actorId: string; actorName?: string | null; reviewedBy?: string | null; reviewedByName?: string | null; reviewedAt?: string | null; reason?: string | null; baseUavName?: string | null; proposedUavName?: string | null; basePlan?: CreateMissionRequest | null; proposedPlan: CreateMissionRequest; validation?: MissionValidationResult | null };
 export type MissionDetail = PilotMission & { planHash?: string; altitudeReference?: string | null; pendingUpdate?: MissionUpdateSummary | null; waypoints: MissionWaypoint[]; detailAvailable?: boolean; validation?: MissionValidationResult | null; latestValidation?: MissionValidationResult | null; flightReadiness?: string; preflightValidation?: MissionValidationResult | null };
 export type ManagerMission = MissionDetail & {
   createdBy: string;
@@ -108,10 +111,27 @@ export type MissionBatteryRisk = {
   warnings: string[];
 };
 
+export type DraftAnalysisRequest = {
+  uavId: string; name: string; startTime: string; endTime: string | null; waypoints: MissionWaypoint[];
+  automatic: boolean | null; limits: AutomaticFlightLimits | null; altitudeReference: string | null;
+  cruise: number | null; ceiling: number | null;
+};
+export type DraftAnalysis = {
+  cruiseBasis: string | null; cruise: number | null; ceiling: number | null; estimatedEnd: string | null;
+  findings: string[]; weatherStatus: string; provider: string; fetchedAt: string; explanation: string | null;
+  windLimit: number | null; gustLimit: number | null; recommendedLimits?: AutomaticFlightLimits | null;
+  windAlerts: {
+    sequenceOrder: number; isReturnLeg?: boolean; segmentFrom: number | null; segmentTo: number | null;
+    estimatedArrivalTime: string | null; forecastTime: string | null;
+    windSpeedMetersPerSecond: number | null; windGustMetersPerSecond: number | null; riskLevel: string
+  }[];
+};
+
 export type MissionWeather = {
+  nextRefreshAt?: string | null;
   missionId?: string; updateRequestId?: string | null; status: "Available" | "Partial" | "Unavailable" | "Stale"; provider: string; available: boolean; fetchedAt: string; generatedAt: string; expiresAt: string; flightStartTime?: string | null; flightEndTime?: string | null; overallRisk: string; warnings: string[];
   maxWindMetersPerSecond: number | null; maxGustMetersPerSecond: number | null; maxRainMillimetersPerHour: number | null; thunderstormForecast: boolean;
-  waypoints: { isRouteSample?: boolean; sampleOrder?: number; segmentFrom?: number | null; segmentTo?: number | null; sequenceOrder: number; latitude: number; longitude: number; altitudeMeters: number | null; estimatedArrivalTime: string | null; arrivalTimeReason: string | null; forecastTime: string | null; sourceFetchedAt: string | null; temperatureCelsius: number | null; relativeHumidityPercent: number | null; windSpeedMetersPerSecond: number | null; windDirectionDegrees: number | null; windGustMetersPerSecond: number | null; windReferenceHeightMeters: number; precipitationProbabilityPercent: number | null; precipitationMillimeters: number | null; visibilityMeters: number | null; cloudCoverPercent: number | null; weatherCode: number | null; status: string; riskLevel: string; warnings: string[] }[];
+  waypoints: { isRouteSample?: boolean; isReturnLeg?: boolean; sampleOrder?: number; segmentFrom?: number | null; segmentTo?: number | null; sequenceOrder: number; latitude: number; longitude: number; altitudeMeters: number | null; estimatedArrivalTime: string | null; arrivalTimeReason: string | null; forecastTime: string | null; sourceFetchedAt: string | null; temperatureCelsius: number | null; relativeHumidityPercent: number | null; windSpeedMetersPerSecond: number | null; windDirectionDegrees: number | null; windGustMetersPerSecond: number | null; windReferenceHeightMeters: number; precipitationProbabilityPercent: number | null; precipitationMillimeters: number | null; visibilityMeters: number | null; cloudCoverPercent: number | null; weatherCode: number | null; status: string; riskLevel: string; warnings: string[] }[];
 };
 
 export type LiveMission = {
@@ -137,6 +157,7 @@ export type LiveMission = {
   dataAgeSeconds: number | null;
   waypointTotal: number;
   progressPercent: number | null;
+  executionStartedAt?: string | null;
 };
 
 export type MissionTelemetry = {
@@ -150,6 +171,7 @@ export type MissionTelemetry = {
   batteryConsumedMah?: number | null;
   batteryCellVoltagesVolts?: number[] | null;
   missionId: string;
+  missionStatus?: string | null;
   uavId: string | null;
   uavCode: string | null;
   uavName: string | null;
@@ -157,8 +179,11 @@ export type MissionTelemetry = {
   latitude: number | null;
   longitude: number | null;
   altitudeMeters: number | null;
+  altitudeMslMeters?: number | null;
   altitudeReference: string | null;
   groundSpeedMetersPerSecond: number | null;
+  headingDegrees?: number | null;
+  boardTemperatureCelsius?: number | null;
   batteryPercent: number | null;
   flightMode: string | null;
   armed: boolean;
@@ -172,6 +197,7 @@ export type MissionTelemetry = {
   snapshotKind: string;
   waypointTotal: number;
   progressPercent: number | null;
+  executionStartedAt?: string | null;
 };
 
 export type IncidentItem = {
@@ -235,7 +261,49 @@ export type NotificationFeed = {
   items: PortalNotification[];
 };
 
+export type PilotCompletedMissionSummary = {
+  missionId: string;
+  missionName: string;
+  uavCode: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  incidentCount: number;
+};
+
+export type PilotApprovalTrackRecord = {
+  completedMissionsCount: number;
+  totalIncidentsCount: number;
+  openIncidentsCount: number;
+  recentCompletedMissions: PilotCompletedMissionSummary[];
+};
+
+export type ApprovalUavSummary = {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+  hasPendingProposal: boolean;
+  manufacturer: string | null;
+  model: string | null;
+  serialNumber: string | null;
+  weightKg: number | null;
+  batteryType: string | null;
+  batteryCapacityMah: number | null;
+  batteryVoltage: number | null;
+  batteryCellCount: number | null;
+  maxFlightTimeMinutes: number | null;
+  maxRangeKm: number | null;
+  maxSpeedKmh: number | null;
+  maxWindSpeedMps: number | null;
+  maxOperatingAltitudeMeters: number | null;
+  lastMaintenanceAt: string | null;
+  nextMaintenanceAt: string | null;
+  totalFlightHours: number;
+  totalFlights: number;
+};
+
 export type PendingMissionApproval = {
+  permitDocumentId?: string | null;
   requiresPilotConfirmation?: boolean;
   proposalAuthorId?: string;
   isInitial: boolean;
@@ -258,6 +326,8 @@ export type PendingMissionApproval = {
   waypointCount: number;
   validationStatus: string;
   validation?: MissionValidationResult | null;
+  pilotRecord?: PilotApprovalTrackRecord | null;
+  assignedUav?: ApprovalUavSummary | null;
   validationIssues?: string[];
 };
 
@@ -281,7 +351,7 @@ export type MissionDecision = {
 
 export type UavStatus = "Pending" | "Active" | "Rejected" | "Inactive" | string;
 
-export type UavReview = { id: string; kind: string; status: string; submittedBy: string | null; submittedAt: string | null; baseVersion: number; reviewedBy: string | null; reviewedAt: string | null; reason: string | null; currentAtSubmission: Partial<CreateUavRequest>; proposed: CreateUavRequest };
+export type UavReview = { id: string; kind: string; status: string; submittedBy: string | null; submittedByName?: string | null; submittedAt: string | null; baseVersion: number; reviewedBy: string | null; reviewedByName?: string | null; reviewedAt: string | null; reason: string | null; currentAtSubmission: Partial<CreateUavRequest>; proposed: CreateUavRequest };
 export type UavReviewState = { registryVersion: number; status: string; hasApprovedInformation: boolean; current: CreateUavRequest; pending: UavReview | null; history: UavReview[]; legacyHistoryUnavailable: boolean };
 export type AssignedUav = {
   registryVersion: number; hasPendingProposal: boolean; hasApprovedInformation: boolean;
@@ -295,9 +365,7 @@ export type AssignedUav = {
   status: UavStatus;
   pilotId: string;
   pilotName: string;
-  emptyWeightKg: number | null;
-  maxTakeoffWeightKg: number | null;
-  maxPayloadKg: number | null;
+  weightKg: number | null;
   batteryType: string | null;
   batteryCapacityMah: number | null;
   batteryVoltage: number | null;
@@ -314,21 +382,21 @@ export type AssignedUav = {
   totalFlightHours: number;
   totalFlights: number;
   imageUrl: string | null;
-  imageModerationStatus?: "Pending" | "Processing" | "RetryScheduled" | "Approved" | "Rejected" | "ManualReview" | null;
+  imageModerationStatus?: "Rejected" | null;
   imageModeratedAt?: string | null;
   imageModerationReason?: string | null;
   createdAt: string;
 };
 
 export type CreateUavRequest = {
+  manufacturerDocumentId?: string | null;
+  manufacturerDocument?: import("./registry-file").RegistryFile;
   code: string;
   name: string;
   manufacturer: string | null;
   model: string | null;
   serialNumber: string | null;
-  emptyWeightKg: number | null;
-  maxTakeoffWeightKg: number | null;
-  maxPayloadKg: number | null;
+  weightKg: number | null;
   batteryType: string | null;
   batteryCapacityMah: number | null;
   batteryVoltage: number | null;
@@ -347,10 +415,10 @@ export type FlightHistoryItem = {
   missionId: string; missionName: string; status: string; uavId: string | null;
   uavName: string; uavCode: string; pilotName: string; startTime: string | null;
   endTime: string | null; durationMinutes: number; totalIncidents: number; hasReport: boolean;
-  reportStatus?: string; reportRevision: number | null; telemetryCoverageComplete?: boolean;
+  flightStartedAt?: string | null; reportStatus?: string; reportRevision: number | null; telemetryCoverageComplete?: boolean;
 };
 export type OperationalAnalytics = {
-  totalFlights: number; completedFlights: number; abortedOrFailedFlights: number;
+  totalFlights: number; completedFlights: number; abortedOrFailedFlights: number; cancelledMissions?: number;
   totalFlightHours: number; totalDistanceKilometers: number; totalIncidentsRecorded: number;
   successRatePercentage: number | null; completionRateStatus: "Available" | "Unavailable";
   reportsAvailable: number; reportsExcluded: number;
@@ -372,16 +440,34 @@ export type OperationalAnalytics = {
 };
 export type FlightTelemetryPoint = {
   latitude: number | null; longitude: number | null; altitude: number | null;
-  speed: number | null; batteryLevel: number | null; recordedAt: string;
+  speed: number | null; batteryLevel: number | null; recordedAt: string | null;
+  trackSegmentIndex?: number | null;
+};
+export type TelemetryEvidenceStatus = "Exact" | "Reconstructed" | "Unavailable";
+export type PostFlightTelemetryEvidence = {
+  reportId: string;
+  revision: number;
+  generationStatus: string;
+  coveredTelemetryFrom: string | null;
+  coveredTelemetryThrough: string | null;
+  totalTelemetryRecords: number;
+  evidenceStatus: TelemetryEvidenceStatus | string;
+  unavailableReason: string | null;
+  telemetryGapThresholdSeconds?: number | null;
+  samples: FlightTelemetryPoint[];
 };
 export type PostFlightReport = {
-  executionRoute?: { planHash: string; startedAt: string; altitudeReference: string | null; waypoints: Array<{ sequenceOrder: number; latitude: number; longitude: number; altitude: number | null }> } | null;
+  executionRoute?: { planHash: string; startedAt: string; altitudeReference: string | null; waypoints: Array<{ sequenceOrder: number; latitude: number; longitude: number; altitude: number | null; actionType?: string | null }> } | null;
   reportId: string; missionId: string; missionName: string; missionDescription: string | null;
   status: string; generationStatus: string; revision: number; isCurrent: boolean;
   coveredTelemetryFrom: string | null; coveredTelemetryThrough: string | null;
   generatedAt: string | null; failureReason: string | null;
   generationReason: string | null; uavName: string; uavCode: string; pilotName: string;
   startTime: string | null; endTime: string | null; totalFlightDurationMinutes: number;
+  flightDurationSource?: string | null;
+  telemetrySampleSpanMinutes?: number | null;
+  telemetryCoverageComplete?: boolean | null;
+  telemetryGapThresholdSeconds?: number | null;
   maxAltitude: number | null; avgAltitude: number | null; maxSpeed: number | null; avgSpeed: number | null;
   initialBatteryLevel: number | null; finalBatteryLevel: number | null; batteryConsumedPercentage: number | null;
   totalDistanceMeters: number | null; totalTelemetryRecords: number; totalIncidents: number;
@@ -394,10 +480,12 @@ export type PostFlightIncident = {
 };
 export type GeofenceCoordinate = { latitude: number; longitude: number };
 export type GeofenceRequest = {
-  restrictionType?: "OperationalBoundary" | "Restricted" | "NoFly"; altitudeReference?: "AGL" | "MSL" | "Relative" | null; minAltitudeMeters?: number | null; maxAltitudeMeters?: number | null; name: string; description: string | null; coordinates: GeofenceCoordinate[] };
+  restrictionType?: "OperationalBoundary" | "Restricted" | "NoFly"; altitudeReference?: "AGL" | "MSL" | "Relative" | null; minAltitudeMeters?: number | null; maxAltitudeMeters?: number | null; name: string; description: string | null; coordinates: GeofenceCoordinate[]
+};
 export type Geofence = {
   restrictionType?: "OperationalBoundary" | "Restricted" | "NoFly"; verticalRule?: "Unspecified" | "AllAltitudes" | "Band";
-  altitudeReference?: string | null; minAltitudeMeters?: number | null; maxAltitudeMeters?: number | null; revision?: number; id: string; name: string; description: string | null; coordinates: GeofenceCoordinate[]; createdAt: string };
+  altitudeReference?: string | null; minAltitudeMeters?: number | null; maxAltitudeMeters?: number | null; revision?: number; id: string; name: string; description: string | null; coordinates: GeofenceCoordinate[]; createdAt: string
+};
 export type SaveGeofenceRequest = { restrictionType?: "OperationalBoundary" | "Restricted" | "NoFly"; verticalRule?: "Unspecified" | "AllAltitudes" | "Band"; altitudeReference?: "AGL" | "MSL" | "Relative" | null; minAltitudeMeters?: number | null; maxAltitudeMeters?: number | null; name: string; description: string | null; coordinates: GeofenceCoordinate[] };
 
 // Matches DroneOps.Application.DTOs.Users.UserProfileResponse.
@@ -414,7 +502,7 @@ export type UserProfile = {
 // Matches DroneOps.Application.DTOs.Users.UpdateProfileRequest.
 export type UpdateProfileRequest = { fullName: string; expectedVersion: number };
 
-export type AiAssessmentRequest = { missionRef: string; missionVersion: number };
+export type AiAssessmentRequest = { missionRef: string; missionVersion: number; updateRequestId?: string };
 export type MissionSuggestion = {
   id: string;
   pilotId: string;
@@ -443,6 +531,17 @@ export type BatteryAssessment = {
   baseBatteryPercent?: number | null; weatherAdjustmentPercent?: number | null;
   safetyReservePercent?: number | null; reasons?: string[];
 };
+export type AutomaticRecoveryPolicy = {
+  lowBatteryPercent: number;
+  criticalBatteryPercent: number;
+  landingReservePercent: number;
+  horizontalSpeedToleranceMetersPerSecond: number;
+  verticalSpeedToleranceMetersPerSecond: number;
+  altitudeToleranceMeters: number;
+  breachDwellSeconds: number;
+  fcVerificationRequired?: boolean;
+  executionEnabled?: boolean;
+};
 export type AiRisk = { category?: string; sourceIncidentIds?: string[]; severity: "Low" | "Moderate" | "High" | "Critical"; title: string; evidence: string; precaution: string };
 export type AiAssessment = {
   id: string; missionRef: string; missionVersion: number; provider: string; model: string;
@@ -450,9 +549,11 @@ export type AiAssessment = {
   updateRequestId?: string | null;
   status: "Pending" | "Available" | "Outdated" | "Failed" | "ProviderUnavailable";
   contextHash: string; isOutdated: boolean; outdatedReason: string | null;
-  result: { automaticFlightLimits?: AutomaticFlightLimits | null; cruiseSpeedMetersPerSecond?: number | null; maxSpeedMetersPerSecond?: number | null; battery?: BatteryAssessment | null; summary: string; risks: AiRisk[]; precautions: string[]; missingData: string[]; disclaimer: string;
+  result: {
+    automaticFlightLimits?: AutomaticFlightLimits | null; cruiseSpeedMetersPerSecond?: number | null; maxSpeedMetersPerSecond?: number | null; recoveryPolicy?: AutomaticRecoveryPolicy | null; battery?: BatteryAssessment | null; summary: string; risks: AiRisk[]; precautions: string[]; missingData: string[]; disclaimer: string;
     retrieval?: { method: string; featureSchema: string; maximumResults: number; usedFeatures?: string[]; missingFeatures?: string[]; targetFeatures?: Record<string, number | null> };
-    historicalFlights?: Array<{ missionId: string; missionName: string; similarityScore: number; features: Record<string, number | null>; incidentIds: string[] }> } | null;
+    historicalFlights?: Array<{ missionId: string; missionName: string; similarityScore: number; componentScores?: Record<string, number>; plannedRoute?: { latitude: number; longitude: number }[]; recordedRoute?: { latitude: number; longitude: number }[]; features: Record<string, number | null>; usedFeatures?: string[]; incidentIds: string[] }>;
+  } | null;
   errorCode: string | null; createdAt: string; completedAt: string | null;
 };
 

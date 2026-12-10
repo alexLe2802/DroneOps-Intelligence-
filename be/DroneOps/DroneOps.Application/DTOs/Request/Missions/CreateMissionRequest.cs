@@ -2,6 +2,8 @@ namespace DroneOps.Application.DTOs.Request.Missions;
 
 public sealed class CreateMissionRequest
 {
+    public DroneOps.Application.DTOs.Request.RegistryFile? FlightPermit { get; set; }
+
     public Guid? OperationId { get; set; }
     public string? ExpectedPlanHash { get; set; }
     public Guid? ExpectedPendingRequestId { get; set; }
@@ -13,10 +15,12 @@ public sealed class CreateMissionRequest
 
     public string Name { get; set; } = string.Empty;
 
-    public string? Description { get; set; }
-    public decimal AverageSpeedMetersPerSecond { get; set; } = 11.2m;
+    public string? FlightPurpose { get; set; }
 
-    public decimal MaxSpeedMetersPerSecond { get; set; } = 15m;
+    public string? Description { get; set; }
+    public decimal AverageSpeedMetersPerSecond { get; set; } = 5m;
+
+    public decimal MaxSpeedMetersPerSecond { get; set; } = 8m;
     public DateTime StartTime { get; set; }
 
     public DateTime EndTime { get; set; }

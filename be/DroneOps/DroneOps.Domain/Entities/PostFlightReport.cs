@@ -15,6 +15,11 @@ public class PostFlightReport
     public string GenerationStatus { get; set; } = "Queued";
     public DateTimeOffset? CoveredTelemetryFrom { get; set; }
     public DateTimeOffset? CoveredTelemetryThrough { get; set; }
+    public Guid[]? TelemetrySampleIds { get; set; }
+    public int? TelemetryGapThresholdSeconds { get; set; }
+    public bool? TelemetryCoverageComplete { get; set; }
+    public double? TelemetrySampleSpanMinutes { get; set; }
+    public string? FlightDurationSource { get; set; }
     public DateTimeOffset? GenerationStartedAt { get; set; }
     public DateTimeOffset? GeneratedAt { get; set; }
     public DateTimeOffset? FailedAt { get; set; }

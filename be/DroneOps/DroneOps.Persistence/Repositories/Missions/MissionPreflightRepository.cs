@@ -1,4 +1,4 @@
-﻿using DroneOps.Persistence.Data;
+using DroneOps.Persistence.Data;
 using DroneOps.Persistence.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,21 +14,19 @@ public sealed class MissionPreflightRepository(
             int limit,
             CancellationToken cancellationToken = default)
     {
-        var horizon =
-            now.AddMinutes(15);
-
-        var stale =
+        var nowUtc =
             new DateTimeOffset(
                 DateTime.SpecifyKind(
                     now,
-                    DateTimeKind.Utc))
-            .AddMinutes(-1);
+                    DateTimeKind.Utc));
+
+        var stale =
+            nowUtc.AddMinutes(-1);
 
         var rows = await db.Missions
             .AsNoTracking()
             .Where(m =>
                 m.Status == "Approved" &&
-                m.StartTime <= horizon &&
                 m.EndTime > now &&
                 !db.MissionValidationRuns.Any(r =>
                     r.MissionId == m.Id &&

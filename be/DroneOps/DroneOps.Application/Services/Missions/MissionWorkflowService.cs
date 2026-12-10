@@ -19,6 +19,7 @@ public sealed class MissionWorkflowService(
     public async Task<Mission> SavePlanAsync(Guid actor, CreateMissionRequest request, Guid? id,
         CancellationToken cancellationToken = default, bool manager = false)
     {
+        if (id.HasValue && request.FlightPermit != null) throw new ArgumentException("Use the flight permit submission workflow.");
         var operationId = request.OperationId ?? Guid.NewGuid();
         if (operationId == Guid.Empty) throw new ArgumentException("Operation identity is required.");
         var structural = await new CreateMissionRequestValidator().ValidateAsync(request, cancellationToken);
@@ -35,6 +36,11 @@ public sealed class MissionWorkflowService(
                     if (existing.CreatedBy != actor) throw new UnauthorizedAccessException("Mission is outside your scope.");
                     if (MissionValidationService.Hash(existing) != MissionValidationService.Hash(MissionPlans.Propose(existing, request)))
                         throw new InvalidOperationException("Operation identity was already used with another plan.");
+                    var original = await db.RegistryDocuments.AsNoTracking().Where(x => x.MissionId == existing.Id && x.Id == operationId)
+                        .Select(x => new { x.Name, x.Content }).SingleOrDefaultAsync(ct);
+                    var supplied = request.FlightPermit?.ToDocument(actor);
+                    if (original?.Name != supplied?.Name || (original != null && !original.Content.SequenceEqual(supplied!.Content)))
+                        throw new InvalidOperationException("Operation identity was already used with another attachment.");
                     return existing;
                 }
                 var draft = MissionPlans.Propose(new Mission
@@ -49,6 +55,12 @@ public sealed class MissionWorkflowService(
                     pilot.LicenseIssuedDate > DateOnly.FromDateTime(request.StartTime) ||
                     pilot.LicenseExpiredDate < DateOnly.FromDateTime(request.EndTime))
                     throw new ArgumentException("Draft creation requires an active assigned UAV and a pilot eligible throughout the scheduled flight.");
+                if (request.FlightPermit is { } permit)
+                {
+                    var attachment = permit.ToDocument(actor);
+                    attachment.Id = operationId;
+                    draft.Documents.Add(attachment);
+                }
                 await missionRepository.AddAsync(draft, ct);
                 return draft;
             }
@@ -64,6 +76,8 @@ public sealed class MissionWorkflowService(
                 return current;
             }
             EnsureEditable(current);
+            if (current.Status == "Rejected" && MissionValidationService.Hash(proposal) == MissionValidationService.Hash(current))
+                throw new ArgumentException("Revise the rejected mission plan before submitting it for review again.");
             var pending = await db.MissionUpdateRequests.SingleOrDefaultAsync(x => x.MissionId == current.Id && x.Status == "Pending", ct);
             if (request.ExpectedPlanHash is not null &&
                 (request.ExpectedPlanHash != MissionValidationService.Hash(current) || request.ExpectedPendingRequestId != pending?.Id))
@@ -77,10 +91,10 @@ public sealed class MissionWorkflowService(
         }, cancellationToken);
     }
 
-    public async Task SubmitAsync(Guid id, Guid actor, Guid operationId, CancellationToken cancellationToken = default)
+    public async Task<bool> SubmitAsync(Guid id, Guid actor, Guid operationId, CancellationToken cancellationToken = default)
     {
         if (operationId == Guid.Empty) throw new ArgumentException("Operation identity is required.");
-        await missionRepository.ExecuteSerializableAsync(async ct =>
+        return await missionRepository.ExecuteSerializableAsync(async ct =>
         {
             var mission = await AuthorizedMissionAsync(id, actor, false, ct);
             var replay = await db.MissionUpdateRequests.SingleOrDefaultAsync(x => x.Id == operationId, ct);
@@ -88,10 +102,12 @@ public sealed class MissionWorkflowService(
             {
                 if (replay.MissionId != id || replay.ActorId != actor || !replay.IsInitial)
                     throw new InvalidOperationException("Operation identity belongs to another request.");
-                return true;
+                return false;
             }
-            if (mission.Status is not ("Draft" or "Rejected"))
-                throw new InvalidOperationException("Only Draft or Rejected missions can be submitted.");
+            if (mission.Status == "Rejected")
+                throw new InvalidOperationException("Edit the rejected mission plan before submitting it for review again.");
+            if (mission.Status != "Draft")
+                throw new InvalidOperationException("Only Draft missions can be submitted.");
             if (await db.MissionUpdateRequests.AnyAsync(x => x.MissionId == id && x.Status == "Pending", ct))
                 throw new InvalidOperationException("A pending proposal already exists. Review it before submitting.");
             await AddReviewAsync(mission, MissionPlans.Propose(mission, MissionPlans.Dto(mission)), actor, operationId, true, ct);

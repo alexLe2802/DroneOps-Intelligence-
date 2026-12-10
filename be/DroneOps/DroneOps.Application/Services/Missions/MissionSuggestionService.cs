@@ -10,6 +10,7 @@ namespace DroneOps.Application.Services.Missions;
 public sealed class MissionSuggestionService
     : IMissionSuggestionService
 {
+    private readonly IUavRepository _aircraft;
     private readonly IAIService _aiService;
     private readonly IMissionSuggestionRepository _repository;
 
@@ -21,10 +22,12 @@ public sealed class MissionSuggestionService
 
     public MissionSuggestionService(
         IAIService aiService,
-        IMissionSuggestionRepository repository)
+        IMissionSuggestionRepository repository,
+        IUavRepository aircraft)
     {
         _aiService = aiService;
         _repository = repository;
+        _aircraft = aircraft;
     }
 
     public async Task<MissionSuggestionResponse> GenerateAsync(
@@ -39,9 +42,18 @@ public sealed class MissionSuggestionService
 
         var prompt = request.Prompt.Trim();
 
+        var context = prompt;
+        if (request.UavId is Guid uavId)
+        {
+            var uav = await _aircraft.GetByIdAsync(uavId, cancellationToken);
+            if (uav == null || uav.PilotId != pilotId || uav.Status != "Active")
+                throw new KeyNotFoundException("Active aircraft unavailable for this pilot.");
+            context += "\nRegistered aircraft: " + JsonSerializer.Serialize(new { uav.WeightKg });
+        }
+
         var aiData =
             await _aiService.GenerateMissionSuggestionAsync(
-                prompt,
+                context,
                 cancellationToken);
 
         var rawAiResponse =
@@ -64,10 +76,9 @@ public sealed class MissionSuggestionService
           Normalize(aiData.MissionPurpose),
 
             SuggestedAltitude =
-          (decimal?)aiData.SuggestedAltitude,
+          aiData.SuggestedAltitude is { } altitude ? (decimal)altitude : null,
 
-            SuggestedWaypointCount =
-          aiData.SuggestedWaypointCount,
+            SuggestedWaypointCount = null,
 
             SuggestedFlightDuration =
     aiData.SuggestedFlightDuration,
@@ -248,9 +259,7 @@ public sealed class MissionSuggestionService
             AutomaticFlightRequested =
                 aiData?.AutomaticFlightRequested,
 
-            Waypoints =
-                aiData?.Waypoints
-                ?? [],
+            Waypoints = [],
 
             // =======================
 

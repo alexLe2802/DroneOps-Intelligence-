@@ -5,6 +5,10 @@ namespace DroneOps.Domain.Entities;
 [Table("Mission")]
 public sealed class Mission
 {
+    [ForeignKey(nameof(RegistryDocument.MissionId))]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<RegistryDocument> Documents { get; set; } = [];
+
     public Guid Id { get; set; }
 
     public Guid CreatedBy { get; set; }
@@ -12,6 +16,8 @@ public sealed class Mission
     public Guid? UAVId { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    public string? FlightPurpose { get; set; }
 
     public string? Description { get; set; }
 

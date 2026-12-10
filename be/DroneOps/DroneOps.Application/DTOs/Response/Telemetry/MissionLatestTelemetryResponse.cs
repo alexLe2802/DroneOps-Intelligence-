@@ -9,6 +9,7 @@ namespace DroneOps.Application.DTOs.Response.Telemetry;
 public class MissionLatestTelemetryResponse
 {
     public Guid MissionId { get; set; }
+    public string? MissionStatus { get; set; }
     public int StaleAfterSeconds { get; set; } = 10;
     public int OfflineAfterSeconds { get; set; } = 30;
     public Guid? UavId { get; set; }
@@ -19,6 +20,7 @@ public class MissionLatestTelemetryResponse
     public decimal? Latitude { get; set; }
     public decimal? Longitude { get; set; }
     public decimal? AltitudeMeters { get; set; }
+    public decimal? AltitudeMslMeters { get; set; }
     public string? AltitudeReference { get; set; } = "Relative";
     public decimal? GroundSpeedMetersPerSecond { get; set; }
     public decimal? HeadingDegrees { get; set; }
@@ -58,4 +60,5 @@ public class MissionLatestTelemetryResponse
     /// Unavailable until confirmed reached waypoints can be mapped to the immutable execution snapshot.
     /// </summary>
     public double? ProgressPercent { get; set; }
+    public DateTimeOffset? ExecutionStartedAt { get; set; }
 }

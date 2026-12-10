@@ -32,8 +32,8 @@ public static class AutomaticFlightPolicy
         }
         return errors.Distinct().ToArray();
     }
-    public const decimal DefaultCruise = 11.2m, MaximumHorizontal = 15m, MaximumAltitude = 30m;
-    public static AutomaticFlightLimits DefaultLimits() => new(6.5m, 6.5m, 5.8m, 1m, PolicyVersion: "multicopter-envelope-v2");
+    public const decimal DefaultCruise = 5m, MaximumHorizontal = 15m, MaximumAltitude = 30m;
+    public static AutomaticFlightLimits DefaultLimits() => new(2m, 2m, 1.5m, 0.7m, 30m, 8m, 12m, "multicopter-envelope-v2");
     public static IReadOnlyList<string> Errors(bool automatic, string? frame, decimal cruise, decimal maximum,
         AutomaticFlightLimits? limits, IEnumerable<(decimal? Altitude, string? Action)> points)
     {
@@ -47,6 +47,8 @@ public static class AutomaticFlightPolicy
         var climbCap = v2 ? 8m : 1.5m;
         var descentCap = v2 ? 6m : 1m;
         var landingCap = v2 ? 1.5m : 0.7m;
+        var windCap = v2 ? 12m : 3m;
+        var gustCap = v2 ? 15m : 5m;
         if (cruise < 0.5m || maximum > horizontalCap || maximum < cruise || maximum <= 0)
             errors.Add($"Automatic cruise must be >= 0.5 m/s and <= the mission maximum; horizontal maximum must be <= {horizontalCap} m/s.");
         if (limits.TakeoffSpeedMetersPerSecond < 1m || limits.TakeoffSpeedMetersPerSecond > climbCap) errors.Add($"Automatic takeoff speed must be 1–{climbCap} m/s.");
@@ -56,8 +58,8 @@ public static class AutomaticFlightPolicy
         if (limits.LandingSpeedMetersPerSecond < 0.6m || limits.LandingSpeedMetersPerSecond > landingCap || limits.LandingSpeedMetersPerSecond > limits.DescentSpeedMetersPerSecond)
             errors.Add($"Landing speed must be 0.6–{landingCap} m/s and <= descent speed.");
         if (limits.MaxAltitudeMeters is <= 10m or > MaximumAltitude) errors.Add("Automatic altitude ceiling must be > 10 m and <= 30 m above takeoff home.");
-        if (limits.MaxWindMetersPerSecond is <= 0m or > 3m || limits.MaxGustMetersPerSecond < limits.MaxWindMetersPerSecond || limits.MaxGustMetersPerSecond > 5m)
-            errors.Add("Automatic wind limit must be > 0 and <= 3 m/s; gust limit must be >= wind and <= 5 m/s.");
+        if (limits.MaxWindMetersPerSecond <= 0m || limits.MaxWindMetersPerSecond > windCap || limits.MaxGustMetersPerSecond < limits.MaxWindMetersPerSecond || limits.MaxGustMetersPerSecond > gustCap)
+            errors.Add($"Automatic wind limit must be > 0 and <= {windCap} m/s; gust limit must be >= wind and <= {gustCap} m/s.");
         if (points.Any(p => p.Altitude is null || p.Altitude < 0 || p.Altitude > limits.MaxAltitudeMeters))
             errors.Add("Every automatic mission waypoint must have an altitude within its approved altitude ceiling.");
         errors.AddRange(RecoveryEnergyCalculator.ProfileErrors(limits.RecoveryEnergyProfile, limits, DateTimeOffset.UtcNow));

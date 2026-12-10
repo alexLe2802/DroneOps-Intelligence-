@@ -387,6 +387,94 @@ class FlightControlTests(unittest.TestCase):
         self.response('Arm', serverNow=(dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=4)).isoformat())
         self.link.mav.command_long_send.assert_not_called()
 
+    def test_multi_firmware_arducopter_support_and_legacy_cm_params(self):
+        from gateway import is_local_sitl_device
+        for supported, raw in (
+            ('4.3.7', 0x04030700),
+            ('4.4.4', 0x04040400),
+            ('4.5.7', 0x04050700),
+            ('4.6.2', 0x04060200),
+            ('4.7.1', 0x04070100),
+            ('4.8.0', 0x04080000),
+        ):
+            self.assertTrue(self.control._supported_firmware_version(supported), supported)
+            self.assertTrue(self.control._supported_sw_version(raw), supported)
+        for unsupported, raw in (
+            ('4.2.3', 0x04020300),
+            ('4.9.0', 0x04090000),
+            ('3.6.12', 0x03060C00),
+            ('5.0.0', 0x05000000),
+        ):
+            self.assertFalse(self.control._supported_firmware_version(unsupported), unsupported)
+            self.assertFalse(self.control._supported_sw_version(raw), unsupported)
+        self.assertTrue(is_local_sitl_device('tcp:127.0.0.1:5762'))
+        self.assertTrue(is_local_sitl_device('udpin:127.0.0.1:14551'))
+        self.assertTrue(is_local_sitl_device('tcp:localhost:5762'))
+        self.assertFalse(is_local_sitl_device('COM3'))
+        self.assertFalse(is_local_sitl_device('/dev/ttyACM0'))
+        self.assertFalse(is_local_sitl_device('udpin:192.168.1.5:14551'))
+
+        # Verify ArduCopter 4.5.7 uses legacy cm/s params and ARMING_CHECK=1 even before pre-arm passes.
+        self.feed(autopilot=3, mode=5)
+        self.control.accept(message('SYS_STATUS', onboard_control_sensors_enabled=(1 << 28) | 0x3F,
+                                    onboard_control_sensors_health=0x3F), self.link)
+        self.control.accept(message('AUTOPILOT_VERSION', capabilities=4, flight_sw_version=0x04050700, uid=123), self.link)
+        self.control.accept(message('PARAM_VALUE', param_id='ARMING_CHECK', param_value=1), self.link)
+        fixture = adapter_fixtures.ParameterAdapterTests()
+        fixture.setUp()
+        envelope = dict(fixture.envelope, configureRecovery=False)
+        self.response(requiredEnvelopeHash='hash45', operatingEnvelope=envelope, stage='AwaitingFcProfile')
+        while self.control.envelope.pending:
+            name = self.control.envelope.pending[0]
+            for _ in range(2):
+                self.control.accept(message('PARAM_VALUE', param_id=name,
+                    param_value=self.control.envelope.targets[name]), self.link)
+        self.assertEqual(self.control.envelope.verified_hash, 'hash45')
+        self.assertEqual(set(self.control.envelope.targets), {'WPNAV_SPEED', 'WPNAV_SPEED_UP', 'WPNAV_SPEED_DN', 'LAND_SPEED'})
+        self.assertAlmostEqual(self.control.envelope.targets['WPNAV_SPEED'], envelope['maxSpeedMetersPerSecond'] * 100.0)
+        # Pre-arm bit 28 is still unhealthy, so preArmReady remains False (ARM still blocked).
+        self.assertFalse(self.control.evidence()['preArmReady'])
+        self.assertTrue(self.control.evidence()['navigationReady'])
+
+    def test_optional_terrain_and_extension_bits_do_not_block_prearm_when_core_and_bit28_pass(self):
+        self.feed(autopilot=3, mode=5)
+        core_bits = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 21)
+        terrain_and_ext = (1 << 22) | (1 << 31)
+        # TERRAIN (bit 22) and EXTENSION_USED (bit 31) enabled but not marked healthy;
+        # all core sensors and PREARM_CHECK (bit 28) are healthy.
+        self.control.accept(message(
+            'SYS_STATUS',
+            onboard_control_sensors_enabled=core_bits | terrain_and_ext | (1 << 28),
+            onboard_control_sensors_health=core_bits | (1 << 28),
+        ), self.link)
+        ev = self.control.evidence()
+        self.assertTrue(ev['navigationReady'])
+        self.assertTrue(ev['preArmReady'])
+        self.assertIsNone(ev['preArmError'])
+
+        # Unhealthy core sensor (AHRS bit 21) must still fail both navigation and prearm with clear detail.
+        self.control.accept(message(
+            'SYS_STATUS',
+            onboard_control_sensors_enabled=core_bits | (1 << 28),
+            onboard_control_sensors_health=(core_bits & ~(1 << 21)) | (1 << 28),
+        ), self.link)
+        ev = self.control.evidence()
+        self.assertFalse(ev['navigationReady'])
+        self.assertFalse(ev['preArmReady'])
+        self.assertIn('AHRS', ev['preArmError'])
+
+        # Failing PREARM_CHECK (bit 28) must still fail prearm and surface recent PreArm STATUSTEXT.
+        self.control.accept(message('STATUSTEXT', text='PreArm: Compass not calibrated'), self.link)
+        self.control.accept(message(
+            'SYS_STATUS',
+            onboard_control_sensors_enabled=core_bits | (1 << 28),
+            onboard_control_sensors_health=core_bits,
+        ), self.link)
+        ev = self.control.evidence()
+        self.assertTrue(ev['navigationReady'])
+        self.assertFalse(ev['preArmReady'])
+        self.assertIn('PreArm: Compass not calibrated', ev['preArmError'])
+
 
 if __name__ == '__main__':
     unittest.main()

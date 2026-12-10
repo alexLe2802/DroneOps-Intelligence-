@@ -26,11 +26,7 @@ public sealed class UavResponse
     public string Status { get; set; } = string.Empty;
 
     // Physical specifications
-    public decimal? EmptyWeightKg { get; set; }
-
-    public decimal? MaxTakeoffWeightKg { get; set; }
-
-    public decimal? MaxPayloadKg { get; set; }
+    public decimal? WeightKg { get; set; }
 
     // Battery specifications
     public string? BatteryType { get; set; }

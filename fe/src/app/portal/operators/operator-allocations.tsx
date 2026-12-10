@@ -8,7 +8,7 @@ import type { MissionUpdateSummary } from "@/lib/portal/types";
 import { formatVietnamDate } from "@/lib/portal/vietnam-time";
 import styles from "./pilot-roster.module.css";
 
-type Allocation = { id: string; name: string; createdBy: string; uavId: string | null; uavCode?: string | null; status: string; startTime: string | null; endTime: string | null };
+type Allocation = { id: string; name: string; createdBy: string; uavId: string | null; uavCode?: string | null; uavName?: string | null; status: string; startTime: string | null; endTime: string | null };
 type AllocationPage = { items: Allocation[]; totalCount: number; totalPages: number };
 
 function DecisionHistory({ missionId }: { missionId: string }) {
@@ -24,10 +24,10 @@ function DecisionHistory({ missionId }: { missionId: string }) {
   if (!history) return <p>Loading review history…</p>;
   return history.length ? <ol>{history.map(entry => <li key={entry.id}>
     <strong>{entry.isInitial ? "Initial submission" : "Plan update"} · {entry.status}</strong>
-    <p>Submitted {formatVietnamDate(entry.createdAt)} · Actor {entry.actorId}</p>
-    <p>Reviewer: {entry.reviewedBy || "Not recorded"} · Decision: {entry.reviewedAt ? formatVietnamDate(entry.reviewedAt) : "Not recorded"}</p>
+    <p>Submitted {formatVietnamDate(entry.createdAt)} · Submitted by: {entry.actorName || "Operator"}</p>
+    <p>Reviewed by: {entry.reviewedByName || "Not reviewed"} · Decision: {entry.reviewedAt ? formatVietnamDate(entry.reviewedAt) : "Not recorded"}</p>
     <p>Reason: {entry.reason || "Not recorded"}</p>
-    <p>Proposed UAV: {entry.proposedPlan.uavId || "Not recorded"}{entry.basePlan && <> · Previous UAV: {entry.basePlan.uavId || "Not recorded"}</>}</p>
+    <p>Proposed UAV: {entry.proposedUavName || "Not recorded"}{entry.basePlan && <> · Previous UAV: {entry.baseUavName || "Not recorded"}</>}</p>
   </li>)}</ol> : <p>No recorded review history. This does not establish that an allocation was approved.</p>;
 }
 
@@ -57,7 +57,7 @@ export default function OperatorAllocations({ userId }: { userId: string }) {
         <caption>Recorded missions for the selected Operator</caption>
         <thead><tr><th scope="col">Mission / UAV</th><th scope="col">Status / planned time (GMT+7)</th><th scope="col">Evidence</th></tr></thead>
         <tbody>{data.items.map(mission => <tr key={mission.id}>
-          <th scope="row"><Link href={`/portal/missions/${encodeURIComponent(mission.id)}`}>{mission.name}</Link><p>{mission.uavCode || mission.uavId || "UAV not recorded"}</p></th>
+          <th scope="row"><Link href={`/portal/missions/${encodeURIComponent(mission.id)}`}>{mission.name}</Link><p>{mission.uavName || mission.uavCode || "UAV not recorded"}</p></th>
           <td>{mission.status}<p>{mission.startTime ? formatVietnamDate(mission.startTime) : "Start not recorded"}<br />{mission.endTime ? formatVietnamDate(mission.endTime) : "End not recorded"}</p></td>
           <td><button type="button" aria-expanded={opened === mission.id} onClick={() => setOpened(value => value === mission.id ? null : mission.id)}>Review history</button></td>
         </tr>)}</tbody>

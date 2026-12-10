@@ -80,6 +80,7 @@ public sealed class MissionsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [RequestSizeLimit(3 * 1024 * 1024)]
     public async Task<ActionResult<MissionResponse>> CreateAsync(
         [FromBody] CreateMissionRequest request,
         CancellationToken cancellationToken)
@@ -176,8 +177,8 @@ public sealed class MissionsController : ControllerBase
     public async Task<IActionResult> SubmitMission(Guid id, [FromBody] SubmitMissionRequest request, CancellationToken ct)
     {
         if (!TryGetUserId(out var actor)) return Unauthorized();
-        await _workflow.SubmitAsync(id, actor, request.OperationId, ct);
-        return Ok(await _missionService.GetByIdAsync(id, ct));
+        var mission = await _missionService.SubmitAsync(id, actor, request.OperationId, ct);
+        return mission is null ? NotFound() : Ok(mission);
     }
 
     [HttpPost("validate")]
@@ -308,6 +309,57 @@ public sealed class MissionsController : ControllerBase
             message =
                 "The risk proposal was withdrawn. Mission data and decision history were retained."
         });
+    }
+
+    [Authorize(Roles = "uav_operator")]
+    [HttpDelete("{missionId:guid}")]
+    public async Task<IActionResult> DeleteMission(
+    Guid missionId,
+    CancellationToken cancellationToken)
+    {
+        var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (!Guid.TryParse(userIdClaim, out var userId))
+        {
+            return Unauthorized(new
+            {
+                message = "Invalid user identity."
+            });
+        }
+
+        try
+        {
+            await _missionService.DeleteMissionAsync(
+                missionId,
+                userId,
+                cancellationToken);
+
+            return Ok(new
+            {
+                message = "Mission deleted successfully."
+            });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new
+            {
+                message = ex.Message
+            });
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                message = ex.Message
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new
+            {
+                message = ex.Message
+            });
+        }
     }
     private bool TryGetUserId(out Guid userId)
     {

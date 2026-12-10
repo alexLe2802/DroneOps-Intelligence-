@@ -46,15 +46,16 @@ export default function MissionMap3D({
   onUpdate,
   readOnly = false,
   findings,
-  plannedHome = waypoints[0]?.navigation?.plannedHome ?? null,
+  plannedHome = waypoints.find(point => point.sequenceOrder === 1)?.navigation?.plannedHome ?? waypoints[0]?.navigation?.plannedHome ?? null,
   pickingHome = false,
-  missionFences = waypoints[0]?.navigation?.missionFences ?? EMPTY_FENCES,
+  missionFences = waypoints.find(point => point.sequenceOrder === 1)?.navigation?.missionFences ?? waypoints[0]?.navigation?.missionFences ?? EMPTY_FENCES,
   draftFence = EMPTY_COORDINATES,
   drawingFence = null,
   onFenceUpdate,
   viewRef,
 }: {
   viewRef?: MapViewRef;
+  showUserLocation?: boolean;
   missionFences?: MissionFence[];
   draftFence?: GeofenceCoordinate[];
   drawingFence?: "Polygon" | "Circle" | null;

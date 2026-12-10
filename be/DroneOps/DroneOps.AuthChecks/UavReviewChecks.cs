@@ -30,32 +30,39 @@ internal static class UavReviewChecks
         db.Roles.Add(new Role { Id = roleId, Name = "uav_operator" });
         db.Users.Add(new User { RoleId = roleId, Id = owner, Email = "review@fixture.test", FullName = "Fixture", IsActive = true });
         db.Pilots.Add(new Pilot { Id = pilotId, UserId = owner, PilotLicenseNo = "Fixture", LicenseIssuedDate = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(-1)), LicenseExpiredDate = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(1)) });
-        db.UAVs.Add(new UAV { Id = id, PilotId = pilotId, Code = "REVIEW-01", Name = "Approved name", Status = "Active", BatteryCapacityMah = 5000 });
+        db.UAVs.Add(new UAV { Id = id, PilotId = pilotId, Code = "REVIEW-01", Name = "Approved name", Status = "Active", WeightKg = 2, BatteryCapacityMah = 5000 });
         await db.SaveChangesAsync();
         var workflow = new UavReviewWorkflow(db);
         var proposed = UavReviewWorkflow.Snapshot(await db.UAVs.AsNoTracking().SingleAsync());
-        proposed.ExpectedVersion = 0; proposed.Name = "Proposed name"; proposed.BatteryCapacityMah = 7000;
+        proposed.ManufacturerDocument = new("manufacturer.pdf", Convert.ToBase64String("%PDF-fixture"u8.ToArray()));
+        proposed.WeightKg = 3; proposed.ExpectedVersion = 0; proposed.Name = "Proposed name"; proposed.BatteryCapacityMah = 7000;
         try { await workflow.ReadAsync(id, Guid.NewGuid(), false, default); throw new Exception("Missing scope guard"); } catch (UnauthorizedAccessException) { Check(true, "another Operator cannot read UAV proposals or history"); }
         try { await workflow.StageAsync(id, Guid.NewGuid(), proposed, default); throw new Exception("Missing ownership guard"); } catch (UnauthorizedAccessException) { Check(true, "another Operator cannot submit UAV changes"); }
         await workflow.StageAsync(id, owner, proposed, default);
         var current = await db.UAVs.AsNoTracking().SingleAsync();
         var pending = await db.UavReviewRequests.AsNoTracking().SingleAsync();
-        Check(current.Name == "Approved name" && current.BatteryCapacityMah == 5000 && current.Status == "Active" && current.HasPendingProposal, "proposal preserves approved specifications and operational status");
+        Check(current.Name == "Approved name" && current.WeightKg == 2 && current.BatteryCapacityMah == 5000 && current.Status == "Active" && current.HasPendingProposal, "proposal preserves approved specifications and operational status");
         Check(pending.SubmittedBy == owner && pending.BaseInformationJson.Contains("5000") && pending.ProposedInformationJson.Contains("7000"), "proposal captures immutable before/after evidence and actor");
         await Reject(() => workflow.StageAsync(id, owner, proposed, default), "stale edit version cannot overwrite pending proposal");
         await Reject(() => workflow.DecideAsync(id, manager, "approve", new() { ExpectedVersion = 0, RequestId = pending.Id, Reason = "Approve fixture" }, default), "stale Manager version rejected");
         await Reject(() => workflow.DecideAsync(id, manager, "approve", new() { ExpectedVersion = 1, RequestId = Guid.NewGuid(), Reason = "Approve fixture" }, default), "wrong proposal identity rejected");
         await workflow.DecideAsync(id, manager, "reject", new() { ExpectedVersion = 1, RequestId = pending.Id, Reason = "Incorrect battery specification" }, default);
         current = await db.UAVs.AsNoTracking().SingleAsync();
-        Check(current.Name == "Approved name" && current.BatteryCapacityMah == 5000 && current.Status == "Active" && !current.HasPendingProposal, "rejecting update retains approved information and Active status");
+        Check(current.Name == "Approved name" && current.WeightKg == 2 && current.BatteryCapacityMah == 5000 && current.Status == "Active" && !current.HasPendingProposal, "rejecting update retains approved information and Active status");
+        Check(current.ManufacturerDocumentId == null && await db.RegistryDocuments.CountAsync() == 1, "rejected manufacturer evidence is retained separately from the approved UAV");
         var decision = await db.UavReviewRequests.AsNoTracking().SingleAsync();
         Check(decision.ReviewedBy == manager && decision.ReviewedAt != null && decision.Reason == "Incorrect battery specification", "decision persists reviewer/time/reason");
         proposed.ExpectedVersion = current.RegistryVersion;
         await workflow.StageAsync(id, owner, proposed, default);
         current = await db.UAVs.AsNoTracking().SingleAsync(); pending = await db.UavReviewRequests.AsNoTracking().SingleAsync(x => x.Status == "Pending");
+        // A proposal submitted before the schema change retains its own declared weight.
+        var legacyProposal = await db.UavReviewRequests.SingleAsync(x => x.Id == pending.Id);
+        legacyProposal.ProposedInformationJson = legacyProposal.ProposedInformationJson.Replace("\"weightKg\":3", "\"emptyWeightKg\":3,\"maxTakeoffWeightKg\":7");
+        await db.SaveChangesAsync();
         await workflow.DecideAsync(id, manager, "approve", new() { ExpectedVersion = current.RegistryVersion, RequestId = pending.Id, Reason = "Verified specifications" }, default);
         current = await db.UAVs.AsNoTracking().SingleAsync();
-        Check(current.Name == "Proposed name" && current.BatteryCapacityMah == 7000 && current.HasApprovedInformation && current.Status == "Active", "approval applies only the selected proposal and retains ownership");
+        Check(current.Name == "Proposed name" && current.WeightKg == 3 && current.BatteryCapacityMah == 7000 && current.HasApprovedInformation && current.Status == "Active", "approval applies only the selected proposal and retains ownership");
+        Check(current.ManufacturerDocumentId == proposed.ManufacturerDocumentId && current.ManufacturerDocumentId.HasValue && await db.RegistryDocuments.CountAsync() == 2, "approval selects the replacement manufacturer document and preserves both submissions");
         Check(current.PilotId == pilotId && await db.UavReviewRequests.CountAsync() == 2, "resubmission preserves earlier rejected audit and UAV owner");
         var revision = current.RegistryVersion;
         await workflow.DecideAsync(id, manager, "deactivate", new() { ExpectedVersion = revision, Reason = "Maintenance" }, default);

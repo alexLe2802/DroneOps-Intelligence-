@@ -4,6 +4,8 @@ namespace DroneOps.Application.DTOs.Request.UAVs;
 
 public sealed class UpdateUavRequest
 {
+    public DroneOps.Application.DTOs.Request.RegistryFile? ManufacturerDocument { get; set; }
+    public Guid? ManufacturerDocumentId { get; set; }
     public long? ExpectedVersion { get; set; }
 
     [Required]
@@ -24,14 +26,9 @@ public sealed class UpdateUavRequest
     public string? SerialNumber { get; set; }
 
     // Physical
+    [Required]
     [Range(0.001, double.MaxValue)]
-    public decimal? EmptyWeightKg { get; set; }
-
-    [Range(0.001, double.MaxValue)]
-    public decimal? MaxTakeoffWeightKg { get; set; }
-
-    [Range(0, double.MaxValue)]
-    public decimal? MaxPayloadKg { get; set; }
+    public decimal? WeightKg { get; set; }
 
     // Battery
     [MaxLength(50)]

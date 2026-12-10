@@ -1,6 +1,6 @@
 import { api, ApiError } from "@/lib/auth/client";
 import type { AccountRole } from "@/lib/auth/types";
-import type { AiAssessment, AiAssessmentRequest, AssignedUav, CreateMissionRequest, CreateUavRequest, FlightHistoryItem, FlightTelemetryPoint, Geofence, GeofenceRequest, IncidentDetail, LiveMission, ManagerMission, MissionDecision, MissionDetail, MissionSuggestion, MissionTelemetry, MissionValidationResult, NotificationFeed, OperationalAnalytics, PagedIncidents, PagedPendingMissionApprovals, PagedResponse, PilotProfile, PortalNotification, PostFlightIncident, PostFlightReport, UpdateProfileRequest, UpdateUavRequest, UserProfile } from "./types";
+import type { DraftAnalysis, DraftAnalysisRequest, AiAssessment, AiAssessmentRequest, AssignedUav, CreateMissionRequest, CreateUavRequest, FlightHistoryItem, FlightTelemetryPoint, Geofence, GeofenceRequest, IncidentDetail, LiveMission, ManagerMission, MissionDecision, MissionDetail, MissionSuggestion, MissionTelemetry, MissionValidationResult, NotificationFeed, OperationalAnalytics, PagedIncidents, PagedPendingMissionApprovals, PagedResponse, PilotProfile, PortalNotification, PostFlightIncident, PostFlightReport, PostFlightTelemetryEvidence, UpdateProfileRequest, UpdateUavRequest, UserProfile } from "./types";
 
 type MissionApiRecord = Omit<MissionDetail, "uavCode" | "detailAvailable"> & { uavCode?: string | null };
 
@@ -53,13 +53,18 @@ export async function getManagerMissions(): Promise<ManagerMission[]> {
   });
 }
 
-export type ValidationMissionOption = Pick<MissionDetail, "id" | "name" | "status">;
+export type ValidationMissionOption = Pick<MissionDetail, "id" | "name" | "status"> & { pilotName?: string | null };
 
 export async function getValidationMissionOptions(role: AccountRole): Promise<ValidationMissionOption[]> {
   const missions = role === "operation_manager"
     ? await getManagerMissions()
     : await getPilotMissions();
-  return missions.map(({ id, name, status }) => ({ id, name, status }));
+  return missions.map(mission => ({
+    id: mission.id,
+    name: mission.name,
+    status: mission.status,
+    ...("pilotName" in mission && typeof mission.pilotName === "string" ? { pilotName: mission.pilotName } : {}),
+  }));
 }
 
 export async function createMission(request: CreateMissionRequest): Promise<MissionDetail> {
@@ -100,6 +105,10 @@ export function validateMission(mission: Pick<MissionDetail, "id">, updateReques
 
 export function startMission(id: string): Promise<MissionValidationResult> {
   return api<MissionValidationResult>(`/missions/${encodeURIComponent(id)}/start`, { method: "POST" });
+}
+
+export function deleteMission(id: string): Promise<{ message: string }> {
+  return api(`/missions/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export function cancelMission(id: string, reason: string): Promise<{ message: string }> {
@@ -202,10 +211,10 @@ export function getPendingMissionApprovals(params: { pageNumber?: number; pageSi
   return api<PagedPendingMissionApprovals>(`/missions/pending-approvals?${query}`);
 }
 
-export function approveMission(missionId: string, comment: string, validationRunId?: string, updateRequestId?: string): Promise<MissionDecision> {
+export function approveMission(missionId: string, comment: string, permitDecision: string, permitDocumentId?: string | null, validationRunId?: string, updateRequestId?: string): Promise<MissionDecision> {
   return api<MissionDecision>(`/missions/${encodeURIComponent(missionId)}/approve`, {
     method: "POST",
-    body: JSON.stringify({ comment: comment.trim() || null, updateRequestId: updateRequestId ?? null, validationRunId: validationRunId ?? null }),
+    body: JSON.stringify({ permitDecision, permitDocumentId, comment: comment.trim() || null, updateRequestId: updateRequestId ?? null, validationRunId: validationRunId ?? null }),
   });
 }
 
@@ -216,21 +225,10 @@ export function rejectMission(missionId: string, reason: string, updateRequestId
   });
 }
 
-export async function getMission(id: string): Promise<MissionDetail> {
-  let result: Partial<MissionDetail> & Pick<MissionDetail, "id" | "name" | "status">;
-  try {
-    result = await api<Partial<MissionDetail> & Pick<MissionDetail, "id" | "name" | "status">>(`/missions/${encodeURIComponent(id)}`);
-  } catch (error) {
-    if (error instanceof SyntaxError || (error instanceof ApiError && (error.status === 403 || error.status === 404))) {
-      const summary = (await getPilotMissions()).find(mission => mission.id === id);
-      if (summary) return summary;
-      throw new Error("Mission details are not available from the backend yet.");
-    }
-    throw error;
-  }
-  if (!result?.id || !result.name || !Array.isArray(result.waypoints)) {
-    throw new Error("Mission details are not available from the backend yet.");
-  }
+type MissionDetailPayload = Partial<MissionDetail> & Pick<MissionDetail, "id" | "name" | "status">;
+
+function normalizeMissionDetail(result: MissionDetailPayload): MissionDetail | null {
+  if (!result?.id || !result.name || !Array.isArray(result.waypoints)) return null;
   return {
     ...result,
     id: result.id,
@@ -260,6 +258,39 @@ export async function getMission(id: string): Promise<MissionDetail> {
   };
 }
 
+export async function getMissionRouteSnapshot(id: string, signal?: AbortSignal): Promise<MissionDetail | null> {
+  try {
+    const result = await api<MissionDetailPayload>(
+      `/missions/${encodeURIComponent(id)}`,
+      signal ? { signal } : undefined,
+    );
+    return normalizeMissionDetail(result);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return null;
+  }
+}
+
+export async function getMission(id: string, signal?: AbortSignal): Promise<MissionDetail> {
+  let result: MissionDetailPayload;
+  try {
+    result = await api<MissionDetailPayload>(`/missions/${encodeURIComponent(id)}`, { signal });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (error instanceof SyntaxError || (error instanceof ApiError && (error.status === 403 || error.status === 404))) {
+      const summary = (await getPilotMissions()).find(mission => mission.id === id);
+      if (summary) return summary;
+      throw new Error("Mission details are not available from the backend yet.");
+    }
+    throw error;
+  }
+  const normalized = normalizeMissionDetail(result);
+  if (!normalized) {
+    throw new Error("Mission details are not available from the backend yet.");
+  }
+  return normalized;
+}
+
 type UavApiRecord = Partial<AssignedUav> & Pick<AssignedUav, "id" | "code" | "name" | "status">;
 
 function normalizeUav(record: UavApiRecord): AssignedUav {
@@ -274,9 +305,7 @@ function normalizeUav(record: UavApiRecord): AssignedUav {
     serialNumber: record.serialNumber ?? null,
     pilotId: record.pilotId ?? "",
     pilotName: record.pilotName ?? "",
-    emptyWeightKg: numberOrNull(record.emptyWeightKg),
-    maxTakeoffWeightKg: numberOrNull(record.maxTakeoffWeightKg),
-    maxPayloadKg: numberOrNull(record.maxPayloadKg),
+    weightKg: numberOrNull(record.weightKg),
     batteryType: record.batteryType ?? null,
     batteryCapacityMah: numberOrNull(record.batteryCapacityMah),
     batteryVoltage: numberOrNull(record.batteryVoltage),
@@ -408,12 +437,29 @@ export function getOperationalAnalytics(filters: Pick<FlightHistoryFilters, "uav
   return api<OperationalAnalytics>(`/flight-history/analytics${query ? `?${query}` : ""}`);
 }
 
-export function getFlightTelemetry(missionId: string): Promise<FlightTelemetryPoint[]> {
-  return api<FlightTelemetryPoint[]>(`/flight-history/${encodeURIComponent(missionId)}/telemetry`);
+export function getFlightTelemetry(missionId: string, signal?: AbortSignal): Promise<FlightTelemetryPoint[]> {
+  return api<FlightTelemetryPoint[]>(
+    `/flight-history/${encodeURIComponent(missionId)}/telemetry`,
+    signal ? { signal } : undefined,
+  );
 }
 
-export function getPostFlightReport(missionId: string): Promise<PostFlightReport> {
-  return api<PostFlightReport>(`/flight-history/${encodeURIComponent(missionId)}/report`);
+export function getPostFlightReportTelemetry(
+  missionId: string,
+  reportId: string,
+  signal?: AbortSignal,
+): Promise<PostFlightTelemetryEvidence> {
+  return api<PostFlightTelemetryEvidence>(
+    `/flight-history/${encodeURIComponent(missionId)}/report/${encodeURIComponent(reportId)}/telemetry`,
+    signal ? { signal } : undefined,
+  );
+}
+
+export function getPostFlightReport(missionId: string, signal?: AbortSignal): Promise<PostFlightReport> {
+  return api<PostFlightReport>(
+    `/flight-history/${encodeURIComponent(missionId)}/report`,
+    signal ? { signal } : undefined,
+  );
 }
 
 export function getPostFlightReportRevisions(missionId: string): Promise<PostFlightReport[]> {
@@ -447,12 +493,16 @@ export function createAiAssessment(request: AiAssessmentRequest): Promise<AiAsse
   return api<AiAssessment>("/ai/assessments", { method: "POST", body: JSON.stringify(request) });
 }
 
-export function getAiAssessments(missionRef: string): Promise<AiAssessment[]> {
-  return api<AiAssessment[]>(`/ai/assessments/mission/${encodeURIComponent(missionRef)}`);
+export function getAiAssessments(missionRef: string, signal?: AbortSignal): Promise<AiAssessment[]> {
+  return api<AiAssessment[]>(`/ai/assessments/mission/${encodeURIComponent(missionRef)}`, { signal });
 }
 
-export function generateMissionSuggestion(prompt: string): Promise<MissionSuggestion> {
-  return api<MissionSuggestion>("/mission-suggestions", { method: "POST", body: JSON.stringify({ prompt: prompt.trim() }) });
+export function analyzeMissionDraft(draft: DraftAnalysisRequest) {
+  return api<DraftAnalysis>("/mission-suggestions/analyze", { method: "POST", body: JSON.stringify(draft) });
+}
+
+export function generateMissionSuggestion(prompt: string, uavId?: string): Promise<MissionSuggestion> {
+  return api<MissionSuggestion>("/mission-suggestions", { method: "POST", body: JSON.stringify({ prompt: prompt.trim(), uavId: uavId || undefined }) });
 }
 
 export function getMyMissionSuggestions(): Promise<MissionSuggestion[]> {

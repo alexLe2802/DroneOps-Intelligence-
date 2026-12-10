@@ -15,11 +15,14 @@ namespace DroneOps.API.Controllers;
 public class PilotRegistrationController : ControllerBase
 {
     private readonly IPilotRegistrationService _service;
+    private readonly ILogger<PilotRegistrationController> _logger;
 
     public PilotRegistrationController(
-        IPilotRegistrationService service)
+        IPilotRegistrationService service,
+        ILogger<PilotRegistrationController> logger)
     {
         _service = service;
+        _logger = logger;
     }
 
     [AllowAnonymous]
@@ -68,12 +71,19 @@ public class PilotRegistrationController : ControllerBase
         }
         catch (Exception e)
         {
+            if (e is not ArgumentException && e is not InvalidOperationException)
+            {
+                _logger.LogError(e, "Pilot registration with files failed.");
+            }
+
             string message =
                 e is ArgumentException ||
                 e is InvalidOperationException
                     ? e.Message
-                    : "Unable to submit registration. " +
-                      "Check your details or try again.";
+                    : e is HttpRequestException httpEx
+                        ? $"License document upload failed (storage HTTP {(int?)httpEx.StatusCode ?? 502}). Please verify storage credentials and try again."
+                        : "Unable to submit registration. " +
+                          "Check your details or try again.";
 
             return BadRequest(new
             {
@@ -193,15 +203,16 @@ public class PilotRegistrationController : ControllerBase
     [AllowAnonymous]
     [HttpPost("first-time-login/resend-otp")]
     [EnableRateLimiting("login")]
-    public async Task<IActionResult> ResendFirstLoginOtp([FromBody] DroneOps.Application.DTOs.Request.Auth.LoginRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> ResendFirstLoginOtp([FromBody] PilotActivationRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
+        if (request.ActivationToken is null && (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password)))
             return BadRequest(new { message = "Email and password are required." });
         try
         {
-            await _service.ResendFirstLoginOtpAsync(request.Email, request.Password, cancellationToken);
+            await _service.ResendFirstLoginOtpAsync(request, cancellationToken);
             return Ok(new { message = "A new OTP has been emailed. It expires in 10 minutes.", expiresInSeconds = 600, retryAfterSeconds = 60 });
         }
+        catch (UnauthorizedAccessException e) { return Conflict(new { code = "activation_session_expired", message = e.Message }); }
         catch (Exception e) { return BadRequest(new { message = e.Message }); }
     }
 
@@ -214,6 +225,10 @@ public class PilotRegistrationController : ControllerBase
         {
             var result = await _service.FirstTimeLoginAsync(request, cancellationToken);
             return Ok(result);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Conflict(new { code = "activation_session_expired", message = ex.Message });
         }
         catch (Exception ex)
         {

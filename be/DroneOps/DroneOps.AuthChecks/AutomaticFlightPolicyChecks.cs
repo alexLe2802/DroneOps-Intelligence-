@@ -14,8 +14,8 @@ internal static class AutomaticFlightPolicyChecks
             AutomaticFlightPolicy.Errors(true, frame, cruise, maximum, value, points).Count == 0;
         Check(Valid(limits), "trial multicopter defaults pass");
         var v2 = AutomaticFlightPolicy.DefaultLimits();
-        Check(Valid(v2, 11.2m, 15m) && v2.TakeoffSpeedMetersPerSecond == 6.5m && v2.LandingSpeedMetersPerSecond == 1m,
-            "v2 higher default speeds pass their versioned limits");
+        Check(Valid(v2, 5m, 8m) && v2.TakeoffSpeedMetersPerSecond == 2m && v2.LandingSpeedMetersPerSecond == 0.7m,
+            "v2 realistic default speeds pass their versioned limits");
         Check(!Valid(v2, 11.2m, 15.1m) && !Valid(v2 with { ClimbSpeedMetersPerSecond = 8.1m }, 11.2m, 15m)
             && !Valid(v2 with { DescentSpeedMetersPerSecond = 6.1m }, 11.2m, 15m)
             && !Valid(v2 with { LandingSpeedMetersPerSecond = 1.6m }, 11.2m, 15m), "v2 speed ceilings are enforced by API");

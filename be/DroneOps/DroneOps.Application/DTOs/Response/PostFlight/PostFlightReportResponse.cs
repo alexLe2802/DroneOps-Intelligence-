@@ -30,6 +30,10 @@ public class PostFlightReportResponse
     public DateTime? StartTime { get; set; }
     public DateTime? EndTime { get; set; }
     public double TotalFlightDurationMinutes { get; set; }
+    public string? FlightDurationSource { get; set; }
+    public double? TelemetrySampleSpanMinutes { get; set; }
+    public bool? TelemetryCoverageComplete { get; set; }
+    public int? TelemetryGapThresholdSeconds { get; set; }
 
     public decimal? MaxAltitude { get; set; }
     public decimal? AvgAltitude { get; set; }
@@ -59,6 +63,7 @@ public sealed class FlightExecutionRouteResponse
 
 public sealed class FlightRoutePointResponse
 {
+    public string? ActionType { get; set; }
     public int SequenceOrder { get; set; }
     public decimal Latitude { get; set; }
     public decimal Longitude { get; set; }

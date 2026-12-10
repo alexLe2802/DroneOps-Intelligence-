@@ -76,7 +76,7 @@ export default function ValidationResultsClient({ role, missionId, runId }: { ro
   if (busy) return <ModuleLoading label="Loading validation results" />;
   if (error) return <ModuleError error={error} retry={() => { setBusy(true); setError(null); setAttempt(value => value + 1); }} />;
 
-  if (!missionId) return <main className={styles.page}>
+  if (!missionId) return <div className={styles.page}>
     <header className={styles.pageHeading}>
       <div><p className="module-kicker">MISSION ASSURANCE / VALIDATION LEDGER</p><h1>Validation Results</h1><span>Review mandatory flight checks and saved validation evidence for missions in your authorized scope.</span></div>
       <div className={styles.scope}><small>ACCESS SCOPE</small><strong>{role === "operation_manager" ? "OPERATIONS MANAGER" : "UAV OPERATOR"}</strong><span>{missions.length} mission{missions.length === 1 ? "" : "s"} available</span></div>
@@ -91,17 +91,17 @@ export default function ValidationResultsClient({ role, missionId, runId }: { ro
         : filteredMissions.length === 0 ? <div className={styles.noResults}><Search size={22} /><strong>No matching missions</strong><span>Try another mission name, ID or status.</span></div>
           : <ol className={styles.missions}>{filteredMissions.map((mission, index) => <li key={mission.id}>
             <span className={styles.sequence}>{String(index + 1).padStart(2, "0")}</span>
-            <div className={styles.missionIdentity}><h3>{mission.name}</h3><code>{mission.id}</code></div>
+            <div className={styles.missionIdentity}><h3>{mission.name}</h3></div>
             <span className={`${styles.missionStatus} ${missionStatusClass(mission.status)}`}>{normalizeStatus(mission.status)}</span>
             <Link className={styles.openAction} href={`/portal/validation-results?missionId=${encodeURIComponent(mission.id)}`}>OPEN VALIDATION <ArrowRight size={15} /></Link>
           </li>)}</ol>}
     </section>
-  </main>;
+  </div>;
 
-  if (!result) return <main className={styles.page}>
+  if (!result) return <div className={styles.page}>
     <nav className={styles.detailNav}><Link href="/portal/validation-results"><ArrowLeft size={15} /> VALIDATION REGISTRY</Link><Link href={`/portal/missions/${encodeURIComponent(missionId)}`}>OPEN MISSION <ArrowRight size={15} /></Link></nav>
     <ModuleEmpty title="No validation result" message="This mission has no saved validation result yet. Validate the mission plan first, then return here." />
-  </main>;
+  </div>;
 
   const issues = unique(result.issues);
   const warnings = unique(result.warnings);
@@ -109,7 +109,7 @@ export default function ValidationResultsClient({ role, missionId, runId }: { ro
   const passed = readiness === "Pass";
   const message = result.message.replace(/\s*Weather warnings are advisory\./gi, "").trim();
 
-  return <main className={styles.page}>
+  return <div className={styles.page}>
     <nav className={styles.detailNav} aria-label="Validation navigation">
       <Link href="/portal/validation-results"><ArrowLeft size={15} /> VALIDATION REGISTRY</Link>
       <Link href={`/portal/missions/${encodeURIComponent(missionId)}`}>OPEN MISSION <ArrowRight size={15} /></Link>
@@ -157,5 +157,5 @@ export default function ValidationResultsClient({ role, missionId, runId }: { ro
     </section>}
 
     {!runId && result.id && <div className={styles.archiveAction}><div><span>VALIDATION ARCHIVE</span><p>Open the immutable URL for this exact validation run.</p></div><Link href={`/portal/validation-results?missionId=${encodeURIComponent(missionId)}&runId=${encodeURIComponent(result.id)}`}>OPEN SAVED RUN <ArrowRight size={15} /></Link></div>}
-  </main>;
+  </div>;
 }

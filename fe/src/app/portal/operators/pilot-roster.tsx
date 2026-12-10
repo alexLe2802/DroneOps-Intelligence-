@@ -90,7 +90,7 @@ export default function PilotRoster({ initialRegistrationId }: { initialRegistra
         <div className={styles.detailHeading}><div className={styles.eyebrow}>OPERATOR SPECIFICATION <span aria-hidden="true">●</span></div><h2>Operator Profile & Credentials</h2><p>{selected && !unavailable ? selected.fullName : "Select a pilot to review their record"}</p></div>
         {selected && !unavailable ? <>
           <div className={styles.profile}><UserAvatar src={selected.avatarUrl} name={selected.fullName} size={48} /><div><h3>{selected.fullName}</h3><span className={styles.pilotBadge}>UAV OPERATOR / PILOT</span></div></div>
-          <dl className={styles.fields}><div><dt>Full legal name</dt><dd>{selected.fullName}</dd></div><div><dt>Registered on</dt><dd>{date(selected.createdAt)}</dd></div><div className={styles.wide}><dt>Email address</dt><dd>{selected.email}</dd></div><div className={styles.wide}><dt>Operator ID</dt><dd className={styles.identifier}>{selected.id}</dd></div></dl>
+          <dl className={styles.fields}><div><dt>Full legal name</dt><dd>{selected.fullName}</dd></div><div><dt>Registered on</dt><dd>{date(selected.createdAt)}</dd></div><div className={styles.wide}><dt>Email address</dt><dd>{selected.email}</dd></div></dl>
           <OperatorAllocations key={`allocations-${selected.id}-${revision}`} userId={selected.id} />
           <OperatorCredentials key={`${selected.id}-${revision}`} userId={selected.id} />
         </> : <div className={styles.empty}>{loading ? "Loading operator profile…" : "No operator selected"}</div>}

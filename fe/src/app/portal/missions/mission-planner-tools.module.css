@@ -1,0 +1,105 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.compact {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.homeReadout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--outline-variant, #e2e8f0);
+  border-radius: 8px;
+  background: var(--surface-low, #f8fafc);
+  color: var(--color-muted, #475569);
+  font: 500 12px var(--font-body);
+}
+
+.homeReadout code {
+  color: var(--color-ink, #0d1c2e);
+  font: 600 12px var(--font-mono);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-inline-size: 34px;
+  min-block-size: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--control-border, #8596ab);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--primary-action, #1754a1);
+  font: 600 12.5px var(--font-body);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--primary-container, #e8f1fc);
+  border-color: var(--primary-action, #1754a1);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--primary-action, #1754a1);
+  outline-offset: 2px;
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.button[data-copied=""] {
+  border-color: var(--color-success, #15803d);
+  color: var(--color-success, #15803d);
+  background: #f0fdf4;
+}
+
+.button[data-failed=""] {
+  border-color: var(--color-error, #b91c1c);
+  color: var(--color-error, #b91c1c);
+  background: #fef2f2;
+}
+
+.copyWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.status {
+  font: 600 12px var(--font-body);
+  color: var(--color-success, #15803d);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  white-space: nowrap;
+}
+
+.statusVisible {
+  opacity: 1;
+}
+
+.statusError {
+  color: var(--color-error, #b91c1c);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .status {
+    transition: opacity 0.1s linear;
+  }
+}

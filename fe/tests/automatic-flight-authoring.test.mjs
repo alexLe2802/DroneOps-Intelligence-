@@ -21,14 +21,15 @@ const points = [
 ];
 const validate = (limits=defaultAutomaticLimits(), route=points, cruise=3, maximum=3,frame='Relative') => automaticFlightError(frame,cruise,maximum,limits,route);
 
-test('v2 higher defaults validate while v1 retains original speed caps',()=>{
+test('v2 realistic defaults validate while v1 retains original speed caps',()=>{
  const value=defaultAutomaticLimits();
  assert.equal(value.policyVersion,'multicopter-envelope-v2');
- assert.equal(value.takeoffSpeedMetersPerSecond,6.5);assert.equal(value.climbSpeedMetersPerSecond,6.5);
- assert.equal(value.descentSpeedMetersPerSecond,5.8);assert.equal(value.landingSpeedMetersPerSecond,1);
- assert.equal(validate(value,points,11.2,15),null);
- assert.match(validate({...value,landingSpeedMetersPerSecond:1.6},points,11.2,15),/landing/i);
- const legacy={...value,policyVersion:'multicopter-envelope-v1',takeoffSpeedMetersPerSecond:1,climbSpeedMetersPerSecond:1,descentSpeedMetersPerSecond:.7,landingSpeedMetersPerSecond:.7};
+ assert.equal(value.takeoffSpeedMetersPerSecond,2);assert.equal(value.climbSpeedMetersPerSecond,2);
+ assert.equal(value.descentSpeedMetersPerSecond,1.5);assert.equal(value.landingSpeedMetersPerSecond,0.7);
+ assert.equal(value.maxWindMetersPerSecond,8);assert.equal(value.maxGustMetersPerSecond,12);
+ assert.equal(validate(value,points,5,8),null);
+ assert.match(validate({...value,landingSpeedMetersPerSecond:1.6},points,5,8),/landing/i);
+ const legacy={...value,policyVersion:'multicopter-envelope-v1',takeoffSpeedMetersPerSecond:1,climbSpeedMetersPerSecond:1,descentSpeedMetersPerSecond:.7,landingSpeedMetersPerSecond:.7,maxWindMetersPerSecond:3,maxGustMetersPerSecond:5};
  assert.equal(validate(legacy),null);assert.match(validate(legacy,points,11.2,15),/maximum 5/);
 });
 

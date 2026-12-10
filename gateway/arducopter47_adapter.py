@@ -50,8 +50,31 @@ def canonical_mission_item(item, current):
     return result
 
 
-def parameter_targets(envelope, current):
-    """Convert approved multicopter policy to ArduCopter 4.7 native units."""
+def _parse_firmware_version(version_str):
+    if not isinstance(version_str, str):
+        return None
+    parts = version_str.strip().split('.')
+    if len(parts) < 2:
+        return None
+    try:
+        return (int(parts[0]), int(parts[1]), int(parts[2]) if len(parts) > 2 else 0)
+    except ValueError:
+        return None
+
+
+def _use_legacy_cm_params(current, firmware_version=None):
+    parsed = _parse_firmware_version(firmware_version)
+    if parsed is not None:
+        return (4, 3, 0) <= parsed < (4, 7, 0)
+    if isinstance(current, dict):
+        has_legacy = any(k in current for k in ('WPNAV_SPEED', 'WPNAV_SPEED_UP', 'WPNAV_SPEED_DN', 'LAND_SPEED'))
+        has_metric = any(k in current for k in ('WP_SPD', 'WP_SPD_UP', 'WP_SPD_DN', 'LAND_SPD_MS'))
+        return has_legacy and not has_metric
+    return False
+
+
+def parameter_targets(envelope, current, firmware_version=None):
+    """Convert approved multicopter policy to ArduCopter 4.3-4.8 native units."""
     if envelope.get('fcParameterVerificationRequired') is not True:
         raise ProfileError('Envelope must explicitly require FC verification.')
     limits = envelope.get('limits') or {}
@@ -70,10 +93,20 @@ def parameter_targets(envelope, current):
     descent = number(limits.get('descentSpeedMetersPerSecond'), 'descent', .6, descent_cap)
     landing = number(limits.get('landingSpeedMetersPerSecond'), 'landing', .6, min(landing_cap, descent))
     ceiling = number(limits.get('maxAltitudeMeters'), 'altitude ceiling', 10.1, 30)
+    legacy = _use_legacy_cm_params(current, firmware_version)
     if takeoff != climb:
-        raise ProfileError('ArduCopter 4.7 AUTO takeoff and climb share WP_SPD_UP; use equal limits until phase-specific enforcement is proven.')
-    flight_targets = {'WP_SPD': maximum, 'WP_SPD_UP': climb, 'WP_SPD_DN': descent,
-                      'LAND_SPD_MS': landing}
+        climb_param = 'WPNAV_SPEED_UP' if legacy else 'WP_SPD_UP'
+        raise ProfileError(f'ArduCopter AUTO takeoff and climb share {climb_param}; use equal limits until phase-specific enforcement is proven.')
+    if legacy:
+        flight_targets = {
+            'WPNAV_SPEED': maximum * 100.0,
+            'WPNAV_SPEED_UP': climb * 100.0,
+            'WPNAV_SPEED_DN': descent * 100.0,
+            'LAND_SPEED': landing * 100.0,
+        }
+    else:
+        flight_targets = {'WP_SPD': maximum, 'WP_SPD_UP': climb, 'WP_SPD_DN': descent,
+                          'LAND_SPD_MS': landing}
     # Basic waypoint flight preserves the aircraft's existing recovery configuration.
     # The older, complete recovery adapter remains available by explicit opt-in.
     if envelope.get('configureRecovery') is not True:
@@ -83,7 +116,10 @@ def parameter_targets(envelope, current):
         raise ProfileError('Fresh ArduCopter parameter snapshot is required.')
     # A calibrated energy model is optional for native RTL; preserve the FC's
     # existing return height only if it already fits the approved envelope.
-    rtl_alt = number(profile.get('returnAltitudeMeters', current.get('RTL_ALT_M')), 'RTL altitude', 1, ceiling)
+    current_rtl_alt = current.get('RTL_ALT_M')
+    if current_rtl_alt is None and isinstance(current.get('RTL_ALT'), (int, float)):
+        current_rtl_alt = current['RTL_ALT'] / 100.0
+    rtl_alt = number(profile.get('returnAltitudeMeters', current_rtl_alt), 'RTL altitude', 1, ceiling)
     for name in ('FENCE_TYPE', 'FS_OPTIONS', 'BATT_MONITOR', 'BATT_CAPACITY',
                  'BATT_LOW_VOLT', 'BATT_CRT_VOLT', 'BATT_LOW_MAH', 'BATT_CRT_MAH',
                  'BATT_FS_LOW_ACT', 'BATT_FS_CRT_ACT'):
@@ -110,9 +146,16 @@ def parameter_targets(envelope, current):
         raise ProfileError('FC bitmask values must be integers.')
     # Clear continuation on RC/GCS loss, keep independent landing/gripper bits.
     options = int(current['FS_OPTIONS']) & ~23
+    if legacy:
+        return {
+            **flight_targets,
+            'RTL_SPEED': maximum * 100.0, 'RTL_ALT': rtl_alt * 100.0,
+            'FENCE_ALT_MAX': ceiling, 'FENCE_TYPE': int(current['FENCE_TYPE']) | 1,
+            'FENCE_ACTION': 1, 'FENCE_ENABLE': 1,
+            'FS_THR_ENABLE': 1, 'FS_GCS_ENABLE': 1, 'FS_OPTIONS': options,
+        }
     return {
-        'WP_SPD': maximum, 'WP_SPD_UP': climb, 'WP_SPD_DN': descent,
-        'LAND_SPD_MS': landing, 'RTL_SPEED_MS': maximum, 'RTL_ALT_M': rtl_alt,
+        **flight_targets, 'RTL_SPEED_MS': maximum, 'RTL_ALT_M': rtl_alt,
         'FENCE_ALT_MAX': ceiling, 'FENCE_TYPE': int(current['FENCE_TYPE']) | 1,
         'FENCE_ACTION': 1, 'FENCE_ENABLE': 1,
         'FS_THR_ENABLE': 1, 'FS_GCS_ENABLE': 1, 'FS_OPTIONS': options,

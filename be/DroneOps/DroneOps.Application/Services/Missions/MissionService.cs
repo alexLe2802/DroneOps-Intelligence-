@@ -136,6 +136,37 @@ public sealed class MissionService : IMissionService
             cancellationToken);
     }
 
+    public async Task<MissionResponse?> SubmitAsync(
+        Guid missionId,
+        Guid userId,
+        Guid operationId,
+        CancellationToken cancellationToken = default)
+    {
+        var submitted = await _workflow.SubmitAsync(
+            missionId,
+            userId,
+            operationId,
+            cancellationToken);
+
+        var mission = await _missionRepository.GetByIdAsync(
+            missionId,
+            cancellationToken);
+        if (mission is null)
+        {
+            return null;
+        }
+
+        if (submitted)
+        {
+            await TryPublishPendingNotificationAsync(
+                mission,
+                userId,
+                cancellationToken);
+        }
+
+        return await MapWithValidationAsync(mission, cancellationToken);
+    }
+
     private async Task<List<MissionResponse>> MapManyWithValidationAsync(
         IReadOnlyCollection<Mission> missions,
         Guid actor,
@@ -176,8 +207,10 @@ public sealed class MissionService : IMissionService
             CreatedBy = mission.CreatedBy,
             UavId = mission.UAVId,
             UavCode = mission.UAV?.Code,
+            UavName = mission.UAV?.Name,
             Name = mission.Name,
             AltitudeReference=mission.AltitudeReference,
+            FlightPurpose = mission.FlightPurpose,
             Description = mission.Description,
             Status = mission.Status,
             StartTime = mission.StartTime,
@@ -257,5 +290,50 @@ public sealed class MissionService : IMissionService
         {
             _logger.LogWarning(ex, "Could not publish pending-mission notification for {MissionId}.", mission.Id);
         }
+    }
+    public async Task DeleteMissionAsync(
+     Guid missionId,
+     Guid userId,
+     CancellationToken cancellationToken = default)
+    {
+        var mission = await _missionRepository.GetByIdAsync(
+            missionId,
+            cancellationToken);
+
+        if (mission == null)
+        {
+            throw new KeyNotFoundException("Mission not found.");
+        }
+
+        if (mission.CreatedBy != userId)
+        {
+            throw new UnauthorizedAccessException(
+                "You are not allowed to delete this mission.");
+        }
+
+        var hasIncident = await _missionRepository.HasIncidentAsync(
+            missionId,
+            cancellationToken);
+
+        if (hasIncident)
+        {
+            throw new InvalidOperationException(
+                "Mission cannot be deleted because it has incident history.");
+        }
+
+        var hasDroneConnection =
+            await _missionRepository.HasDroneConnectionAsync(
+                missionId,
+                cancellationToken);
+
+        if (hasDroneConnection)
+        {
+            throw new InvalidOperationException(
+                "Mission cannot be deleted because a drone is still connected. Disconnect the drone and try again.");
+        }
+
+        await _missionRepository.DeleteAsync(
+            mission,
+            cancellationToken);
     }
 }

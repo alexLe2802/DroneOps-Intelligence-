@@ -203,6 +203,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         await _context.TelemetryRecords.AddAsync(record, cancellationToken);
 
         var raisedIncidentIds = new List<Guid>();
+        // Only recent samples for the current mission can trigger a new alert.
         if (usedForLatest && freshForDetection && record.IsValid && missionId.HasValue)
         {
             raisedIncidentIds = await TryRaiseOperationalIncidentsAsync(record, cancellationToken);
@@ -263,8 +264,12 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             .Select(m => new
             {
                 m.Id,
+                m.Status,
                 m.UAVId,
                 m.CreatedBy,
+                CanViewAssignedUav = (m.Status == "Approved" || m.Status == "InProgress" || m.Status == "In Progress")
+                    && (m.EndTime == null || m.EndTime > DateTime.UtcNow)
+                    && m.UAV != null && m.UAV.Status == "Active" && m.UAV.Pilot.UserId == m.CreatedBy,
                 UavCode = m.UAV != null ? m.UAV.Code : null,
                 UavName = m.UAV != null ? m.UAV.Name : null,
                 WaypointTotal = m.Waypoints.Count
@@ -289,9 +294,34 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             .FirstOrDefaultAsync(cancellationToken);
 
         await LoadRuleSettingsAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        var freshSince = now.AddSeconds(-StaleAfterSeconds);
+        if (mission.CanViewAssignedUav && (latestRecord == null || latestRecord.SourceTimestamp < freshSince))
+        {
+            var connectionId = await _context.DroneConnections.AsNoTracking()
+                .Where(c => c.UavId == mission.UAVId && c.OwnerId == mission.CreatedBy && c.MissionId == null
+                    && c.PairedAt != null && c.RevokedAt == null && c.ExpiresAt > now)
+                .OrderByDescending(c => c.CreatedAt)
+                .Select(c => (Guid?)c.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (connectionId.HasValue)
+            {
+                var source = $"gateway-{connectionId.Value:N}";
+                var oldest = now.AddSeconds(-OfflineAfterSeconds);
+                var newerThan = latestRecord?.SourceTimestamp;
+                var aircraftSample = await _context.TelemetryRecords.AsNoTracking()
+                    .Where(t => t.UAVId == mission.UAVId && t.MissionId == null && t.SourceId == source && t.IsValid
+                        && t.SourceTimestamp >= oldest && t.SourceTimestamp <= now && t.ReceivedAt >= oldest
+                        && (newerThan == null || t.SourceTimestamp > newerThan))
+                    .OrderByDescending(t => t.SourceTimestamp).ThenByDescending(t => t.ReceivedAt)
+                    .FirstOrDefaultAsync(cancellationToken);
+                latestRecord = aircraftSample ?? latestRecord;
+            }
+        }
+
         var response = new MissionLatestTelemetryResponse
         {
-            MissionId = mission.Id, StaleAfterSeconds = StaleAfterSeconds, OfflineAfterSeconds = OfflineAfterSeconds,
+            MissionId = mission.Id, MissionStatus = mission.Status, StaleAfterSeconds = StaleAfterSeconds, OfflineAfterSeconds = OfflineAfterSeconds,
             UavId = mission.UAVId,
             UavCode = mission.UavCode,
             UavName = mission.UavName,
@@ -312,6 +342,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         response.Latitude = latestRecord.Latitude;
         response.Longitude = latestRecord.Longitude;
         response.AltitudeMeters = latestRecord.Altitude;
+        response.AltitudeMslMeters = latestRecord.AltitudeMslMeters;
         response.AltitudeReference = latestRecord.AltitudeReference;
         response.GroundSpeedMetersPerSecond = latestRecord.Speed;
         response.HeadingDegrees = latestRecord.HeadingDegrees;
@@ -325,13 +356,23 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         response.BoardTemperatureCelsius = latestRecord.BoardTemperatureCelsius;
         response.FlightMode = latestRecord.FlightMode;
         response.Armed = latestRecord.Armed;
-        response.MissionSequence = latestRecord.MissionSequence;
+        response.MissionSequence = latestRecord.MissionId.HasValue ? latestRecord.MissionSequence : null;
         response.SourceTimestamp = latestRecord.SourceTimestamp;
         response.ReceivedAt = latestRecord.ReceivedAt;
         response.IsValid = latestRecord.IsValid;
+        if (latestRecord.MissionId == null)
+        {
+            response.SnapshotKind = response.IsStale ? "Assigned UAV (stale)" : "Assigned UAV";
+            return response;
+        }
         var execution = await _context.MissionFlightExecutions.AsNoTracking().SingleOrDefaultAsync(e => e.MissionId == missionId, cancellationToken);
         response.ProgressPercent = ExecutionProgress(execution);
-        if (execution != null) response.WaypointTotal = JsonSerializer.Deserialize<int[]>(execution.WaypointCommandsJson)!.Length;
+        response.ExecutionStartedAt = execution?.StartedAt;
+        if (execution != null)
+        {
+            var plannedCount = JsonSerializer.Deserialize<int[]>(execution.WaypointCommandsJson)?.Length ?? 0;
+            if (plannedCount > 0) response.WaypointTotal = plannedCount;
+        }
         var aircraft = await _context.UAVs.AsNoTracking().SingleOrDefaultAsync(u => u.Id == latestRecord.UAVId, cancellationToken);
         if (!AltitudeRuleAvailable() || MslAltitude(latestRecord) == null)
             response.DetectionDiagnostics.Add("Altitude detection unavailable: requires MSL telemetry and configured minimum/maximum MSL limits.");
@@ -349,14 +390,16 @@ public class TelemetryIngestionService : ITelemetryIngestionService
     {
         var recentCutoff = DateTimeOffset.UtcNow.AddMinutes(-30);
 
-        // Nhiệm vụ đang bay HOẶC vừa có telemetry tươi — loại Draft/Rejected/Completed.
+        // Nhiệm vụ đang bay HOẶC vừa có telemetry tươi — loại các trạng thái chưa sẵn sàng hoặc đã kết thúc.
         var query = _context.Missions
             .AsNoTracking()
             .Where(m =>
                 m.Status != "Draft" &&
                 m.Status != "Rejected" &&
                 m.Status != "Completed" &&
-                m.Status != "Cancelled")
+                m.Status != "Cancelled" &&
+                m.Status != "Aborted" &&
+                m.Status != "Failed")
             .Where(m =>
                 ActiveMissionStatuses.Contains(m.Status) ||
                 _context.TelemetryRecords.Any(t =>
@@ -442,7 +485,11 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 item.MissionSequence = latest.MissionSequence;
                 var execution = await _context.MissionFlightExecutions.AsNoTracking().SingleOrDefaultAsync(e => e.MissionId == mission.Id, cancellationToken);
                 item.ProgressPercent = ExecutionProgress(execution);
-                if (execution != null) item.WaypointTotal = JsonSerializer.Deserialize<int[]>(execution.WaypointCommandsJson)!.Length;
+                if (execution != null)
+                {
+                    var plannedCount = JsonSerializer.Deserialize<int[]>(execution.WaypointCommandsJson)?.Length ?? 0;
+                    if (plannedCount > 0) item.WaypointTotal = plannedCount;
+                }
             }
 
             result.Add(item);
@@ -463,8 +510,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         var missionId = record.MissionId.Value;
         var raisedIncidentIds = new List<Guid>();
 
-        // Detector dùng mẫu ngay trước đó trong DB cùng mẫu hiện tại. Hai mẫu liên tiếp
-        // giúp loại nhiễu tức thời; ngưỡng recovery tách khỏi ngưỡng raise tạo hysteresis.
+        // Compare the latest reading with the previous valid sample from the same UAV and source.
         var previous = await _context.TelemetryRecords
             .AsNoTracking()
             .Where(x => x.MissionId == missionId && x.UAVId == record.UAVId && x.SourceId == record.SourceId && x.IsValid && x.SourceTimestamp < record.SourceTimestamp)
@@ -473,6 +519,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
 
         if (previous != null && record.SourceTimestamp - previous.SourceTimestamp > TimeSpan.FromSeconds(_monitoring.CommunicationLossSeconds)) previous = null;
 
+        // Battery recovery needs an extra margin above the alert threshold to avoid repeated alerts.
         var raised = await EvaluateNumericRuleAsync(
             record, previous, "LowBattery", "Low battery detected",
             _monitoring.LowBatteryCriticalPercent is { } critical && record.BatteryLevel <= critical && previous?.BatteryLevel <= critical ? "Critical" : "Warning",
@@ -484,6 +531,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         if (raised.HasValue) raisedIncidentIds.Add(raised.Value);
 
         var aircraft = await _context.UAVs.AsNoTracking().SingleAsync(u => u.Id == record.UAVId, cancellationToken);
+        // Check altitude against the configured range using altitude measured above sea level.
         if (AltitudeRuleAvailable())
         {
             var minimum = _monitoring.MinimumAltitudeMslMeters!.Value;
@@ -497,6 +545,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 "ConfiguredMslRange", (double)maximum, cancellationToken);
             if (raised.HasValue) raisedIncidentIds.Add(raised.Value);
         }
+        // Convert the limit stored for this UAV to the same units as the measured ground speed.
         if (aircraft.MaxSpeedKmh is > 0)
         {
             var maximumSpeed = aircraft.MaxSpeedKmh.Value / 3.6m;
@@ -513,16 +562,23 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         {
             var mission = await _context.Missions.AsNoTracking().Include(m => m.Waypoints)
                 .SingleAsync(m => m.Id == missionId, cancellationToken);
+            var now = DateTimeOffset.UtcNow;
+            var isFlying = mission.Status is "InProgress" or "In Progress" or "Active" or "Flying" or "Executing";
+            var withinSchedule = (mission.StartTime == null || mission.StartTime <= now.UtcDateTime || isFlying)
+                && (mission.EndTime == null || mission.EndTime > now.UtcDateTime);
+            var freshnessWindow = TimeSpan.FromSeconds(Math.Max(15, _monitoring.CommunicationLossSeconds));
+            var consecutiveArmed = ActiveMissionStatuses.Contains(mission.Status) && withinSchedule
+                && record.Armed == true && previous != null && previous.Armed == true
+                && previous.UAVId == record.UAVId && previous.SourceId == record.SourceId
+                && previous.Latitude.HasValue && previous.Longitude.HasValue
+                && record.SourceTimestamp <= now && now - record.SourceTimestamp <= freshnessWindow
+                && record.SourceTimestamp - previous.SourceTimestamp <= freshnessWindow;
+
+            // Use the mission's own fence when available. Otherwise check the operating areas.
             var missionFences = mission.Waypoints.OrderBy(w => w.SequenceOrder).FirstOrDefault()?.Navigation?.MissionFences;
             if (missionFences is { Count: > 0 })
             {
-                var now = DateTimeOffset.UtcNow;
-                var eligible = ActiveMissionStatuses.Contains(mission.Status) && mission.StartTime <= now.UtcDateTime && mission.EndTime > now.UtcDateTime
-                    && record.Armed == true && previous != null && previous.Armed == true && previous.UAVId == record.UAVId && previous.SourceId == record.SourceId
-                    && previous.Latitude.HasValue && previous.Longitude.HasValue
-                    && record.SourceTimestamp <= now && record.SourceTimestamp >= now.AddSeconds(-15)
-                    && previous.SourceTimestamp >= record.SourceTimestamp.AddSeconds(-10)
-                    && missionFences.All(MissionFenceGeometry.Valid);
+                var eligible = consecutiveArmed && missionFences.All(MissionFenceGeometry.Valid);
                 if (eligible)
                 {
                     var inside = MissionFenceGeometry.InsideAny(missionFences, record.Latitude.Value, record.Longitude.Value);
@@ -531,7 +587,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                     {
                         raised = await RaiseIncidentAsync(record, "GeofenceBreach", "Mission geofence breached", "High",
                             "UAV is outside all permitted areas of this mission.", "MissionGeofenceKeepIn", null, cancellationToken,
-                            new { missionFences, planHash = MissionValidationService.Hash(mission) });
+                            new { missionFences, automaticFlightRequested = mission.AutomaticFlightRequested, planHash = MissionValidationService.Hash(mission) });
                         if (raised.HasValue) raisedIncidentIds.Add(raised.Value);
                     }
                     else if (inside && previousInside)
@@ -584,9 +640,52 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                             missionId, "GeofenceBreach", "UAV returned inside an operating geofence for two consecutive samples.", cancellationToken);
                 }
             }
+
+            // Compare two recent GPS samples with the planned route while the flight controller is armed.
+            if (consecutiveArmed && mission.Waypoints.Count >= 2)
+            {
+                var plannedRoute = MissionRouteGeometry.PlanningWaypoints(mission);
+                var currentDeviation = MissionRouteGeometry.DistanceToRouteMeters(
+                    record.Latitude.Value, record.Longitude.Value, plannedRoute);
+                var previousDeviation = MissionRouteGeometry.DistanceToRouteMeters(
+                    previous!.Latitude!.Value, previous.Longitude!.Value, plannedRoute);
+
+                // Use the smaller distance so both samples must meet the alert level.
+                var effectiveDeviation = Math.Min(currentDeviation.DistanceMeters, previousDeviation.DistanceMeters);
+                var severity = MissionRouteGeometry.ClassifyRouteDeviationSeverity(effectiveDeviation);
+
+                if (severity != null)
+                {
+                    var title = severity == "Critical"
+                        ? "Urgent route deviation detected"
+                        : "Route deviation detected";
+                    var roundedMeters = Math.Round(currentDeviation.DistanceMeters, 1);
+                    var description = $"UAV deviated {roundedMeters} m from the planned mission route ({severity} risk).";
+                    raised = await RaiseIncidentAsync(
+                        record, "RouteDeviation", title, severity, description,
+                        "MissionRouteDeviation", 10.0, cancellationToken,
+                        new
+                        {
+                            deviationMeters = Math.Round(currentDeviation.DistanceMeters, 2),
+                            previousDeviationMeters = Math.Round(previousDeviation.DistanceMeters, 2),
+                            nearestSegmentFrom = currentDeviation.SegmentFrom,
+                            nearestSegmentTo = currentDeviation.SegmentTo,
+                            severity,
+                            automaticFlightRequested = mission.AutomaticFlightRequested
+                        });
+                    if (raised.HasValue) raisedIncidentIds.Add(raised.Value);
+                }
+                else if (currentDeviation.DistanceMeters < 10.0 && previousDeviation.DistanceMeters < 10.0)
+                {
+                    await _incidentLifecycle.ResolveOpenByRuleAsync(
+                        missionId, "RouteDeviation",
+                        "UAV returned within 10 m of the planned mission route for two consecutive samples.",
+                        cancellationToken);
+                }
+            }
         }
 
-        // Communication-loss chỉ tự phục hồi sau hai gói mới liên tiếp kể từ lúc incident mở.
+        // Mark communication as recovered after two fresh samples are seen since the incident opened.
         var communicationIncident = await _context.Incidents
             .AsNoTracking()
             .Where(x => x.MissionId == missionId && x.Type == "CommunicationLoss" && x.RecoveredAt == null)
@@ -689,6 +788,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             "SpeedExceeded" => sample.SpeedObservedAt ?? sample.SourceTimestamp,
             _ => sample.SourceTimestamp
         };
+        // The metric itself needs two fresh readings. A repeated reading can appear in a newer packet.
         if (previous == null || Observation(record) <= Observation(previous) || Observation(record) > DateTimeOffset.UtcNow
             || DateTimeOffset.UtcNow - Observation(previous) > TimeSpan.FromSeconds(_monitoring.CommunicationLossSeconds)) return null;
         if (currentValue.HasValue && previousValue.HasValue &&
@@ -710,6 +810,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         string appliedRule, double? threshold, CancellationToken cancellationToken, object? ruleDetails = null)
     {
 
+        // Save the readings, rule, and threshold used when this alert was raised.
         var evidence = JsonSerializer.Serialize(new
         {
             sourceId = record.SourceId,

@@ -24,15 +24,18 @@ public static class PostFlightSchema
         using var snapshotReader = new StreamReader(snapshotStream);
         await using var snapshotCommand = source.CreateCommand(await snapshotReader.ReadToEndAsync());
         await snapshotCommand.ExecuteNonQueryAsync();
+        using var evidenceStream = typeof(PostFlightSchema).Assembly.GetManifestResourceStream(
+            "DroneOps.Persistence.Migrations.20261202000100_post_flight_telemetry_evidence.sql")
+            ?? throw new InvalidOperationException("Embedded post-flight telemetry evidence migration is missing.");
+        using var evidenceReader = new StreamReader(evidenceStream);
+        await using var evidenceCommand = source.CreateCommand(await evidenceReader.ReadToEndAsync());
+        await evidenceCommand.ExecuteNonQueryAsync();
         await CheckAsync(source);
     }
 
     public static async Task CheckAsync(NpgsqlDataSource source)
     {
-        // Check every object required by migrations 006-007 without reading or
-        // changing business data. Checking only the latest index/table is not
-        // sufficient because a manually or partially provisioned database can
-        // still be missing one of the lifecycle columns used by EF queries.
+        // A partially provisioned database can have the indexes but lack columns used by EF queries.
         const string sql = """
             SELECT EXISTS (
                 SELECT 1 FROM pg_indexes
@@ -74,6 +77,24 @@ public static class PostFlightSchema
                       AND actual.column_name = required.column_name
                 )
             )
+            AND NOT EXISTS (
+                SELECT 1
+                FROM (VALUES
+                    ('TelemetrySampleIds', '_uuid'),
+                    ('TelemetryGapThresholdSeconds', 'int4'),
+                    ('TelemetryCoverageComplete', 'bool'),
+                    ('TelemetrySampleSpanMinutes', 'float8'),
+                    ('FlightDurationSource', 'text')
+                ) AS required(column_name, type_name)
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns AS actual
+                    WHERE actual.table_schema = current_schema()
+                      AND actual.table_name = 'PostFlightReport'
+                      AND actual.column_name = required.column_name
+                      AND actual.udt_name = required.type_name
+                      AND actual.is_nullable = 'YES'
+                )
+            )
             """;
         var exists = (bool)(await SchemaCommandExecutor.ExecuteScalarAsync(source, sql) ?? false);
         if (!exists)
@@ -81,8 +102,9 @@ public static class PostFlightSchema
             throw new InvalidOperationException(
                 "Post-flight schema is out of date. Run the API with --migrate-postflight " +
                 "or apply database/migrations/006_post_flight_integrity.sql followed by " +
-                "database/migrations/007_post_flight_lifecycle.sql and " +
-                "database/migrations/20261029000100_post_flight_execution_snapshot.sql.");
+                "database/migrations/007_post_flight_lifecycle.sql, " +
+                "database/migrations/20261029000100_post_flight_execution_snapshot.sql and " +
+                "database/migrations/20261202000100_post_flight_telemetry_evidence.sql.");
         }
     }
 }

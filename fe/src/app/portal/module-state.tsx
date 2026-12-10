@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ApiError } from "@/lib/auth/client";
 
 const statusCopy: Record<number, [string, string]> = {
@@ -21,5 +22,15 @@ export function ModuleEmpty({ title, message }: { title: string; message: string
 export function ModuleError({ error, retry }: { error: unknown; retry: () => void }) {
   const status = error instanceof ApiError ? error.status : 500;
   const [title, fallback] = statusCopy[status] ?? statusCopy[500];
-  return <section className="module-state error" role="alert"><span className="state-symbol">!</span><p className="module-kicker">HTTP {status}</p><h2>{title}</h2><p>{error instanceof Error ? error.message : fallback}</p><button className="module-primary" onClick={retry}>TRY AGAIN</button></section>;
+  return (
+    <section className="module-state error" role="alert">
+      <span className="state-symbol">!</span>
+      <p className="module-kicker">HTTP {status}</p>
+      <h2>{title}</h2>
+      <p>{error instanceof Error ? error.message : fallback}</p>
+      {status === 401
+        ? <Link className="module-primary" href="/login">SIGN IN AGAIN</Link>
+        : <button className="module-primary" onClick={retry}>TRY AGAIN</button>}
+    </section>
+  );
 }

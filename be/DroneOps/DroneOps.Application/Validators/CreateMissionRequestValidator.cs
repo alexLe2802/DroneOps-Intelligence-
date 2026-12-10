@@ -17,6 +17,8 @@ public sealed class CreateMissionRequestValidator
 
     public CreateMissionRequestValidator()
     {
+        RuleFor(x => x.FlightPurpose).Must(purpose => purpose is null or "Recreational" or "Other")
+            .WithMessage("Select a valid flight purpose.");
         RuleFor(x => x).Custom((x, context) => {
             var ordered = (x.Waypoints ?? []).OrderBy(w => w.SequenceOrder).ToList();
             if (ordered.Take(Math.Max(0, ordered.Count - 1)).Any(w => string.Equals(w.ActionType, "Return", StringComparison.OrdinalIgnoreCase)))

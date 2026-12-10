@@ -17,6 +17,7 @@ using DroneOps.Application.Services;
 using DroneOps.Application.Services.Auth;
 using DroneOps.Application.Services.AI;
 using DroneOps.Application.Services.Incidents;
+using DroneOps.Application.Services.License;
 using DroneOps.Application.Services.Missions;
 using DroneOps.Application.Services.Notifications;
 using DroneOps.Application.Services.PostFlight;
@@ -48,8 +49,12 @@ public static class DependencyInjection
             configuration.GetSection(TelemetryMonitoringOptions.SectionName));
         services.Configure<PostFlightOptions>(
             configuration.GetSection(PostFlightOptions.SectionName));
+        services.Configure<GoogleAuthSettings>(
+            configuration.GetSection(GoogleAuthSettings.SectionName));
         services.AddMemoryCache();
         services.AddScoped<UavReviewWorkflow>();
+        services.AddScoped<IPilotLicenseWorkflow, PilotLicenseWorkflow>();
+        services.AddScoped<PilotLicenseWorkflow>();
 
         services.AddFluentValidationAutoValidation();
 
@@ -61,21 +66,20 @@ public static class DependencyInjection
         services.AddScoped<IMissionWorkflowService, MissionWorkflowService>();
         services.AddScoped<IMissionWeatherQueryService,MissionWeatherQueryService>();
 
-        services.AddOptions<MissionWeatherOptions>();
+        services.Configure<MissionWeatherOptions>(
+            configuration.GetSection("MissionWeather"));
 
-        services.AddScoped<IEmailService, EmailService>();
+        services.AddHttpClient<IEmailService, EmailService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IPilotRegistrationService, PilotRegistrationService>();
         services.AddScoped<IUavService, UavService>();
-        services.AddHttpClient<IUavImageModerationService, UavImageModerationService>(client =>
-        {
-            client.BaseAddress = new Uri("https://generativelanguage.googleapis.com/v1beta/");
-            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(
-                configuration.GetValue("UavImageModeration:RequestTimeoutSeconds", 30), 10, 120));
-        });
         services.AddScoped<IGeofenceService, GeofenceService>();
         services.AddScoped<IMissionService, MissionService>();
+        services.AddScoped<DraftAnalysisService>();
         services.AddScoped<IMissionSuggestionService,MissionSuggestionService>();
         services.AddScoped<IPostFlightService, PostFlightService>();
         services.AddScoped<ITelemetryIngestionService, TelemetryIngestionService>();
@@ -87,7 +91,12 @@ public static class DependencyInjection
         services.AddScoped<IMissionApprovalService, MissionApprovalService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IAvatarService, AvatarService>();
-        services.AddScoped<IUserMediaStorage, UserMediaStorage>();
+        services.AddHttpClient<IUserMediaStorage, UserMediaStorage>(client =>
+        {
+            // Storage is optional. A stalled remote request must not hold an API
+            // request or worker iteration indefinitely.
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
         services.AddScoped<IOperatorCredentialsService,OperatorCredentialsService>();
         services.AddScoped<IPilotUpdateRequestService, PilotUpdateRequestService>();
         services.AddScoped<IMissionPreflightService,MissionPreflightService>();
@@ -105,6 +114,11 @@ public static class DependencyInjection
         {
             client.BaseAddress =
                 new Uri("https://generativelanguage.googleapis.com/");
+        });
+        services.AddHttpClient<IAIMissionReviewService, AIMissionReviewService>(client =>
+        {
+            client.BaseAddress = new Uri("https://generativelanguage.googleapis.com/");
+            client.Timeout = TimeSpan.FromSeconds(50);
         });
         return services;
     }

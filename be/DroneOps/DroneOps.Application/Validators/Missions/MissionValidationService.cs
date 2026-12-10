@@ -40,20 +40,46 @@ public sealed class MissionValidationService(
             throw new UnauthorizedAccessException("Mission is outside your scope.");
         var history = await repository.GetReviewHistoryAsync(missionId, cancellationToken);
         var restrictionHash = await CurrentRestrictionHashAsync(cancellationToken);
-        return history.Select(row => {
+        var parsedPlans = history.Select(row => (
+            Row: row,
+            BasePlan: row.Request.IsInitial ? null : JsonSerializer.Deserialize<CreateMissionRequest>(row.Request.BasePlanJson, JsonOptions),
+            ProposedPlan: JsonSerializer.Deserialize<CreateMissionRequest>(row.Request.ProposedPlanJson, JsonOptions) ?? new()
+        )).ToList();
+        var userIds = parsedPlans
+            .SelectMany(x => new[] { (Guid?)x.Row.Request.ActorId, x.Row.Request.ReviewedBy })
+            .Where(id => id.HasValue && id.Value != Guid.Empty)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var uavIds = parsedPlans
+            .SelectMany(x => new[] { x.BasePlan?.UavId, (Guid?)x.ProposedPlan.UavId })
+            .Where(id => id.HasValue && id.Value != Guid.Empty)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var userNames = await repository.GetUserNamesAsync(userIds, cancellationToken);
+        var uavNames = await repository.GetUavNamesAsync(uavIds, cancellationToken);
+
+        return parsedPlans.Select(item => {
+            var row = item.Row;
             var evidence = Decode(row.Validation);
             if (evidence is not null && row.Validation is not null)
                 evidence.Stale = evidence.RestrictionRevision != restrictionHash;
+            userNames.TryGetValue(row.Request.ActorId, out var actorName);
+            string? reviewedByName = row.Request.ReviewedBy.HasValue && userNames.TryGetValue(row.Request.ReviewedBy.Value, out var rName) ? rName : null;
+            string? baseUavName = item.BasePlan is { UavId: var bId } && bId != Guid.Empty && uavNames.TryGetValue(bId, out var bn) ? bn : null;
+            string? proposedUavName = item.ProposedPlan.UavId != Guid.Empty && uavNames.TryGetValue(item.ProposedPlan.UavId, out var pn) ? pn : null;
             return new MissionUpdateSummary {
-            Id = row.Request.Id, Status = row.Request.Status, IsInitial = row.Request.IsInitial,
-            CreatedAt = row.Request.CreatedAt, ActorId = row.Request.ActorId,
-            ReviewedBy = row.Request.ReviewedBy, ReviewedAt = row.Request.ReviewedAt, Reason = row.Request.Reason,
-            RequiresPilotConfirmation = row.Request.Status == "Pending" && MissionReviewPolicy.NeedsConfirmation(row.Request, evidence),
-            PilotConfirmedBy = row.Request.PilotConfirmedBy, PilotConfirmedAt = row.Request.PilotConfirmedAt,
-            BasePlan = row.Request.IsInitial ? null : JsonSerializer.Deserialize<CreateMissionRequest>(row.Request.BasePlanJson, JsonOptions),
-            ProposedPlan = JsonSerializer.Deserialize<CreateMissionRequest>(row.Request.ProposedPlanJson, JsonOptions) ?? new(),
-            Validation = evidence
-        }; }).ToList();
+                Id = row.Request.Id, Status = row.Request.Status, IsInitial = row.Request.IsInitial,
+                CreatedAt = row.Request.CreatedAt, ActorId = row.Request.ActorId, ActorName = actorName,
+                ReviewedBy = row.Request.ReviewedBy, ReviewedByName = reviewedByName, ReviewedAt = row.Request.ReviewedAt, Reason = row.Request.Reason,
+                RequiresPilotConfirmation = row.Request.Status == "Pending" && MissionReviewPolicy.NeedsConfirmation(row.Request, evidence),
+                PilotConfirmedBy = row.Request.PilotConfirmedBy, PilotConfirmedAt = row.Request.PilotConfirmedAt,
+                BasePlan = item.BasePlan, ProposedPlan = item.ProposedPlan,
+                BaseUavName = baseUavName, ProposedUavName = proposedUavName,
+                Validation = evidence
+            };
+        }).ToList();
     }
 
     public static readonly JsonSerializerOptions JsonOptions =
@@ -387,6 +413,8 @@ public sealed class MissionValidationService(
             json += "|planned-home-v1|" + JsonSerializer.Serialize(mission.Waypoints.OrderBy(w => w.SequenceOrder).Select(w => w.Navigation?.PlannedHome), JsonOptions);
         if (!mission.AutomaticFlightRequested && mission.Waypoints.Any(w => w.Navigation?.MissionFences?.Count > 0))
             json += "|mission-fences-v1|" + JsonSerializer.Serialize(mission.Waypoints.OrderBy(w => w.SequenceOrder).Select(w => w.Navigation?.MissionFences), JsonOptions);
+
+        if (mission.FlightPurpose is not null) json += "|flight-purpose|" + mission.FlightPurpose;
 
         return Convert.ToHexString(
             SHA256.HashData(
@@ -904,6 +932,40 @@ public sealed class MissionValidationService(
                     "could not be checked.");
             }
         }
+
+        // -----------------------------------------------------
+        // Pilot-defined mission geofence (keep-in) validation
+        // -----------------------------------------------------
+        var missionFences = orderedPoints.FirstOrDefault()?.Navigation?.MissionFences;
+        if (missionFences is { Count: > 0 })
+        {
+            if (missionFences.Any(f => !MissionFenceGeometry.Valid(f)))
+            {
+                result.Issues.Add("Mission geofence configuration is invalid.");
+            }
+            else
+            {
+                foreach (var point in orderedPoints)
+                {
+                    if (!MissionFenceGeometry.InsideAny(missionFences, point.Latitude, point.Longitude))
+                    {
+                        var reason = $"Waypoint {point.SequenceOrder} is outside the permitted mission geofence.";
+                        result.Issues.Add(reason);
+                        result.Findings.Add(new RestrictionFinding
+                        {
+                            GeofenceId = Guid.Empty,
+                            Revision = 0,
+                            WaypointSequence = point.SequenceOrder,
+                            SegmentFrom = null,
+                            SegmentTo = null,
+                            Rule = "MissionGeofenceKeepIn",
+                            Reason = reason
+                        });
+                    }
+                }
+            }
+        }
+
         if (result.Issues.Count > 0 ||
     result.Incomplete)
         {
@@ -913,17 +975,51 @@ public sealed class MissionValidationService(
         // Weather validation
         // -----------------------------------------------------
 
+        var weatherMission = mission;
+        if (stage == "Preflight" && mission.StartTime is { } plannedStart && plannedStart > DateTime.UtcNow.AddMinutes(5))
+        {
+            var nowUtc = DateTime.UtcNow;
+            var duration = mission.EndTime is { } plannedEnd && plannedEnd > plannedStart
+                ? plannedEnd - plannedStart
+                : TimeSpan.FromMinutes(30);
+            weatherMission = new Mission
+            {
+                Id = mission.Id,
+                Name = mission.Name,
+                UAVId = mission.UAVId,
+                CreatedBy = mission.CreatedBy,
+                Status = mission.Status,
+                StartTime = nowUtc,
+                EndTime = nowUtc + duration,
+                AverageSpeedMetersPerSecond = mission.AverageSpeedMetersPerSecond,
+                MaxSpeedMetersPerSecond = mission.MaxSpeedMetersPerSecond,
+                AutomaticFlightRequested = mission.AutomaticFlightRequested,
+                AutomaticFlightLimits = mission.AutomaticFlightLimits,
+                AltitudeReference = mission.AltitudeReference,
+                Waypoints = mission.Waypoints
+            };
+        }
+
         result.Weather =
         await weather.GetAsync(
-            mission,
+            weatherMission,
             cancellationToken);
 
         result.Warnings.AddRange(
             result.Weather.Warnings);
         if (mission.AutomaticFlightRequested && mission.AutomaticFlightLimits is { } envelope)
         {
-            if (result.Weather.Status != "Available" || result.Weather.ExpiresAt <= DateTimeOffset.UtcNow
-                || result.Weather.MaxWindMetersPerSecond == null || result.Weather.MaxGustMetersPerSecond == null)
+            var hasFreshWindAndGust =
+                result.Weather.Status is "Available" or "Partial"
+                && result.Weather.ExpiresAt > DateTimeOffset.UtcNow
+                && result.Weather.MaxWindMetersPerSecond.HasValue
+                && result.Weather.MaxGustMetersPerSecond.HasValue
+                && (result.Weather.Status == "Available"
+                    || (result.Weather.Waypoints.Count > 0
+                        && result.Weather.Waypoints.All(w =>
+                            w.WindSpeedMetersPerSecond.HasValue && w.WindGustMetersPerSecond.HasValue)));
+
+            if (!hasFreshWindAndGust)
             {
                 result.Incomplete = true;
                 result.Issues.Add("Automatic flight requires a fresh wind and gust forecast within the approved envelope.");
@@ -1091,7 +1187,7 @@ public sealed class MissionValidationService(
                     missionId,
                     cancellationToken);
 
-        // Need an alert but none exists
+        // A blocked check or a warning can open a preflight incident using validation results as evidence.
         if ((!result.IsValid ||
              result.Warnings.Count > 0) &&
             existing is null)
@@ -1141,7 +1237,7 @@ public sealed class MissionValidationService(
             return;
         }
 
-        // Validation is now clean
+        // A later check that passes without warnings closes the existing preflight incident.
         if (result.IsValid &&
             result.Warnings.Count == 0)
         {

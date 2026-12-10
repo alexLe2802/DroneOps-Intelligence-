@@ -5,30 +5,38 @@ import { formatVietnamDateTime } from "@/lib/portal/vietnam-time";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/auth/client";
-import DroneConnectionClient from "../drone-connection/drone-connection-client";
 import styles from "../flight-preparation.module.css";
 import FlightControls from "./flight-controls";
 
 type Preparation = {
   missionId: string; planHash: string; serverNow: string; scheduledAt: string; endsAt: string;
   confirmationOpen: boolean; gatewayConnected: boolean; droneConnected: boolean; operatorOnline: boolean;
-  preflightReady: boolean; confirmationRecorded: boolean; readinessConfirmed: boolean;
-  dispatchEnabled: boolean; blockingReasons: string[];
+  preArmReady: boolean; preflightReady: boolean; confirmationRecorded: boolean; readinessConfirmed: boolean;
+  actualEndedAt: string | null; dispatchEnabled: boolean; blockingReasons: string[];
 };
 
-export default function FlightPreparationPanel({ missionId }: { missionId: string }) {
+export default function FlightPreparationPanel({ missionId, onExecutionUpdate }: {
+  missionId: string;
+  onExecutionUpdate?: (execution: {
+    armed: boolean | null;
+    landedState?: number | null;
+    navigationReady?: boolean | null;
+    preArmReady?: boolean | null;
+    homeLatitudeDegrees?: number | null;
+    homeLongitudeDegrees?: number | null;
+    homeAltitudeMslMeters?: number | null;
+    actualStartedAt?: string | null;
+  } | null) => void;
+}) {
   const [state, setState] = useState<Preparation | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [connectionOpen, setConnectionOpen] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const receivedAt = useRef(0);
   const sequence = useRef(0);
-  const acting = useRef(false);
   useEffect(() => {
     let active = true, pending = false;
     async function poll() {
-      if (!active || pending || acting.current || document.visibilityState !== "visible" || !navigator.onLine) return;
+      if (!active || pending || document.visibilityState !== "visible" || !navigator.onLine) return;
       pending = true;
       const request = ++sequence.current;
       try {
@@ -44,43 +52,39 @@ export default function FlightPreparationPanel({ missionId }: { missionId: strin
     void poll();
     const timer = window.setInterval(refresh, 10_000);
     const clock = window.setInterval(() => setElapsed(performance.now() - receivedAt.current), 1000);
-    document.addEventListener("visibilitychange", refresh); window.addEventListener("online", refresh);
-    return () => { active = false; clearInterval(timer); clearInterval(clock); document.removeEventListener("visibilitychange", refresh); window.removeEventListener("online", refresh); };
+    document.addEventListener("visibilitychange", refresh); window.addEventListener("online", refresh); window.addEventListener("droneops:automation-refresh", refresh);
+    return () => { active = false; clearInterval(timer); clearInterval(clock); document.removeEventListener("visibilitychange", refresh); window.removeEventListener("online", refresh); window.removeEventListener("droneops:automation-refresh", refresh); };
   }, [missionId]);
-  const windowOpen = state?.confirmationOpen && new Date(state.serverNow).getTime() + elapsed < new Date(state.endsAt).getTime();
-  const ended = state && new Date(state.serverNow).getTime() + elapsed >= new Date(state.endsAt).getTime();
-  const canConfirm = windowOpen && state?.droneConnected && state.operatorOnline && state.preflightReady && !state.confirmationRecorded;
-  async function decide(action: "confirm" | "cancel") {
-    if (!state || acting.current) return;
-    acting.current = true; ++sequence.current; setBusy(true); setError("");
-    try {
-      const result = await api<Preparation | { cancelled: boolean }>(`/missions/${missionId}/automation/${action}`, {
-        method: "POST", ...(action === "confirm" ? { body: JSON.stringify({ planHash: state.planHash }) } : {}),
-      });
-      if ("missionId" in result) { receivedAt.current = performance.now(); setElapsed(0); setState(result); }
-      else setState(null);
-      window.dispatchEvent(new Event("droneops:notifications-refresh"));
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to save your decision."); }
-    finally { acting.current = false; setBusy(false); }
-  }
-  return <section className={styles.panel} aria-label="Automatic flight preparation">
-    <h2>Automatic flight preparation</h2>
+  const windowOpen = elapsed < 15000 && state?.confirmationOpen && new Date(state.serverNow).getTime() + elapsed < new Date(state.endsAt).getTime();
+  return <section className={styles.panel} aria-label="Automatic flight readiness and controls">
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+      <h2>Automatic flight readiness &amp; controls</h2>
+      <Link className="module-secondary module-link" href={`/portal/missions/${missionId}`} target="_blank" rel="noopener noreferrer">REVIEW MISSION</Link>
+    </div>
     {error && <p role="alert">{error}</p>}
     {!state && !error && <p>Checking the mission, drone and preflight data…</p>}
     {state && <>
-      <p>Scheduled start: {formatVietnamDateTime(state.scheduledAt)} · End: {formatVietnamDateTime(state.endsAt)}</p>
-      <p>Gateway: <strong>{state.gatewayConnected ? "Connected" : "Not connected"}</strong> · Telemetry: <strong>{state.droneConnected ? "Fresh" : "Waiting"}</strong> · Preflight: <strong>{state.preflightReady ? "Pass" : "Not ready"}</strong></p>
-      <p role="status">{!windowOpen ? "Confirmation opens at T−5 and closes when the mission ends." : state.confirmationRecorded ? "Your confirmation is recorded for this plan and drone connection." : !state.gatewayConnected ? "Connect the assigned drone. One connection reminder is sent for this mission." : !state.droneConnected || !state.preflightReady ? "Waiting for fresh drone data and passing preflight checks before confirmation." : "Ready for your confirmation. Reminders repeat every two minutes until you confirm or the mission ends."}</p>
-      {!state.preflightReady && state.blockingReasons.filter(reason => reason.includes("preflight")).map(reason => <p key={reason}>{reason}</p>)}
-      <div className={styles.actions}>
-        <Link className="module-secondary module-link" href={`/portal/missions/${missionId}`} target="_blank" rel="noopener noreferrer">REVIEW MISSION</Link>
-        <button className="module-secondary" disabled={Boolean(ended)} aria-expanded={connectionOpen} onClick={() => setConnectionOpen(value => !value)}>CONNECT DRONE / PAIRING</button>
-        <button className="module-primary" disabled={busy || !canConfirm} onClick={() => void decide("confirm")}>{busy ? "CHECKING…" : "CONFIRM AUTOMATIC PREPARATION"}</button>
-        {state.confirmationRecorded && <button className="module-secondary" disabled={busy || !windowOpen} onClick={() => void decide("cancel")}>WITHDRAW CONFIRMATION</button>}
+      <p>Scheduled start: {formatVietnamDateTime(state.scheduledAt)} · {state.actualEndedAt ? "Actual mission end" : "Planned flight window ends"}: {formatVietnamDateTime(state.actualEndedAt ?? state.endsAt)}</p>
+      <div className={styles.statusStrip} role="group" aria-label="Core preflight connection and readiness status">
+        <div className={styles.statusCard} data-ready={state.gatewayConnected}>
+          <span className={styles.statusLabel}>GATEWAY</span>
+          <strong className={styles.statusValue}><i aria-hidden="true" />{state.gatewayConnected ? "Connected" : "Not connected"}</strong>
+        </div>
+        <div className={styles.statusCard} data-ready={state.droneConnected}>
+          <span className={styles.statusLabel}>TELEMETRY</span>
+          <strong className={styles.statusValue}><i aria-hidden="true" />{state.droneConnected ? "Fresh" : "Waiting"}</strong>
+        </div>
+        <div className={styles.statusCard} data-ready={state.preflightReady}>
+          <span className={styles.statusLabel}>PREFLIGHT</span>
+          <strong className={styles.statusValue}><i aria-hidden="true" />{state.preflightReady ? "Pass" : "Not ready"}</strong>
+        </div>
+        <div className={styles.statusCard} data-ready={state.preArmReady}>
+          <span className={styles.statusLabel}>FC LAUNCH READINESS</span>
+          <strong className={styles.statusValue}><i aria-hidden="true" />{state.preArmReady ? "Pass" : "Waiting for readiness"}</strong>
+        </div>
       </div>
-      <p>Confirmation records your consent. You decide when to ARM; FC confirmation starts a 10-second takeoff countdown. DISARM is available only with fresh FC ground-state evidence.</p>
-      <FlightControls missionId={missionId} planHash={state.planHash} confirmed={state.confirmationRecorded} />
+      <p role="status">{state.actualEndedAt ? "The flight has ended; landing and disarm were confirmed by the bound flight controller." : elapsed >= 15000 ? "Waiting for an updated preparation status." : !windowOpen ? "The planned flight window has ended." : !state.droneConnected || !state.preArmReady ? "See the flight readiness checks below for connection, pre-arm and mission read-back status." : "Ready to launch. Click ARM & START MISSION below whenever you are ready before the planned end time."}</p>
+      <FlightControls missionId={missionId} planHash={state.planHash} confirmed={state.confirmationRecorded} onExecutionUpdate={onExecutionUpdate} />
     </>}
-    {connectionOpen && !ended && <DroneConnectionClient key={missionId} initialMissionId={missionId} embedded />}
   </section>;
 }

@@ -38,6 +38,13 @@ internal static class CiDatabaseChecks
             CREATE SCHEMA IF NOT EXISTS storage;
             CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL DEFAULT false,
                 file_size_limit bigint, allowed_mime_types text[]);
+            -- EnsureCreated includes the current model; exercise the actual upgrade from the prior release.
+            ALTER TABLE "PostFlightReport"
+                DROP COLUMN "TelemetrySampleIds",
+                DROP COLUMN "TelemetryGapThresholdSeconds",
+                DROP COLUMN "TelemetryCoverageComplete",
+                DROP COLUMN "TelemetrySampleSpanMinutes",
+                DROP COLUMN "FlightDurationSource";
             """);
         var directory = Path.Combine(root, "database", "migrations");
         var names = File.ReadAllLines(Path.Combine(root, "database", "migration-order.txt"))
@@ -69,14 +76,7 @@ internal static class CiDatabaseChecks
         await using (var repeat = source.CreateCommand(await File.ReadAllTextAsync(Path.Combine(directory, names[^1]))))
             await repeat.ExecuteNonQueryAsync();
         Console.WriteLine($"PASS: latest release migration is safe to repeat: {names[^1]}");
-        await MissionWorkflowSchema.CheckAsync(source);
-        await TelemetrySchema.CheckAsync(source);
-        await PostFlightSchema.CheckAsync(source);
-        await AccountWorkflowSchema.CheckAsync(source);
-        await DroneConnectionSchema.CheckAsync(source);
-        await FlightPreparationSchema.CheckAsync(source);
-        await UavImageSchema.CheckAsync(source);
-        await UavReviewSchema.CheckAsync(source);
+        await DatabaseSchemaVerifier.VerifyAsync(source, db);
         await using var check = source.CreateCommand("""
             SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname='public' AND c.relname IN ('MissionUpdateRequest','MissionValidationRun','MissionFlightExecution')

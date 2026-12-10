@@ -1,4 +1,4 @@
-﻿using DroneOps.Application.DTOs.Request.Missions;
+using DroneOps.Application.DTOs.Request.Missions;
 using DroneOps.Application.DTOs.Response.Common;
 using DroneOps.Application.DTOs.Response.Missions;
 
@@ -20,10 +20,18 @@ public interface IMissionService
     Task<List<MissionResponse>> GetMyAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
+    Task<MissionResponse?> SubmitAsync(
+        Guid missionId,
+        Guid userId,
+        Guid operationId,
+        CancellationToken cancellationToken = default);
     Task<MissionResponse?> UpdateAsync(
     Guid missionId,
     Guid userId,
     CreateMissionRequest request,
     CancellationToken cancellationToken = default, bool manager = false);
-
+    Task DeleteMissionAsync(
+     Guid missionId,
+     Guid userId,
+     CancellationToken cancellationToken = default);
 }

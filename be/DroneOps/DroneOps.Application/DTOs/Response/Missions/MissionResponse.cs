@@ -19,8 +19,11 @@ public sealed class MissionResponse
 
     public Guid? UavId { get; set; }
     public string? UavCode { get; set; }
+    public string? UavName { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    public string? FlightPurpose { get; set; }
 
     public string? Description { get; set; }
 
@@ -47,9 +50,13 @@ public sealed class MissionUpdateSummary
     public bool IsInitial { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public Guid ActorId { get; set; }
+    public string? ActorName { get; set; }
     public Guid? ReviewedBy { get; set; }
+    public string? ReviewedByName { get; set; }
     public DateTimeOffset? ReviewedAt { get; set; }
     public string? Reason { get; set; }
+    public string? BaseUavName { get; set; }
+    public string? ProposedUavName { get; set; }
     public DroneOps.Application.DTOs.Request.Missions.CreateMissionRequest? BasePlan { get; set; }
     public DroneOps.Application.DTOs.Request.Missions.CreateMissionRequest ProposedPlan { get; set; } = new();
     public MissionValidationResult? Validation { get; set; }

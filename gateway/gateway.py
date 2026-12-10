@@ -66,7 +66,7 @@ def websocket_endpoint(value, allow_insecure=False):
 
 def open_gateway_socket(endpoint, session=None, pairing=None):
     import websocket
-    connection = websocket.create_connection(endpoint, timeout=10, enable_multithread=True)
+    connection = websocket.create_connection(endpoint, timeout=15, enable_multithread=True)
     try:
         if session:
             if session.get('deviceToken'):
@@ -85,7 +85,7 @@ def open_gateway_socket(endpoint, session=None, pairing=None):
         connection.send(json.dumps(hello, separators=(',', ':')))
         response = json.loads(connection.recv())
         if response.get('type') == 'waiting':
-            raise GatewayWaiting(response.get('message', 'Waiting for mission selection on the web.'))
+            raise GatewayWaiting(response.get('message', 'Waiting for a UAV connection on the web.'))
         if response.get('type') == 'error':
             raise GatewayError(response.get('message', 'Gateway WebSocket handshake rejected.'))
         if response.get('type') != expected:
@@ -296,13 +296,8 @@ def forward(endpoint, session, pending, stop, failures, controls=None):
             retry_delay = 1.0
             last_heartbeat = 0.0
             last_control = 0.0
+            control_interval = 3.0
             while not stop.is_set():
-                if controls and session.get('executionProtocol') == 1 and time.monotonic() - last_control >= 1:
-                    payload = controls.payload()
-                    if payload:
-                        response = exchange(connection, {'type': 'controlPoll', 'payload': payload}, 'controlAck')
-                        controls.receive(response['payload'], payload)
-                    last_control = time.monotonic()
                 if time.monotonic() - last_heartbeat >= 10:
                     exchange(connection, {'type': 'heartbeat'}, 'heartbeatAck')
                     last_heartbeat = time.monotonic()
@@ -310,13 +305,27 @@ def forward(endpoint, session, pending, stop, failures, controls=None):
                     try:
                         inflight = pending.get(timeout=.5)
                     except queue.Empty:
-                        continue
-                key, sample, captured = inflight
-                if time.monotonic() - captured > 10:
-                    inflight = None
-                    continue
-                exchange(connection, {'type': 'telemetry', 'idempotencyKey': key, 'payload': sample}, 'telemetryAck')
-                inflight = None
+                        inflight = None
+                if inflight is not None:
+                    key, sample, captured = inflight
+                    if time.monotonic() - captured > 10:
+                        inflight = None
+                    else:
+                        exchange(connection, {'type': 'telemetry', 'idempotencyKey': key, 'payload': sample}, 'telemetryAck')
+                        inflight = None
+                urgent_control = bool(controls and controls.report is not None)
+                if controls and session.get('executionProtocol') == 1 and (urgent_control or time.monotonic() - last_control >= control_interval):
+                    payload = controls.payload()
+                    if payload:
+                        response = exchange(connection, {'type': 'controlPoll', 'payload': payload}, 'controlAck')
+                        ack_payload = response.get('payload') or {}
+                        controls.receive(ack_payload, payload)
+                        stage = ack_payload.get('stage')
+                        if stage in ('Running', 'Landing', 'Arming', 'ArmingTest', 'Disarming'):
+                            control_interval = 1.5
+                        else:
+                            control_interval = 5.0 if not ack_payload.get('enabled') else 3.0
+                    last_control = time.monotonic()
         except GatewayWaiting as error:
             print(str(error), flush=True)
             stop.wait(min(retry_delay, 30))
@@ -338,10 +347,26 @@ def forward(endpoint, session, pending, stop, failures, controls=None):
                 connection.close()
 
 
+def is_local_sitl_device(device):
+    match = re.fullmatch(r'(?:tcp|udpin):(127\.0\.0\.1|localhost):([0-9]{1,5})', device, re.IGNORECASE)
+    return bool(match and 1 <= int(match.group(2)) <= 65535)
+
+
+def validate_device(device):
+    if device.startswith('udpin:'):
+        return device
+    if device.startswith('/dev/') or re.fullmatch(r'(?:\\\\\.\\)?COM[0-9]+', device, re.IGNORECASE):
+        return device
+    match = re.fullmatch(r'tcp:(127\.0\.0\.1|localhost):([0-9]{1,5})', device, re.IGNORECASE)
+    if match and 1 <= int(match.group(2)) <= 65535:
+        return device
+    raise GatewayError('Use udpin:HOST:PORT, tcp:127.0.0.1:PORT (local SITL), /dev/ttyUSB0 or COM3; telemetry log files are not live devices.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--server', '--api', dest='server', required=True, help='Backend HTTPS/WSS origin')
-    parser.add_argument('--device', required=True, help='udpin:127.0.0.1:14550, COM3 or /dev/ttyUSB0')
+    parser.add_argument('--device', required=True, help='udpin:127.0.0.1:14550, tcp:127.0.0.1:5762, COM3 or /dev/ttyUSB0')
     parser.add_argument('--baud', type=int, default=57600)
     parser.add_argument('--system-id', type=int, required=True)
     parser.add_argument('--component-id', type=int, default=1)
@@ -352,6 +377,7 @@ def main():
     parser.add_argument('--pair-only', action='store_true', help='Save a paired session and exit without forwarding')
     parser.add_argument('--service', action='store_true', help='Never prompt interactively; wait for a saved session')
     parser.add_argument('--enable-flight-control', action='store_true', help='Experimental: enable FC mission upload and pilot-authorized commands after SITL/failsafe validation')
+    parser.add_argument('--allow-sitl-firmware', action='store_true', help='Local SITL only (127.0.0.1/localhost tcp/udpin): allow ArduCopter 4.7.x/4.8.x SITL firmware; real FC remains locked to 4.7.1')
     parser.add_argument('--pair-code-stdin', action='store_true', help='Read pairing code from stdin for automated integration tests')
     parser.add_argument('--allow-insecure-websocket', '--allow-insecure-http', dest='allow_insecure_websocket', action='store_true')
     args = parser.parse_args()
@@ -363,8 +389,9 @@ def main():
     endpoint = websocket_endpoint(args.server, args.allow_insecure_websocket)
     if not 1 <= args.system_id <= 255 or not 1 <= args.component_id <= 255 or args.baud <= 0:
         raise GatewayError('Use valid MAVLink system/component IDs and baud rate.')
-    if not args.device.startswith('udpin:') and not (args.device.startswith('/dev/') or re.fullmatch(r'(?:\\\\\.\\)?COM[0-9]+', args.device, re.IGNORECASE)):
-        raise GatewayError('Use udpin:HOST:PORT, /dev/ttyUSB0 or COM3; telemetry log files are not live devices.')
+    validate_device(args.device)
+    if args.allow_sitl_firmware and not is_local_sitl_device(args.device):
+        raise GatewayError('--allow-sitl-firmware is restricted to local SITL endpoints (127.0.0.1/localhost). Real flight controllers require ArduCopter 4.7.1.')
     os.environ.setdefault('MAVLINK20', '1')
     from pymavlink import mavutil
     link = mavutil.mavlink_connection(args.device, baud=args.baud, autoreconnect=True, source_system=250, source_component=190)
@@ -399,7 +426,7 @@ def main():
     print('Gateway paired. Listening for autopilot %s/%s on %s. Flight control: %s.' % (args.system_id, args.component_id, args.device, 'EXPERIMENTAL OPT-IN' if args.enable_flight_control else 'disabled'))
     stop, pending, failures = threading.Event(), queue.Queue(maxsize=1), []
     controls = ControlBridge()
-    flight = FlightControl(args.system_id, args.component_id, controls, args.enable_flight_control)
+    flight = FlightControl(args.system_id, args.component_id, controls, args.enable_flight_control, allow_sitl_firmware=args.allow_sitl_firmware)
     worker = threading.Thread(target=forward, args=(endpoint, session, pending, stop, failures, controls), daemon=True)
     worker.start()
     streams_requested = False
@@ -416,7 +443,7 @@ def main():
                     if read_identity(link, args.system_id, args.component_id, mavutil) != identity:
                         raise GatewayError('A different physical drone was connected. Telemetry forwarding stopped.')
                     identity_seen = time.monotonic()
-                    flight = FlightControl(args.system_id, args.component_id, controls, args.enable_flight_control)
+                    flight = FlightControl(args.system_id, args.component_id, controls, args.enable_flight_control, allow_sitl_firmware=args.allow_sitl_firmware)
                     controls.reconnect()
                 message = link.recv_match(blocking=True, timeout=.5)
                 if message:
@@ -435,7 +462,9 @@ def main():
                             link.mav.command_long_send(args.system_id, args.component_id, 511,
                                 0, 245, 1000000, 0, 0, 0, 0, 0)  # EXTENDED_SYS_STATE
                             link.mav.command_long_send(args.system_id, args.component_id, 512,
-                                0, 242, 0, 0, 0, 0, 0, 0)  # HOME_POSITION may be event-only.
+                                0, 242, 0, 0, 0, 0, 0, 0)  # HOME_POSITION via MAV_CMD_REQUEST_MESSAGE
+                            link.mav.command_long_send(args.system_id, args.component_id, 410,
+                                0, 0, 0, 0, 0, 0, 0, 0)  # MAV_CMD_GET_HOME_POSITION for ArduCopter 4.3-4.6
                             control_requested = time.monotonic()
                     accepted = state.accept(message, mavutil.mode_string_v10)
                     if accepted and message.get_type() == 'HEARTBEAT' and not streams_requested:
@@ -458,7 +487,12 @@ def main():
                               (terminal_color('GPS ' + status, color), fix, satellite_text, time.monotonic() - seen,
                                'available' if lat is not None else 'unavailable'), flush=True)
                     last_gps_report = time.monotonic()
-                if time.monotonic() - last_sent >= 1 and state.revision != sent_revision and time.monotonic() - identity_seen <= 15:
+                heartbeat_alive = state.heartbeat_at is not None and time.monotonic() - state.heartbeat_at <= 5
+                due_sample = state.revision != sent_revision or (heartbeat_alive and time.monotonic() - last_sent >= 3)
+                if time.monotonic() - last_sent >= 1 and due_sample and time.monotonic() - identity_seen <= 30:
+                    if state.revision == sent_revision:
+                        state.observed_at = dt.datetime.now(dt.timezone.utc).isoformat()
+                        state.source_event = str(uuid.uuid4())
                     sample = state.sample(session)
                     if sample is not None:
                         entry = (str(uuid.uuid4()), sample, time.monotonic())
@@ -474,7 +508,10 @@ def main():
             except (OSError, IOError) as error:
                 print('MAVLink link unavailable; reconnecting.')
                 if link:
-                    link.close()
+                    try:
+                        link.close()
+                    except Exception:
+                        pass
                 link = None
                 streams_requested = False
                 state = TelemetryState(args.system_id, args.component_id)
@@ -484,7 +521,10 @@ def main():
     finally:
         stop.set()
         if link:
-            link.close()
+            try:
+                link.close()
+            except Exception:
+                pass
         worker.join(timeout=10)
     if failures:
         raise GatewayError(failures[0])

@@ -62,13 +62,35 @@ def check(token, account, worker, call=request):
     print('Read-only preflight passed. Deployment still requires Workers write permissions and Workers Routes/Edit for the custom-domain zone.')
 
 
+def export_firebase(token, account, worker, destination, call=request):
+    response = call(f'/accounts/{account}/workers/scripts/{worker}/settings', token)
+    if not succeeded(response):
+        raise PreflightError(f'Cannot read Firebase Web settings for {worker} (HTTP {response[0]}).')
+    bindings = {b['name']: b.get('text') for b in response[1]['result']['bindings']
+                if b.get('type') == 'plain_text'}
+    lines = []
+    for suffix in ('API_KEY', 'AUTH_DOMAIN', 'PROJECT_ID', 'APP_ID', 'STORAGE_BUCKET', 'MESSAGING_SENDER_ID'):
+        name = 'NEXT_PUBLIC_FIREBASE_' + suffix
+        value = bindings.get(name)
+        if not value and suffix in ('STORAGE_BUCKET', 'MESSAGING_SENDER_ID'):
+            continue
+        if not value or not re.fullmatch(r'[A-Za-z0-9._:-]+', value):
+            raise PreflightError(f'Missing or invalid Cloudflare text variable {name}.')
+        lines.append(f'{name}={value}\n')
+    with open(destination, 'a', encoding='utf-8') as output:
+        output.writelines(lines)
+
+
 def main():
     config = (Path(__file__).resolve().parents[2] / 'fe/cloudflare.config.ts').read_text()
     account = re.search(r'accountId:\s*"([a-f0-9]{32})"', config)
     worker = re.search(r'name:\s*"([a-zA-Z0-9_-]+)"', config)
     if not account or not worker:
         raise PreflightError('Cannot determine the Worker/account from fe/cloudflare.config.ts. Review the deployment target.')
-    check(os.environ.get('CLOUDFLARE_API_TOKEN', ''), account[1], worker[1])
+    token = os.environ.get('CLOUDFLARE_API_TOKEN', '')
+    check(token, account[1], worker[1])
+    if '--export-firebase' in sys.argv[1:]:
+        export_firebase(token, account[1], worker[1], os.environ['GITHUB_ENV'])
 
 
 if __name__ == '__main__':

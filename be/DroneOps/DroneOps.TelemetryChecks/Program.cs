@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using DroneOps.Application.DTOs.Request.Telemetry;
+using DroneOps.Application.Interfaces.Telemetry;
 using DroneOps.Application.DTOs.Response.Telemetry;
 using DroneOps.Persistence.Interfaces;
 using Microsoft.AspNetCore.RateLimiting;
@@ -97,6 +98,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     db.Users.Add(new User { Id = pilotId, FullName = "Fixture Pilot", Email = "pilot@fixture.test", PasswordHash = "fixture", CreatedAt = DateTimeOffset.UtcNow });
+    db.Pilots.Add(new Pilot { Id = pilotId, UserId = pilotId });
     db.UAVs.AddRange(
         new UAV { Id = fixtureUavId, PilotId = pilotId, Code = "SIM-001", Name = "Single drone fixture", MaxSpeedKmh = 90, Status = "Active", CreatedAt = DateTimeOffset.UtcNow },
         new UAV { Id = otherUavId, PilotId = pilotId, Code = "SIM-002", Name = "Wrong mapping fixture", Status = "Active", CreatedAt = DateTimeOffset.UtcNow });
@@ -143,9 +145,11 @@ using (var reconnected = sharedSnapshots.Subscribe(missionId))
     Check(!ReferenceEquals(previousSnapshot, await reconnected.ReadAsync(default)), "last SSE disconnect releases cached mission state");
 
 var scheduled = DateTimeOffset.UtcNow.AddMinutes(10);
-Check(!MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(-5).AddTicks(-1), scheduled, scheduled.AddMinutes(30)), "automatic confirmation rejects times before T-5");
-Check(MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(-5), scheduled, scheduled.AddMinutes(30)), "automatic confirmation opens exactly at T-5");
-Check(!MissionAutomationService.InConfirmationWindow(scheduled, scheduled, scheduled.AddMinutes(30)), "confirmation closes at the scheduled start");
+Check(MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(-5).AddTicks(-1), scheduled, scheduled.AddMinutes(30)), "automatic confirmation allows pilot-initiated early start before T-5");
+Check(!MissionAutomationService.InReminderWindow(scheduled.AddMinutes(-5).AddTicks(-1), scheduled, scheduled.AddMinutes(30)), "automatic reminders reject times before T-5");
+Check(MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(-5), scheduled, scheduled.AddMinutes(30)), "automatic confirmation remains open at T-5");
+Check(MissionAutomationService.InConfirmationWindow(scheduled, scheduled, scheduled.AddMinutes(30)), "confirmation remains open at the scheduled start");
+Check(MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(30).AddTicks(-1), scheduled, scheduled.AddMinutes(30)), "late confirmation remains available until the planned end");
 Check(!MissionAutomationService.InConfirmationWindow(scheduled.AddMinutes(30), scheduled, scheduled.AddMinutes(30)), "confirmation closes exactly at mission end");
 var reviewedPlan = new Mission { Id = Guid.NewGuid(), CreatedBy = Guid.NewGuid(), Name = "Review fingerprint" };
 var manualHash = DroneOps.Application.Validators.Missions.MissionValidationService.Hash(reviewedPlan);
@@ -415,6 +419,173 @@ try
     await using(var scope=app.Services.CreateAsyncScope())
         Check(await scope.ServiceProvider.GetRequiredService<AppDbContext>().Incidents.CountAsync(i=>i.MissionId==fenceMissionId)==1,"ended mission does not generate a new fence incident");
 
+    // Automatic mission early flight geofence breach + route deviation severity tiers & recovery.
+    var routeDevMissionId = Guid.NewGuid();
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Missions.Add(new Mission
+        {
+            Id = routeDevMissionId, CreatedBy = pilotId, UAVId = fixtureUavId, Name = "Auto geofence & deviation check",
+            Status = "InProgress", AutomaticFlightRequested = true,
+            // StartTime in the future (early flight) to verify early InProgress flights still raise incidents.
+            StartTime = DateTime.UtcNow.AddMinutes(10), EndTime = DateTime.UtcNow.AddMinutes(40), CreatedAt = DateTime.UtcNow,
+            Waypoints =
+            [
+                new Waypoint
+                {
+                    Id = Guid.NewGuid(), MissionId = routeDevMissionId, SequenceOrder = 1,
+                    Latitude = 10.840000m, Longitude = 106.770000m, Altitude = 20, ActionType = "TakeOff",
+                    Navigation = new(MissionFences: [new MissionFence("auto-circle", "Circle", Center: new(10.841000m, 106.770000m), RadiusMeters: 200)])
+                },
+                new Waypoint
+                {
+                    Id = Guid.NewGuid(), MissionId = routeDevMissionId, SequenceOrder = 2,
+                    Latitude = 10.842000m, Longitude = 106.770000m, Altitude = 20, ActionType = "Land"
+                }
+            ]
+        });
+        await db.SaveChangesAsync();
+    }
+    var devAt = DateTimeOffset.UtcNow.AddSeconds(-8); var devSeq = 0;
+    async Task DevSample(decimal lat, decimal lon)
+    {
+        devSeq++;
+        var res = await client.SendAsync(Ingest("route-dev-" + devSeq, new IngestTelemetrySampleRequest
+        {
+            SourceId = "fence-source", UavId = fixtureUavId, MissionId = routeDevMissionId,
+            SourceTimestamp = devAt.AddMilliseconds(devSeq * 300),
+            Latitude = lat, Longitude = lon, Armed = true, BatteryPercent = 80, AltitudeMeters = 20, GroundSpeedMetersPerSecond = 3
+        }));
+        Check(res.IsSuccessStatusCode, "route deviation telemetry accepted");
+    }
+    // 1) < 10m deviation (~5.5m) -> no RouteDeviation incident
+    await DevSample(10.841000m, 106.770050m);
+    await DevSample(10.841000m, 106.770050m);
+    await using (var scope = app.Services.CreateAsyncScope())
+        Check(!await scope.ServiceProvider.GetRequiredService<AppDbContext>().Incidents.AnyAsync(i => i.MissionId == routeDevMissionId && i.Type == "RouteDeviation"),
+            "deviation < 10m does not raise RouteDeviation incident");
+    // 2) ~16.4m deviation -> raises Low severity RouteDeviation
+    await DevSample(10.841000m, 106.770150m);
+    await DevSample(10.841000m, 106.770150m);
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var inc = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Incidents.SingleOrDefaultAsync(i => i.MissionId == routeDevMissionId && i.Type == "RouteDeviation");
+        Check(inc != null && inc.Severity == "Low", "deviation ~16m raises Low severity RouteDeviation incident");
+    }
+    // 3) ~250m deviation (also outside 200m circle fence!) -> escalates RouteDeviation to Critical AND raises GeofenceBreach for automatic flight
+    await DevSample(10.841000m, 106.772300m);
+    await DevSample(10.841000m, 106.772300m);
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var devInc = await db.Incidents.SingleOrDefaultAsync(i => i.MissionId == routeDevMissionId && i.Type == "RouteDeviation");
+        var fenceInc = await db.Incidents.SingleOrDefaultAsync(i => i.MissionId == routeDevMissionId && i.Type == "GeofenceBreach");
+        Check(devInc != null && devInc.Severity == "Critical", "large deviation >= 100m escalates RouteDeviation to Critical (urgent)");
+        Check(fenceInc != null, "automatic early flight outside mission fence raises GeofenceBreach incident");
+    }
+    // 4) Return to route (< 10m and inside fence) -> recovers both
+    await DevSample(10.841000m, 106.770000m);
+    await DevSample(10.841000m, 106.770000m);
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Check(await db.Incidents.AnyAsync(i => i.MissionId == routeDevMissionId && i.Type == "RouteDeviation" && i.RecoveredAt != null),
+            "returning within 10m recovers RouteDeviation incident");
+        Check(await db.Incidents.AnyAsync(i => i.MissionId == routeDevMissionId && i.Type == "GeofenceBreach" && i.RecoveredAt != null),
+            "returning inside fence recovers automatic flight GeofenceBreach incident");
+    }
+
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(pilotId,"uav_operator"));
+    var standalone = await client.PostAsJsonAsync("/api/drone-connections", new { uavId = otherUavId });
+    Check(standalone.StatusCode == HttpStatusCode.Created, "pilot creates a connection for an aircraft without missions");
+    var uavPairing = (await standalone.Content.ReadFromJsonAsync<DronePairing>())!;
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var service = scope.ServiceProvider.GetRequiredService<IDroneConnectionService>();
+        var credential = await service.PairAsync(new(uavPairing.PairingCode, "Standalone fixture", 1, 1, "UID64-0000000000000002"), default);
+        Check(credential.MissionId == null, "paired credential has no mission scope");
+        var sample = new IngestTelemetrySampleRequest { SourceId = credential.SourceId, UavId = otherUavId, SourceTimestamp = DateTimeOffset.UtcNow, BatteryPercent = 75 };
+        var accepted = await service.SampleAsync(credential.ConnectionId, credential.Token, credential.HardwareIdentity, "standalone", sample, default);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Check(accepted.Accepted && await db.TelemetryRecords.AnyAsync(t => t.SourceId == credential.SourceId && t.MissionId == null), "standalone telemetry persists without a mission");
+        var previewMission = new Mission { Id = Guid.NewGuid(), CreatedBy = pilotId, UAVId = otherUavId, Name = "Live preview", Status = "Approved" };
+        db.Missions.Add(previewMission);
+        // The fixture repository stores connections separately from the EF read model.
+        var fixtureConnections = await scope.ServiceProvider.GetRequiredService<IDroneConnectionRepository>().ListAsync(pilotId, default);
+        var fixtureConnection = fixtureConnections.Single(c => c.Id == credential.ConnectionId);
+        db.DroneConnections.Add(fixtureConnection);
+        await db.SaveChangesAsync();
+        var telemetryReader = scope.ServiceProvider.GetRequiredService<ITelemetryIngestionService>();
+        var preview = await telemetryReader.GetLatestMissionTelemetryAsync(previewMission.Id, pilotId, false);
+        Check(preview?.SnapshotKind == "Assigned UAV" && preview.SourceId == credential.SourceId
+            && preview.BatteryPercent == 75 && preview.Latitude == null && preview.SourceTimestamp == sample.SourceTimestamp
+            && preview.MissionSequence == null && !await db.TelemetryRecords.AnyAsync(t => t.MissionId == previewMission.Id),
+            "approved mission displays assigned UAV telemetry without attributing it to flight history");
+        fixtureConnection.RevokedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        Check((await telemetryReader.GetLatestMissionTelemetryAsync(previewMission.Id, pilotId, false))?.SnapshotKind == "Missing",
+            "revoked standalone gateway cannot supply mission preview");
+        sample.MissionId = missionId;
+        try {
+            await service.SampleAsync(credential.ConnectionId, credential.Token, credential.HardwareIdentity, "wrong-scope", sample, default);
+            throw new Exception("Standalone credential accepted mission telemetry");
+        } catch (UnauthorizedAccessException) { Check(true, "standalone credential cannot claim mission telemetry"); }
+    }
+
+    var evidenceMissionId = Guid.NewGuid();
+    var reportId = Guid.NewGuid();
+    var sampleId = Guid.NewGuid();
+    var missingGpsId = Guid.NewGuid();
+    var sampleAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Missions.Add(new Mission { Id = evidenceMissionId, CreatedBy = pilotId, UAVId = fixtureUavId, Name = "Report evidence fixture", Status = "Completed" });
+        db.TelemetryRecords.AddRange(
+            new TelemetryRecord { Id = sampleId, MissionId = evidenceMissionId, UAVId = fixtureUavId, SourceTimestamp = sampleAt, Latitude = 0, Longitude = 106, Altitude = 0, Speed = 0, BatteryLevel = 0 },
+            new TelemetryRecord { Id = missingGpsId, MissionId = evidenceMissionId, UAVId = fixtureUavId, SourceTimestamp = sampleAt.AddSeconds(1) },
+            new TelemetryRecord { Id = Guid.NewGuid(), MissionId = evidenceMissionId, UAVId = fixtureUavId, SourceTimestamp = sampleAt.AddMinutes(-10), Latitude = 10, Longitude = 106 });
+        db.PostFlightReports.Add(new PostFlightReport { Id = reportId, MissionId = evidenceMissionId, GenerationStatus = "Available", GeneratedAt = sampleAt.AddSeconds(2), CoveredTelemetryFrom = sampleAt, CoveredTelemetryThrough = sampleAt.AddSeconds(1), TelemetryGapThresholdSeconds = 25, TelemetrySampleIds = [sampleId, missingGpsId], TotalTelemetryRecords = 2 });
+        db.FlightCompletionEvents.Add(new FlightCompletionEvent { Id = Guid.NewGuid(), MissionId = evidenceMissionId, UAVId = fixtureUavId, SourceId = "fixture", IdempotencyKey = "report-fixture", EventType = "MISSION_COMPLETED", CompletedAt = sampleAt.AddSeconds(1), IsTrusted = true });
+        await db.SaveChangesAsync();
+    }
+
+    var reportPath = $"/api/flight-history/{evidenceMissionId}/report";
+    var evidencePath = $"{reportPath}/{reportId}/telemetry";
+    client.DefaultRequestHeaders.Authorization = null;
+    Check((await client.GetAsync(evidencePath)).StatusCode == HttpStatusCode.Unauthorized, "report evidence requires authentication over HTTP");
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(Guid.NewGuid(), "uav_operator"));
+    Check((await client.GetAsync(evidencePath)).StatusCode == HttpStatusCode.Forbidden, "an unrelated operator cannot read the report telemetry");
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(pilotId, "uav_operator"));
+    Check((await client.GetAsync($"/api/flight-history/{missionId}/report/{reportId}/telemetry")).StatusCode == HttpStatusCode.NotFound,
+        "a report ID paired to another authorized mission returns 404");
+    var evidence = await Json(await client.GetAsync(evidencePath));
+    var samples = evidence.GetProperty("samples");
+    Check(evidence.GetProperty("reportId").GetGuid() == reportId && evidence.GetProperty("revision").GetInt32() == 1 &&
+          evidence.GetProperty("generationStatus").GetString() == "Available" && evidence.GetProperty("evidenceStatus").GetString() == "Exact" &&
+          evidence.GetProperty("unavailableReason").ValueKind == JsonValueKind.Null && evidence.GetProperty("totalTelemetryRecords").GetInt32() == 2 &&
+          evidence.GetProperty("telemetryGapThresholdSeconds").GetInt32() == 25 && evidence.GetProperty("coveredTelemetryFrom").GetDateTimeOffset() == sampleAt &&
+          evidence.GetProperty("coveredTelemetryThrough").GetDateTimeOffset() == sampleAt.AddSeconds(1) && samples.GetArrayLength() == 2,
+        "owner receives the documented camelCase evidence contract with only revision samples");
+    var measurements = new[] { "latitude", "altitude", "speed", "batteryLevel" };
+    Check(samples[0].GetProperty("recordedAt").GetDateTimeOffset() == sampleAt && samples[0].GetProperty("trackSegmentIndex").GetInt32() == 0 &&
+          measurements.All(field => samples[0].GetProperty(field).GetDecimal() == 0) &&
+          measurements.Append("longitude").All(field => samples[1].GetProperty(field).ValueKind == JsonValueKind.Null) &&
+          !samples[1].TryGetProperty("trackSegmentIndex", out _), "wire contract preserves zero values, null measurements and optional GPS segment index");
+    var regeneratePath = $"/api/flight-history/{evidenceMissionId}/regenerate";
+    Check((await client.PostAsJsonAsync(regeneratePath, new { reason = "Fixture" })).StatusCode == HttpStatusCode.Forbidden,
+        "the operator owner cannot regenerate a report");
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(managerId, "operation_manager"));
+    Check((await client.GetAsync(evidencePath)).StatusCode == HttpStatusCode.OK, "manager can read a report outside personal ownership");
+    using var regeneration = await client.PostAsJsonAsync(regeneratePath, new { reason = "Fixture" });
+    Check(regeneration.StatusCode == HttpStatusCode.Accepted, "manager can regenerate a report");
+    var newReportId = (await Json(regeneration)).GetProperty("data").GetProperty("reportId").GetGuid();
+    var pendingEvidence = await Json(await client.GetAsync($"{reportPath}/{newReportId}/telemetry"));
+    Check(pendingEvidence.GetProperty("evidenceStatus").GetString() == "Unavailable" &&
+          pendingEvidence.GetProperty("unavailableReason").GetString() == "ReportNotReady" && pendingEvidence.GetProperty("samples").GetArrayLength() == 0,
+        "queued revision never falls back to another revision or mission-wide telemetry");
+
     if (args.Length == 2 && args[0] == "--gateway")
     {
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(pilotId,"uav_operator"));
@@ -434,7 +605,7 @@ try
         var gatewayLatest=await Json(await client.GetAsync($"/api/missions/{missionId}/telemetry/latest"));
         Check(gatewayLatest.GetProperty("latitude").GetDecimal()==11.35m&&gatewayLatest.GetProperty("groundSpeedMetersPerSecond").GetDecimal()==5m,"gateway measurements reach latest API with converted units");
         var sessions=(await client.GetFromJsonAsync<List<DroneConnectionView>>("/api/drone-connections"))!;
-        Check(sessions.Single().Status=="ReceivingTelemetry","session API reports drone samples separately from gateway online");
+        Check(sessions.Single(s => s.Id == pairing.Connection.Id).Status=="ReceivingTelemetry","session API reports drone samples separately from gateway online");
         using var gatewayStreamTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(8));
         using var gatewayStream=await client.GetAsync($"/api/live/stream?missionId={missionId}",HttpCompletionOption.ResponseHeadersRead,gatewayStreamTimeout.Token);
         gatewayStream.EnsureSuccessStatusCode();
@@ -445,7 +616,7 @@ try
         Check((await client.DeleteAsync($"/api/drone-connections/{pairing.Connection.Id}")).StatusCode==HttpStatusCode.NoContent,"pilot can revoke gateway over HTTP");
         // The loopback suite uses InMemory EF and a repository test double, not PostgreSQL.
         var retained=(await client.GetFromJsonAsync<List<DroneBindingView>>("/api/drone-connections/aircraft"))!;
-        Check(retained.Single().HardwareIdentity=="UID64-00000000075BCD15","physical hardware binding survives disconnect");
+        Check(retained.Single(b => b.UavId == fixtureUavId).HardwareIdentity=="UID64-00000000075BCD15","physical hardware binding survives disconnect");
         // Wrong-hardware and duplicate-registry pairing are covered at the service boundary in AuthChecks;
         // this loopback section verifies the real WebSocket transport and MAVLink framing.
         await using(var modelScope=app.Services.CreateAsyncScope())

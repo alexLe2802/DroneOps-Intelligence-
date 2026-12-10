@@ -6,14 +6,40 @@ using DroneOps.Persistence;
 using DroneOps.Persistence.Data;
 using DroneOps.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 internal static class PostFlightPostgresChecks
 {
+    internal static async Task RunIsolatedAsync()
+    {
+        if (Environment.GetEnvironmentVariable("DRONEOPS_CI_ISOLATED") != "true")
+            throw new InvalidOperationException("Disposable PostgreSQL isolation must be explicit.");
+        var settings = Environment.GetEnvironmentVariable("DRONEOPS_CI_POSTGRES")
+            ?? throw new InvalidOperationException("DRONEOPS_CI_POSTGRES is required.");
+        var database = Environment.GetEnvironmentVariable("DRONEOPS_CI_DATABASE") ?? "droneops_ci_app";
+        var connection = new NpgsqlConnectionStringBuilder(settings) { Database = database };
+        if (connection.Host is not ("127.0.0.1" or "localhost" or "::1") ||
+            !database.StartsWith("droneops_ci_", StringComparison.Ordinal) ||
+            database.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_'))
+            throw new InvalidOperationException("Use an initialized disposable droneops_ci_* database on loopback.");
+
+        await using var source = NpgsqlDataSource.Create(connection.ConnectionString);
+        await RunAsync(source);
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(source).Options;
+        await using var db = new AppDbContext(options);
+        await PostFlightCoverageChecks.RunAsync(db);
+    }
+
     public static async Task RunAsync(string root)
     {
         var settings=JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root,"be/DroneOps/DroneOps.API/appsettings.Local.json")));
         var connection=settings.RootElement.GetProperty("ConnectionStrings").GetProperty("DefaultConnection").GetString()!;
         await using var source=PostgresDataSourceFactory.Create(connection);
+        await RunAsync(source);
+    }
+
+    internal static async Task RunAsync(NpgsqlDataSource source)
+    {
         await PostFlightSchema.CheckAsync(source);
         var options=new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(source,o=>o.EnableRetryOnFailure()).Options;
         await using var db=new AppDbContext(options);
@@ -145,8 +171,11 @@ internal static class PostFlightPostgresChecks
                   && winnerEvidence.GetProperty("suppliedEvidence").GetString()=="{\"fixture\":true}",
                 "atomic execution snapshot and supplied trusted evidence are retained");
             await Denied(()=>service.GetReportByMissionIdAsync(concurrentMission,outsider,false),"report authorization rejects an out-of-scope operator");
+            var originalEvidence = await service.GetReportTelemetryEvidenceAsync(concurrentMission, available.Id, owner, false);
+            Check(originalEvidence.EvidenceStatus == "Exact" && originalEvidence.TotalTelemetryRecords == 2 &&
+                  originalEvidence.Samples.Count == 2, "PostgreSQL stores and resolves exact report telemetry membership");
 
-            var late=Sample(concurrentMission,60);late.ReceivedAt=available.GeneratedAt!.Value.AddSeconds(1);db.TelemetryRecords.Add(late);
+            var late=Sample(concurrentMission,60);late.ReceivedAt=available.GeneratedAt!.Value.AddSeconds(-1);db.TelemetryRecords.Add(late);
             await db.SaveChangesAsync();db.ChangeTracker.Clear();
             await service.ProcessQueuedReportsAsync();
             Check(await db.PostFlightReports.Where(x=>x.MissionId==concurrentMission&&x.IsCurrent).Select(x=>x.GenerationStatus).SingleAsync()=="Outdated",
@@ -156,6 +185,23 @@ internal static class PostFlightPostgresChecks
             var revisions=await db.PostFlightReports.AsNoTracking().Where(x=>x.MissionId==concurrentMission).OrderBy(x=>x.Revision).ToListAsync();
             Check(revisions.Count==2&&!revisions[0].IsCurrent&&revisions[1].IsCurrent&&revisions[1].Revision==2,
                 "regeneration creates a new revision and preserves the old report");
+            var oldEvidence = await service.GetReportTelemetryEvidenceAsync(concurrentMission, revisions[0].Id, owner, false);
+            var newEvidence = await service.GetReportTelemetryEvidenceAsync(concurrentMission, revisions[1].Id, outsider, true);
+            Check(oldEvidence.EvidenceStatus == "Exact" && oldEvidence.Samples.Count == 2 &&
+                  newEvidence.EvidenceStatus == "Exact" && newEvidence.Samples.Count == 3 &&
+                  newEvidence.GenerationStatus == "Available", "a delayed commit only enters the regenerated revision");
+
+            await using (var firstWriter = new AppDbContext(options))
+            await using (var secondWriter = new AppDbContext(options))
+            {
+                var first = await firstWriter.PostFlightReports.SingleAsync(x => x.Id == revisions[1].Id);
+                var second = await secondWriter.PostFlightReports.SingleAsync(x => x.Id == revisions[1].Id);
+                first.GenerationStartedAt = first.GenerationStartedAt!.Value.AddSeconds(1);
+                second.GenerationStartedAt = second.GenerationStartedAt!.Value.AddSeconds(2);
+                Check(await new PostFlightRepository(firstWriter).TrySaveReportGenerationAsync(first) &&
+                      !await new PostFlightRepository(secondWriter).TrySaveReportGenerationAsync(second),
+                    "a stale generation writer cannot replace a revision saved by another context");
+            }
 
             await service.RecordTrustedCompletionAsync("failure-completion",new(){MissionId=failureMission,UavId=uav,SourceId="trusted-lifecycle-fixture",EventType="FLIGHT_COMPLETED",CompletedAt=completedAt,Evidence="no telemetry fixture"});
             await service.ProcessQueuedReportsAsync();

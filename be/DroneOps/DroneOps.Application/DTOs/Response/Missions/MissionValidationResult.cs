@@ -37,6 +37,8 @@ public sealed class WeatherAdvisory
     public DateTimeOffset GeneratedAt { get; set; } =
         DateTimeOffset.UtcNow;
 
+    public DateTimeOffset? NextRefreshAt { get; set; }
+
     public DateTimeOffset ExpiresAt { get; set; } =
         DateTimeOffset.UtcNow.AddMinutes(10);
 
@@ -112,6 +114,11 @@ public sealed class WaypointWeather
      * true: điểm được tạo thêm dọc segment
      */
     public bool IsRouteSample { get; set; }
+
+    /*
+     * true: điểm thuộc chặng bay quay về điểm cất cánh (Return / RTL)
+     */
+    public bool IsReturnLeg { get; set; }
 
     public int SampleOrder { get; set; }
 

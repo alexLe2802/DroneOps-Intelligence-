@@ -9,8 +9,8 @@ using DroneOps.Application.Interfaces.Notifications;
 
 public sealed class CommunicationLossMonitor : BackgroundService
 {
-    private static readonly string[] ActiveMissionStatuses =
-        ["Approved", "In Progress", "InProgress", "Active", "Flying", "Executing"];
+    private static readonly string[] ExecutingMissionStatuses =
+        ["In Progress", "InProgress", "Active", "Flying", "Executing"];
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IOptionsMonitor<TelemetryMonitoringOptions> _options;
@@ -67,9 +67,11 @@ public sealed class CommunicationLossMonitor : BackgroundService
             .Select(r => r.SettingsJson).FirstOrDefaultAsync(cancellationToken);
         var options = revision == null ? _options.CurrentValue : JsonSerializer.Deserialize<TelemetryMonitoringOptions>(revision)!;
         var cutoff = DateTimeOffset.UtcNow.AddSeconds(-Math.Max(1, options.CommunicationLossSeconds));
+        var sourceCutoff = cutoff.AddSeconds(-30);
 
+        // Look for running missions where both gateway updates and telemetry have stopped.
         var candidates = await context.Missions
-            .Where(m => ActiveMissionStatuses.Contains(m.Status))
+            .Where(m => ExecutingMissionStatuses.Contains(m.Status))
             .Select(m => new
             {
                 Mission = m,
@@ -81,8 +83,9 @@ public sealed class CommunicationLossMonitor : BackgroundService
                     .OrderByDescending(t => t.SourceTimestamp).ThenByDescending(t => t.ReceivedAt)
                     .FirstOrDefault()
             })
-            .Where(x => x.Latest != null && (x.Latest.ReceivedAt < cutoff || x.Latest.SourceTimestamp < cutoff)
-                || x.Latest == null && x.Connection != null && x.Connection.PairedAt < cutoff)
+            .Where(x => (x.Connection == null || x.Connection.LastGatewayAt < cutoff)
+                && (x.Latest != null && (x.Latest.ReceivedAt < cutoff || x.Latest.SourceTimestamp < sourceCutoff)
+                || x.Latest == null && x.Connection != null && x.Connection.PairedAt < cutoff))
             .ToListAsync(cancellationToken);
 
         var raisedIncidents = new List<(Guid IncidentId, Guid PilotUserId)>();
@@ -109,6 +112,7 @@ public sealed class CommunicationLossMonitor : BackgroundService
                 Type = "CommunicationLoss",
                 Severity = "Critical",
                 Status = "Open",
+                // Use the last known GPS reading as evidence and leave missing coordinates empty.
                 Latitude = latest?.Latitude,
                 Longitude = latest?.Longitude,
                 Evidence = JsonSerializer.Serialize(new

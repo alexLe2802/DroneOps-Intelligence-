@@ -1,7 +1,10 @@
 "use client";
 
+import RegistrationTemplatePicker from "@/app/registration-template-picker";
+
 import { ApiError } from "@/lib/auth/client";
 import Link from "next/link";
+import { readRegistryFile } from "@/lib/portal/registry-file";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -10,7 +13,7 @@ import type { AssignedUav, CreateUavRequest } from "@/lib/portal/types";
 import { optionalNumber, uavSpecificationError } from "@/lib/uav-specification";
 import { uavImageFileError } from "@/lib/uav-image-file";
 
-type UavFormValue = Record<Exclude<keyof CreateUavRequest, "purchaseDate">, string>;
+type UavFormValue = Record<Exclude<keyof CreateUavRequest, "purchaseDate" | "manufacturerDocument" | "manufacturerDocumentId">, string>;
 
 function initialValue(aircraft?: AssignedUav): UavFormValue {
   const value = (item: string | number | null | undefined) => item == null ? "" : String(item);
@@ -20,9 +23,7 @@ function initialValue(aircraft?: AssignedUav): UavFormValue {
     manufacturer: aircraft?.manufacturer ?? "",
     model: aircraft?.model ?? "",
     serialNumber: aircraft?.serialNumber ?? "",
-    emptyWeightKg: value(aircraft?.emptyWeightKg),
-    maxTakeoffWeightKg: value(aircraft?.maxTakeoffWeightKg),
-    maxPayloadKg: value(aircraft?.maxPayloadKg),
+    weightKg: value(aircraft?.weightKg),
     batteryType: aircraft?.batteryType ?? "",
     batteryCapacityMah: value(aircraft?.batteryCapacityMah),
     batteryVoltage: value(aircraft?.batteryVoltage),
@@ -38,6 +39,7 @@ function initialValue(aircraft?: AssignedUav): UavFormValue {
 
 export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
   const pending = useRef(false);
+  const [manufacturerFile, setManufacturerFile] = useState<File | null>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const [form, setForm] = useState(() => initialValue(aircraft));
@@ -79,9 +81,7 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
       manufacturer: form.manufacturer.trim() || null,
       model: form.model.trim() || null,
       serialNumber: form.serialNumber.trim() || null,
-      emptyWeightKg: optionalNumber(form.emptyWeightKg),
-      maxTakeoffWeightKg: optionalNumber(form.maxTakeoffWeightKg),
-      maxPayloadKg: optionalNumber(form.maxPayloadKg),
+      weightKg: optionalNumber(form.weightKg),
       batteryType: form.batteryType.trim() || null,
       batteryCapacityMah: optionalNumber(form.batteryCapacityMah),
       batteryVoltage: optionalNumber(form.batteryVoltage),
@@ -90,7 +90,7 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
       maxFlightTimeMinutes: optionalNumber(form.maxFlightTimeMinutes),
       maxRangeKm: optionalNumber(form.maxRangeKm),
       maxSpeedKmh: optionalNumber(form.maxSpeedKmh),
-      maxWindSpeedMps: optionalNumber(form.maxWindSpeedMps),
+      maxWindSpeedMps: optionalNumber(form.maxWindSpeedMps) ?? 8.5,
       maxOperatingAltitudeMeters: optionalNumber(form.maxOperatingAltitudeMeters),
       purchaseDate: aircraft?.purchaseDate ?? null,
     };
@@ -118,12 +118,38 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
     setError("");
     try {
       let id: string;
-      let submitted: "create" | "update";
+      let submitted: "create" | "update" | null;
+      if (manufacturerFile) request.manufacturerDocument = await readRegistryFile(manufacturerFile);
       if (aircraft) {
-        await updateAssignedUav(aircraft.id, { ...request, expectedVersion: aircraft.registryVersion });
         id = aircraft.id;
-        submitted = "update";
+        const approvedRequest: CreateUavRequest = {
+          code: aircraft.code.trim().toUpperCase(),
+          name: aircraft.name.trim(),
+          manufacturer: aircraft.manufacturer?.trim() || null,
+          model: aircraft.model?.trim() || null,
+          serialNumber: aircraft.serialNumber?.trim() || null,
+          weightKg: aircraft.weightKg,
+          batteryType: aircraft.batteryType?.trim() || null,
+          batteryCapacityMah: aircraft.batteryCapacityMah,
+          batteryVoltage: aircraft.batteryVoltage,
+          batteryMaxVoltage: aircraft.batteryMaxVoltage,
+          batteryCellCount: aircraft.batteryCellCount,
+          maxFlightTimeMinutes: aircraft.maxFlightTimeMinutes,
+          maxRangeKm: aircraft.maxRangeKm,
+          maxSpeedKmh: aircraft.maxSpeedKmh,
+          maxWindSpeedMps: aircraft.maxWindSpeedMps,
+          maxOperatingAltitudeMeters: aircraft.maxOperatingAltitudeMeters,
+          purchaseDate: aircraft.purchaseDate ?? null,
+        };
+        const registryChanged = JSON.stringify(request) !== JSON.stringify(approvedRequest);
+        if (registryChanged) {
+          await updateAssignedUav(aircraft.id, { ...request, expectedVersion: aircraft.registryVersion });
+          submitted = "update";
+        } else {
+          submitted = null;
+        }
       } else {
+        if (!manufacturerFile) throw new Error("Attach the manufacturer documentation for this aircraft.");
         const result = await createUav(request);
         id = result.id;
         submitted = "create";
@@ -134,10 +160,11 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
         try { await uploadUavImage(id, imageFile); }
         catch (reason) {
           imageUploadFailed = true;
-          imageUploadMessage = reason instanceof Error ? reason.message : "The image upload failed before AI review started.";
+          imageUploadMessage = reason instanceof Error ? reason.message : "The UAV image upload failed. The previous image was kept.";
         }
       }
-      const detailQuery = new URLSearchParams({ submitted });
+      const detailQuery = new URLSearchParams();
+      if (submitted) detailQuery.set("submitted", submitted);
       if (imageUploadFailed) {
         detailQuery.set("imageUpload", "failed");
         detailQuery.set("imageUploadMessage", imageUploadMessage);
@@ -169,43 +196,46 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
       {aircraft?.hasPendingProposal && <p role="status">A proposal is awaiting review. Wait for the Manager decision before submitting another change.</p>}
       <fieldset className="uav-form-fields" disabled={saving || stale || aircraft?.hasPendingProposal}>
         <legend className="sr-only">Aircraft details</legend>
+        {!aircraft && <RegistrationTemplatePicker kind="uav" onApply={values => setForm(current => ({ ...current, ...values }))} />}
 
         <section className="uav-form-section">
           <header><span>01</span><div><h2>Aircraft identity</h2><p>Registration and manufacturer information.</p></div></header>
+          <label>{aircraft ? "Replace manufacturer documentation" : "Manufacturer documentation"}
+            <input className="droneops-file-picker" type="file" required={!aircraft} accept=".pdf,application/pdf" aria-describedby="manufacturer-pdf-hint" onChange={e => setManufacturerFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <small id="manufacturer-pdf-hint" className="uav-document-hint">Scan all pages into one PDF, up to 2 MB.</small>
           <div className="uav-form-grid">
-            <label>UAV CODE<input value={form.code} onChange={event => set("code", event.target.value)} placeholder="UAV-08" minLength={2} maxLength={50} required /></label>
-            <label>UAV NAME<input value={form.name} onChange={event => set("name", event.target.value)} placeholder="South Survey Two" minLength={2} maxLength={100} required /></label>
-            <label>MANUFACTURER<input value={form.manufacturer} onChange={event => set("manufacturer", event.target.value)} placeholder="DJI" maxLength={100} /></label>
-            <label>MODEL<input value={form.model} onChange={event => set("model", event.target.value)} placeholder="Matrice 350 RTK" maxLength={100} /></label>
-            <label className="uav-form-wide">SERIAL NUMBER<input value={form.serialNumber} onChange={event => set("serialNumber", event.target.value)} placeholder="SN-2026-0001" maxLength={100} /></label>
+            <label>UAV CODE<input name="code" value={form.code} onChange={event => set("code", event.target.value)} placeholder="UAV-08" minLength={2} maxLength={50} required /></label>
+            <label>UAV NAME<input name="name" value={form.name} onChange={event => set("name", event.target.value)} placeholder="South Survey Two" minLength={2} maxLength={100} required /></label>
+            <label>MANUFACTURER<input name="manufacturer" value={form.manufacturer} onChange={event => set("manufacturer", event.target.value)} placeholder="DJI" maxLength={100} /></label>
+            <label>MODEL<input name="model" value={form.model} onChange={event => set("model", event.target.value)} placeholder="Matrice 350 RTK" maxLength={100} /></label>
+            <label className="uav-form-wide">SERIAL NUMBER<input name="serialNumber" value={form.serialNumber} onChange={event => set("serialNumber", event.target.value)} placeholder="SN-2026-0001" maxLength={100} /></label>
           </div>
         </section>
 
         <section className="uav-form-section">
           <header><span>02</span><div><h2>Physical specifications</h2><p>Weight values are measured in kilograms.</p></div></header>
           <div className="uav-form-grid uav-form-grid-three">
-            <label>EMPTY WEIGHT (KG)<input type="number" value={form.emptyWeightKg} onChange={event => set("emptyWeightKg", event.target.value)} placeholder="6.3" min="0.001" step="0.001" /></label>
-            <label>MAX TAKEOFF WEIGHT (KG)<input type="number" value={form.maxTakeoffWeightKg} onChange={event => set("maxTakeoffWeightKg", event.target.value)} placeholder="9.2" min="0.001" step="0.001" /></label>
-            <label>MAX PAYLOAD (KG)<input type="number" value={form.maxPayloadKg} onChange={event => set("maxPayloadKg", event.target.value)} placeholder="2.7" min="0" step="0.001" /></label>
+            <label>WEIGHT (KG) *<input type="number" required name="weightKg" value={form.weightKg} onChange={event => set("weightKg", event.target.value)} placeholder="6.3" min="0.001" step="0.001" /></label>
           </div>
-          <p className="field-help">Empty weight + maximum payload cannot exceed the maximum takeoff weight.</p>
         </section>
 
         <section className="uav-form-section">
           <header><span>03</span><div><h2>Battery system</h2><p>Electrical configuration and rated capacity.</p></div></header>
           <div className="uav-form-grid">
-            <label>BATTERY TYPE<input value={form.batteryType} onChange={event => set("batteryType", event.target.value)} placeholder="LiPo 6S" maxLength={50} /></label>
-            <label>PACK CAPACITY (mAh) · OPTIONAL<input type="number" value={form.batteryCapacityMah} onChange={event => set("batteryCapacityMah", event.target.value)} placeholder="Read from FC when connected" min="1" step="1" /><small>Leave blank if unknown. FC capacity is preferred when available; enter a fallback only if you know the installed pack capacity.</small></label>
-            <label>MAX PACK VOLTAGE (V)<input type="number" value={form.batteryMaxVoltage} onChange={event => set("batteryMaxVoltage", event.target.value)} placeholder="25.2 for standard 6S LiPo" min="0.01" step="0.01" /><small>Full-charge voltage for the whole installed pack. Use the battery label; this is different from nominal voltage and live telemetry.</small></label>
-            <label>CELL COUNT<input type="number" value={form.batteryCellCount} onChange={event => set("batteryCellCount", event.target.value)} placeholder="6" min="1" max="100" step="1" /></label>
+            <label>BATTERY TYPE<input name="batteryType" value={form.batteryType} onChange={event => set("batteryType", event.target.value)} placeholder="LiPo 6S" maxLength={50} /></label>
+            <label>PACK CAPACITY (mAh) · OPTIONAL<input type="number" name="batteryCapacityMah" value={form.batteryCapacityMah} onChange={event => set("batteryCapacityMah", event.target.value)} placeholder="Read from FC when connected" min="1" step="1" /><small>Leave blank if unknown. FC capacity is preferred when available; enter a fallback only if you know the installed pack capacity.</small></label>
+            <label>MAX PACK VOLTAGE (V)<input type="number" name="batteryMaxVoltage" value={form.batteryMaxVoltage} onChange={event => set("batteryMaxVoltage", event.target.value)} placeholder="25.2 for standard 6S LiPo" min="0.01" step="0.01" /><small>Full-charge voltage for the whole installed pack. Use the battery label; this is different from nominal voltage and live telemetry.</small></label>
+            <label>CELL COUNT<input type="number" name="batteryCellCount" value={form.batteryCellCount} onChange={event => set("batteryCellCount", event.target.value)} placeholder="6" min="1" max="100" step="1" /></label>
           </div>
         </section>
 
         <section className="uav-form-section">
-          <header><span>04</span><div><h2>Endurance information</h2><p>Optional manufacturer-rated endurance. Automatic speed, altitude and wind limits are set in the mission.</p></div></header>
+          <header><span>04</span><div><h2>Endurance &amp; wind limit</h2><p>Manufacturer-rated endurance and wind resistance. If wind resistance is left blank, a default of 8.5 m/s is applied.</p></div></header>
           <div className="uav-form-grid uav-form-grid-three">
-            <label>MAX FLIGHT TIME (MIN)<input type="number" value={form.maxFlightTimeMinutes} onChange={event => set("maxFlightTimeMinutes", event.target.value)} placeholder="45" min="1" step="1" /></label>
-            <label>MAX RANGE (KM)<input type="number" value={form.maxRangeKm} onChange={event => set("maxRangeKm", event.target.value)} placeholder="15" min="0.01" step="0.01" /></label>
+            <label>MAX FLIGHT TIME (MIN)<input type="number" name="maxFlightTimeMinutes" value={form.maxFlightTimeMinutes} onChange={event => set("maxFlightTimeMinutes", event.target.value)} placeholder="45" min="1" step="1" /></label>
+            <label>MAX RANGE (KM)<input type="number" name="maxRangeKm" value={form.maxRangeKm} onChange={event => set("maxRangeKm", event.target.value)} placeholder="15" min="0.01" step="0.01" /></label>
+            <label>MAX WIND RESISTANCE (M/S)<input type="number" name="maxWindSpeedMps" value={form.maxWindSpeedMps} onChange={event => set("maxWindSpeedMps", event.target.value)} placeholder="8.5 (default)" min="0.1" step="0.1" /><small>Defaults to 8.5 m/s if left blank.</small></label>
           </div>
         </section>
 
@@ -220,11 +250,7 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
             <div className="uav-image-controls">
               <div className="uav-image-field">
                 <span>UAV IMAGE</span>
-                <div className="uav-image-select">
-                  <input ref={imageInput} className="uav-image-file-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose UAV image" aria-describedby="uav-image-help uav-image-error" aria-invalid={Boolean(imageError)} onChange={event => chooseImage(event.target.files?.[0])} />
-                  <button type="button" onClick={() => imageInput.current?.click()}>CHOOSE UAV IMAGE</button>
-                  <small>{imageFile?.name ?? (aircraft?.imageUrl ? "Current image will be kept" : "No image selected")}</small>
-                </div>
+                <input ref={imageInput} className="droneops-file-picker" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose UAV image" aria-describedby="uav-image-help uav-image-error" aria-invalid={Boolean(imageError)} onChange={event => chooseImage(event.target.files?.[0])} />
               </div>
               <p id="uav-image-help">JPEG, PNG or WebP · maximum 5 MB. A new image replaces the current image after save.</p>
               {imageFile && <button type="button" className="module-secondary" onClick={clearPendingImage}>REMOVE SELECTED IMAGE</button>}
@@ -234,7 +260,7 @@ export default function UavForm({ aircraft }: { aircraft?: AssignedUav }) {
         </section>
       </fieldset>
 
-      <p className="uav-form-notice">{aircraft ? "Editing technical information may return the UAV to manager review, depending on the backend workflow." : "The UAV is created with Pending status and becomes operational after manager approval."}</p>
+      {aircraft && <p className="uav-form-notice">Editing technical information may return the UAV to manager review, depending on the backend workflow.</p>}
       {error && <p className="form-error" role="alert" aria-live="assertive">{error}</p>}
       <div className="form-actions">
         <Link className="module-secondary module-link" href={aircraft ? `/portal/uav/${aircraft.id}` : "/portal/uav"}>CANCEL</Link>

@@ -1,4 +1,5 @@
 using System.Reflection;
+using DroneOps.AuthChecks;
 using DroneOps.API.Controllers;
 using DroneOps.API.Controllers.Users;
 using DroneOps.API.Controllers.Integrations;
@@ -9,6 +10,19 @@ using DroneOps.Application.DTOs.Request.Users;
 using DroneOps.Application.Validators.Users;
 using DroneOps.Domain;
 using Microsoft.AspNetCore.Authorization;
+
+if (args.Length == 1 && args[0] == "--email-service")
+{
+    await EmailServiceChecks.RunAsync();
+    return;
+}
+
+if (args.Length == 1 && args[0] == "--gemini-fallback")
+{
+    await GeminiFallbackChecks.RunAsync();
+    await DraftAnalysisChecks.RunAsync();
+    return;
+}
 
 if (args.Length == 1 && args[0] == "--uav-review-postgres")
 {
@@ -37,6 +51,7 @@ if (args.Length == 1 && args[0] == "--mission-fences")
 if (args.Length == 1 && args[0] == "--mission-history")
 {
     await MissionHistoryChecks.RunAsync();
+    await WeatherRefreshChecks.RunAsync();
     return;
 }
 
@@ -200,4 +215,6 @@ Check(!validator.Validate(request).IsValid, "Short password rejected");
 passed += await UavReviewChecks.RunAsync();
 passed += await UavImageChecks.RunAsync();
 passed += await GeofenceServiceChecks.RunAsync();
+passed += await GoogleLoginChecks.RunAsync();
+passed += await PilotActivationChecks.RunAsync();
 Console.WriteLine($"{passed} current auth contract checks passed. Legacy Firebase session checks are archived and were not executed.");

@@ -14,10 +14,7 @@ export default function MissionValidationEvidence({ missionId, validation, histo
     <p role="status"><strong>Validation: {state}</strong>{state === "Stale" ? " — Outdated evidence; revalidate before approval." : historical ? " — Historical run; does not establish current clearance." : ""}</p>
     {validation && <>
       <dl>
-        <div><dt>Validation run</dt><dd>{validation.id ?? "Not recorded"}</dd></div>
-        <div><dt>Review request</dt><dd>{validation.updateRequestId ?? "Current mission"}</dd></div>
         <div><dt>Checked at</dt><dd>{validation.checkedAt ? formatVietnamDateTime(validation.checkedAt) : "Not recorded"}</dd></div>
-        <div><dt>Restriction revision</dt><dd>{validation.restrictionRevision || "Not recorded"}</dd></div>
       </dl>
       <p>{validation.message}</p>
       {battery && <section className={styles.batteryAdvisory} aria-label="Battery requirement">
@@ -33,8 +30,6 @@ export default function MissionValidationEvidence({ missionId, validation, histo
           <div><dt>Safety reserve</dt><dd>{formatNumber(battery.safetyReservePercent)}%</dd></div>
           <div><dt>Weather adjustment</dt><dd>+{formatNumber(battery.weatherAdjustmentPercent)}%</dd></div>
         </dl>}
-        {!!battery.reasons?.length && <ul>{battery.reasons.map((reason, index) => <li key={`battery-reason-${index}`}>{reason}</li>)}</ul>}
-        {!!battery.warnings?.length && <ul className={styles.batteryWarnings}>{battery.warnings.map((warning, index) => <li key={`battery-warning-${index}`}>{warning}</li>)}</ul>}
       </section>}
       {!!validation.issues?.length && <ul>{validation.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>}
       {!!validation.findings?.length && <div aria-label="Route findings in text"><p>Route findings remain available here if the map cannot load.</p><ul>{validation.findings.map((finding, index) => <li key={index}>

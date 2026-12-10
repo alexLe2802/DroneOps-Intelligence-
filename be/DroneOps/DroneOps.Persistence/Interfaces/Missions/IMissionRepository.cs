@@ -45,4 +45,14 @@ public interface IMissionRepository
     Guid uavId,
     Guid userId,
     CancellationToken cancellationToken = default);
+
+    Task DeleteAsync(
+    Mission mission,
+    CancellationToken cancellationToken = default);
+    Task<bool> HasDroneConnectionAsync(
+    Guid missionId,
+    CancellationToken cancellationToken = default);
+    Task<bool> HasIncidentAsync(
+    Guid missionId,
+    CancellationToken cancellationToken = default);
 }

@@ -11,6 +11,9 @@ namespace DroneOps.Persistence.Repositories;
 /// </summary>
 public class PostFlightRepository : IPostFlightRepository
 {
+    private static readonly string[] StartedStatuses =
+        ["completed", "failed", "aborted", "in progress", "inprogress", "active", "flying", "executing"];
+
     public Task<MissionFlightExecution?> GetExecutionAsync(Guid missionId, CancellationToken cancellationToken = default) =>
         _context.MissionFlightExecutions.AsNoTracking().SingleOrDefaultAsync(x => x.MissionId == missionId, cancellationToken);
     public Task<List<Incident>> GetIncidentsForMissionsAsync(Guid[] missionIds, CancellationToken cancellationToken = default) =>
@@ -63,9 +66,12 @@ public class PostFlightRepository : IPostFlightRepository
                 .Where(mission => mission.EndTime.HasValue && mission.EndTime <= utcNow &&
                                   flightStatuses.Contains(mission.Status.Trim().ToLower()))
                 .ToListAsync(cancellationToken);
+            // An overdue mission can be cancelled here only when it has no matching flight execution.
             var overdueUnstartedMissions = await _context.Missions
                 .Where(mission => mission.EndTime.HasValue && mission.EndTime <= utcNow &&
                                   unstartedStatuses.Contains(mission.Status.Trim().ToLower()))
+                .Where(mission => !_context.MissionFlightExecutions.Any(execution =>
+                    execution.MissionId == mission.Id && execution.UavId == mission.UAVId))
                 .ToListAsync(cancellationToken);
 
             var overdueStartedIds = overdueStartedFlights.Select(mission => mission.Id).ToArray();
@@ -79,8 +85,31 @@ public class PostFlightRepository : IPostFlightRepository
                     .ToDictionary(group => group.Key, group => group.First());
             var completableFlights = overdueStartedFlights
                 .Where(mission => trustedCompletions.ContainsKey(mission.Id))
+                .Select(mission => new
+                {
+                    Mission = mission,
+                    Completion = trustedCompletions[mission.Id],
+                    StartedAt = mission.StartTime.HasValue
+                        ? new DateTimeOffset(DateTime.SpecifyKind(mission.StartTime.Value, DateTimeKind.Utc))
+                        : (DateTimeOffset?)null
+                })
                 .ToList();
-            var completedMissionIds = completableFlights.Select(mission => mission.Id).ToArray();
+            // Correct a cancelled status only when the execution and trusted end event agree.
+            var cancelledWithTerminalEvidence = await (
+                from mission in _context.Missions
+                where mission.Status.Trim().ToLower() == "cancelled"
+                join execution in _context.MissionFlightExecutions on mission.Id equals execution.MissionId
+                join completion in _context.FlightCompletionEvents on mission.Id equals completion.MissionId
+                where execution.UavId == mission.UAVId && completion.UAVId == execution.UavId &&
+                    completion.IsTrusted && completion.CompletedAt == execution.CompletedAt &&
+                    completion.CompletedAt >= execution.StartedAt && completion.CompletedAt <= now &&
+                    ((execution.Outcome == "Aborted" && completion.EventType == "MISSION_ABORTED") ||
+                     (execution.Outcome == "Completed" && completion.EventType == "MISSION_COMPLETED"))
+                select new { Mission = mission, Completion = completion, StartedAt = (DateTimeOffset?)execution.StartedAt }
+            ).ToListAsync(cancellationToken);
+            completableFlights.AddRange(cancelledWithTerminalEvidence);
+
+            var completedMissionIds = completableFlights.Select(flight => flight.Mission.Id).ToArray();
             var existingReports = completedMissionIds.Length == 0
                 ? new Dictionary<Guid, PostFlightReport>()
                 : (await _context.PostFlightReports
@@ -93,10 +122,12 @@ public class PostFlightRepository : IPostFlightRepository
                     .GroupBy(incident => incident.MissionId)
                     .Select(group => new { MissionId = group.Key, Count = group.Count() })
                     .ToDictionaryAsync(item => item.MissionId, item => item.Count, cancellationToken);
-            foreach (var mission in completableFlights)
+            foreach (var flight in completableFlights)
             {
-                mission.Status = "Completed";
-                var completedAt = trustedCompletions[mission.Id].CompletedAt;
+                var mission = flight.Mission;
+                var aborted = flight.Completion.EventType == "MISSION_ABORTED";
+                mission.Status = aborted ? "Aborted" : "Completed";
+                var completedAt = flight.Completion.CompletedAt;
                 mission.EndTime = completedAt.UtcDateTime;
 
                 var incidentCount = incidentCounts.GetValueOrDefault(mission.Id);
@@ -109,9 +140,8 @@ public class PostFlightRepository : IPostFlightRepository
                         Revision = 1,
                         IsCurrent = true,
                         GenerationStatus = "Queued",
-                        Status = "Completed",
-                        CoveredTelemetryFrom = mission.StartTime.HasValue
-                            ? new DateTimeOffset(DateTime.SpecifyKind(mission.StartTime.Value, DateTimeKind.Utc)) : null,
+                        Status = mission.Status,
+                        CoveredTelemetryFrom = flight.StartedAt,
                         CoveredTelemetryThrough = completedAt,
                         CreatedAt = now,
                         GenerationReason = "Trusted completion reconciliation"
@@ -119,12 +149,16 @@ public class PostFlightRepository : IPostFlightRepository
                 }
                 else
                 {
-                    existingReport.Status = "Completed";
+                    existingReport.Status = mission.Status;
                     existingReport.TotalIncidents = incidentCount;
-                    existingReport.SafetyEvaluation = incidentCount == 0
+                    existingReport.SafetyEvaluation = aborted
+                        ? "ABORTED: Review the execution evidence and linked incidents."
+                        : incidentCount == 0
                         ? "LOW RISK: No incidents were recorded during flight."
                         : "COMPLETED WITH INCIDENTS: One or more incidents were recorded during flight.";
-                    existingReport.Summary ??= incidentCount == 0
+                    existingReport.Summary ??= aborted
+                        ? $"Flight '{mission.Name}' was aborted with {incidentCount} recorded incident(s)."
+                        : incidentCount == 0
                         ? $"Flight '{mission.Name}' completed safely; no incidents were recorded."
                         : $"Flight '{mission.Name}' completed with {incidentCount} recorded incident(s).";
                 }
@@ -156,7 +190,7 @@ public class PostFlightRepository : IPostFlightRepository
     /// <summary>
     /// Lấy danh sách lịch sử bay kèm bộ lọc đa tiêu chí và phân trang
     /// </summary>
-    public async Task<(List<Mission> Items, int TotalCount)> GetFlightHistoryAsync(
+    public async Task<(List<FlightHistoryRecord> Items, int TotalCount)> GetFlightHistoryAsync(
         int pageNumber,
         int pageSize,
         string? search = null,
@@ -191,7 +225,7 @@ public class PostFlightRepository : IPostFlightRepository
         if (!string.IsNullOrWhiteSpace(status))
         {
             var cleanStatus = status.Trim().ToLower();
-            query = query.Where(m => m.Status.ToLower() == cleanStatus);
+            query = query.Where(m => m.Status.Trim().ToLower() == cleanStatus);
         }
 
         // Lọc theo UAV cụ thể
@@ -200,21 +234,12 @@ public class PostFlightRepository : IPostFlightRepository
             query = query.Where(m => m.UAVId == uavId.Value);
         }
 
-        // Lọc theo khoảng thời gian bắt đầu bay
-        if (fromDate.HasValue)
-        {
-            query = query.Where(m => m.StartTime >= fromDate.Value);
-        }
+        var records = FilterStartWindow(WithFlightStarts(query), fromDate, toDate);
+        var totalCount = await records.CountAsync(cancellationToken);
 
-        if (toDate.HasValue)
-        {
-            query = query.Where(m => m.StartTime <= toDate.Value);
-        }
-
-        var totalCount = await query.CountAsync(cancellationToken);
-
-        var items = await query
-            .OrderByDescending(m => m.StartTime ?? m.CreatedAt)
+        var items = await records
+            .OrderByDescending(row => row.FlightStartedAt ?? row.Mission.StartTime ?? row.Mission.CreatedAt)
+            .ThenBy(row => row.Mission.Id)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
@@ -236,13 +261,28 @@ public class PostFlightRepository : IPostFlightRepository
     /// <summary>
     /// Lấy toàn bộ dữ liệu viễn trắc thực tế theo trình tự thời gian
     /// </summary>
-    public async Task<List<TelemetryRecord>> GetTelemetryByMissionIdAsync(Guid missionId, CancellationToken cancellationToken = default)
+    public Task<List<TelemetryRecord>> GetTelemetryByMissionIdAsync(
+        Guid missionId, CancellationToken cancellationToken = default,
+        DateTimeOffset? from = null, DateTimeOffset? through = null,
+        Guid? uavId = null, DateTimeOffset? receivedThrough = null, Guid[]? sampleIds = null)
     {
-        return await _context.TelemetryRecords
+        var query = _context.TelemetryRecords
             .AsNoTracking()
-            .Where(t => t.MissionId == missionId && t.IsValid)
-            .OrderBy(t => t.SourceTimestamp)
+            .Where(t => t.MissionId == missionId && t.IsValid);
+        if (from.HasValue)
+            query = query.Where(t => t.SourceTimestamp >= from.Value);
+        if (through.HasValue)
+            query = query.Where(t => t.SourceTimestamp <= through.Value);
+        if (uavId.HasValue)
+            query = query.Where(t => t.UAVId == uavId.Value);
+        if (receivedThrough.HasValue)
+            query = query.Where(t => t.ReceivedAt <= receivedThrough.Value);
+        if (sampleIds != null)
+            query = query.Where(t => sampleIds.Contains(t.Id));
+
+        return query.OrderBy(t => t.SourceTimestamp)
             .ThenBy(t => t.ReceivedAt)
+            .ThenBy(t => t.Id)
             .ToListAsync(cancellationToken);
     }
 
@@ -277,6 +317,7 @@ public class PostFlightRepository : IPostFlightRepository
     {
         async Task<CompletionClaimResult> ClaimCoreAsync()
         {
+            // Find the event and report for a repeated completion key so the service can check the retry.
             var duplicate = await _context.FlightCompletionEvents.AsNoTracking()
                 .FirstOrDefaultAsync(x => x.IdempotencyKey == completionEvent.IdempotencyKey, cancellationToken);
             if (duplicate != null)
@@ -389,9 +430,15 @@ public class PostFlightRepository : IPostFlightRepository
             .OrderByDescending(x => x.Revision)
             .ToListAsync(cancellationToken);
 
+    public Task<PostFlightReport?> GetReportRevisionAsync(
+        Guid missionId, Guid reportId, CancellationToken cancellationToken = default) =>
+        _context.PostFlightReports.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.MissionId == missionId && x.Id == reportId, cancellationToken);
+
     public Task<List<PostFlightReport>> GetReportsAwaitingGenerationAsync(
         int batchSize, CancellationToken cancellationToken = default)
     {
+        // Pick queued reports and retry work that has stayed in Generating for over five minutes.
         var abandonedBefore = DateTimeOffset.UtcNow.AddMinutes(-5);
         return _context.PostFlightReports
             .Include(x => x.Mission).ThenInclude(x => x.UAV)
@@ -425,6 +472,7 @@ public class PostFlightRepository : IPostFlightRepository
         var strategy = _context.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
+            // Update the current version and add the new report in a single transaction.
             await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
             currentReport.IsCurrent = false;
             await _context.SaveChangesAsync(cancellationToken);
@@ -440,43 +488,65 @@ public class PostFlightRepository : IPostFlightRepository
         return Task.CompletedTask;
     }
 
-    public async Task<List<Mission>> GetStartedMissionsAsync(
+    public async Task<List<FlightHistoryRecord>> GetOperationalMissionsAsync(
         DateTime? fromDate, DateTime? toDate, Guid? uavId, Guid? missionId,
         Guid? pilotUserId, CancellationToken cancellationToken = default)
     {
-        var startedStatuses = new[]
-        {
-            "completed", "failed", "aborted", "in progress", "inprogress",
-            "active", "flying", "executing"
-        };
-        var query = _context.Missions
-            .Include(x => x.UAV)
-            .AsNoTracking()
-            .Where(x => x.StartTime.HasValue && startedStatuses.Contains(x.Status.Trim().ToLower()));
+        var query = _context.Missions.AsNoTracking();
 
         if (pilotUserId.HasValue)
             query = query.Where(x => x.CreatedBy == pilotUserId.Value);
-        if (fromDate.HasValue)
-            query = query.Where(x => x.StartTime >= fromDate.Value);
-        if (toDate.HasValue)
-            query = query.Where(x => x.StartTime <= toDate.Value);
         if (uavId.HasValue)
             query = query.Where(x => x.UAVId == uavId.Value);
         if (missionId.HasValue)
             query = query.Where(x => x.Id == missionId.Value);
 
-        return await query.ToListAsync(cancellationToken);
+        var records = WithFlightStarts(query)
+            .Where(row => row.IsStarted || row.Mission.Status.Trim().ToLower() == "cancelled");
+        return await FilterStartWindow(records, fromDate, toDate).ToListAsync(cancellationToken);
+    }
+
+    private IQueryable<FlightHistoryRecord> WithFlightStarts(IQueryable<Mission> missions) =>
+        from mission in missions
+        join execution in _context.MissionFlightExecutions
+            on new { MissionId = mission.Id, UavId = mission.UAVId }
+            equals new { execution.MissionId, UavId = (Guid?)execution.UavId } into executions
+        from execution in executions.DefaultIfEmpty()
+        let recordedStart = (DateTimeOffset?)execution.StartedAt
+        let startedAt = recordedStart.HasValue ? (DateTime?)recordedStart.Value.UtcDateTime : null
+        select new FlightHistoryRecord
+        {
+            Mission = mission,
+            FlightStartedAt = startedAt,
+            IsStarted = startedAt.HasValue ||
+                (mission.StartTime.HasValue && StartedStatuses.Contains(mission.Status.Trim().ToLower()))
+        };
+
+    private static IQueryable<FlightHistoryRecord> FilterStartWindow(
+        IQueryable<FlightHistoryRecord> records, DateTime? fromDate, DateTime? toDate)
+    {
+        if (fromDate.HasValue)
+            records = records.Where(row => (row.FlightStartedAt ?? row.Mission.StartTime) >= fromDate.Value);
+        if (toDate.HasValue)
+            records = records.Where(row => (row.FlightStartedAt ?? row.Mission.StartTime) <= toDate.Value);
+        return records;
     }
 
     public async Task MarkReportsOutdatedForLateTelemetryAsync(
         CancellationToken cancellationToken = default)
     {
+        // An eligible sample outside the saved set makes the report Outdated. Older reports use receive time.
         var candidates = await _context.PostFlightReports
             .Where(report => report.IsCurrent && report.GenerationStatus == "Available" && report.GeneratedAt != null)
             .Where(report => _context.TelemetryRecords.Any(record =>
                 record.MissionId == report.MissionId && record.IsValid &&
-                record.ReceivedAt > report.GeneratedAt &&
-                (!report.CoveredTelemetryThrough.HasValue || record.SourceTimestamp <= report.CoveredTelemetryThrough)))
+                (!report.CoveredTelemetryFrom.HasValue || record.SourceTimestamp >= report.CoveredTelemetryFrom) &&
+                (!report.CoveredTelemetryThrough.HasValue || record.SourceTimestamp <= report.CoveredTelemetryThrough) &&
+                (report.TelemetrySampleIds == null
+                    ? record.ReceivedAt > report.GeneratedAt
+                    : !report.TelemetrySampleIds.Contains(record.Id) &&
+                      _context.FlightCompletionEvents.Any(completion => completion.MissionId == report.MissionId &&
+                          completion.IsTrusted && completion.UAVId == record.UAVId))))
             .ToListAsync(cancellationToken);
 
         foreach (var report in candidates)
@@ -484,6 +554,22 @@ public class PostFlightRepository : IPostFlightRepository
 
         if (candidates.Count > 0)
             await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<bool> TrySaveReportGenerationAsync(PostFlightReport report, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException exception) when (exception.Entries.Count == 1 &&
+            ReferenceEquals(exception.Entries[0].Entity, report))
+        {
+            // Another worker saved a newer report state. Drop this worker's stale changes.
+            _context.Entry(report).State = EntityState.Detached;
+            return false;
+        }
     }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)

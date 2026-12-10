@@ -1,6 +1,21 @@
 import type { AccountRole } from "@/lib/auth/types";
 import type { MissionDetail, MissionUpdateSummary, MissionValidationResult } from "./types";
 
+export function recreationalPermitContext(purpose?: string | null, weightKg?: number | null) {
+  const hasWeight = typeof weightKg === "number" && Number.isFinite(weightKg) && weightKg > 0;
+  let hint = "Insufficient data to assess the under-250 g recreational exemption.";
+  if (purpose === "Other" || (hasWeight && weightKg >= 0.25)) {
+    hint = "This plan does not qualify for the under-250 g recreational exemption.";
+  } else if (purpose === "Recreational" && hasWeight) {
+    hint = "Confirm the aircraft’s maximum takeoff mass from its documentation, visual line of sight and a route outside prohibited and restricted airspace before recording an exemption.";
+  }
+  return {
+    purpose: purpose === "Recreational" ? "Recreational" : purpose === "Other" ? "Other (non-recreational)" : "Not recorded",
+    weight: hasWeight ? `${(weightKg * 1000).toLocaleString("en-GB")} g` : "Not recorded",
+    hint,
+  };
+}
+
 export function validationState(result?: MissionValidationResult | null) {
   if (!result) return "Unavailable";
   if (result.stale || result.status === "Stale") return "Stale";
@@ -26,10 +41,10 @@ export function approvalBlockReason(result: MissionValidationResult | null | und
 export function missionActions(mission: MissionDetail, role: AccountRole, actorId?: string) {
   const status = mission.status.toLowerCase().replaceAll(" ", "");
   const authorized = role === "operation_manager" || (!!actorId && mission.createdBy === actorId);
-  const preflight = ["draft", "rejected", "pending", "pendingreview", "submitted", "approved", "pendingconfirm"].includes(status);
+  const preflight = ["awaitingpermit", "permitreview", "draft", "rejected", "pending", "pendingreview", "submitted", "approved", "pendingconfirm"].includes(status);
   return {
     edit: authorized && preflight,
-    submit: authorized && role === "uav_operator" && ["draft", "rejected"].includes(status) && !mission.pendingUpdate,
+    submit: authorized && role === "uav_operator" && status === "draft" && !mission.pendingUpdate,
     validate: authorized && preflight && status !== "pendingconfirm",
     cancel: authorized && preflight,
     start: false,

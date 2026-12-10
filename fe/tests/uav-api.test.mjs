@@ -9,7 +9,7 @@ const client = await import(compile((await readFile(new URL("../src/lib/portal/c
 const id = "12345678-1234-1234-1234-123456789abc";
 const request = {
   code: "UAV-02", name: "Survey", manufacturer: "DJI", model: "Matrice 350 RTK", serialNumber: "SN-02",
-  emptyWeightKg: 6.3, maxTakeoffWeightKg: 9.2, maxPayloadKg: 2.7,
+  weightKg: 6.3,
   batteryType: "LiPo 6S", batteryCapacityMah: 5880, batteryVoltage: 22.8, batteryCellCount: 6,
   maxFlightTimeMinutes: 45, maxRangeKm: 15, maxSpeedKmh: 82.8, maxWindSpeedMps: 12,
   maxOperatingAltitudeMeters: 5000, purchaseDate: "2026-11-02T00:00:00.000Z",
@@ -29,13 +29,13 @@ test("operator edit sends the update DTO and accepts a message-only response", a
 test("operator UAV list accepts the paged backend response and normalizes specifications", async () => {
   const mock = test.mock.method(globalThis, "fetch", async url => {
     assert.equal(url, "/api/uavs/myUAV?PageNumber=1&PageSize=100");
-    return Response.json({ items: [{ id, code: "UAV-02", name: "Survey", status: "Pending", manufacturer: "DJI", emptyWeightKg: 6.3, totalFlights: 4 }], pageNumber: 1, pageSize: 100, totalItems: 1, totalPages: 1 });
+    return Response.json({ items: [{ id, code: "UAV-02", name: "Survey", status: "Pending", manufacturer: "DJI", weightKg: 6.3, totalFlights: 4 }], pageNumber: 1, pageSize: 100, totalItems: 1, totalPages: 1 });
   });
   try {
     const result = await client.getAssignedUavs();
     assert.equal(result.length, 1);
     assert.equal(result[0].manufacturer, "DJI");
-    assert.equal(result[0].emptyWeightKg, 6.3);
+    assert.equal(result[0].weightKg, 6.3);
     assert.equal(result[0].totalFlights, 4);
     assert.equal(result[0].batteryType, null);
   } finally { mock.mock.restore(); }
@@ -93,20 +93,17 @@ test("manager approval uses the pending UAV approval endpoint", async () => {
   finally { mock.mock.restore(); }
 });
 
-test("manager manual-review queue sends the moderation filter and preserves AI evidence", async () => {
-  const mock = test.mock.method(globalThis, "fetch", async url => {
-    assert.equal(url, "/api/admin/uavs?PageNumber=1&PageSize=20&imageModerationStatus=ManualReview");
-    return Response.json({
-      items: [{ id, code: "UAV-02", name: "Survey", status: "Pending", imageUrl: "/uav.png", imageModerationStatus: "ManualReview", imageModerationReason: "AI retries exhausted." }],
-      pageNumber: 1, pageSize: 20, totalItems: 12, totalPages: 1,
-    });
+test("manager removes a published UAV image with a required reason", async () => {
+  const mock = test.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, `/api/admin/uavs/${id}/image/reject`);
+    assert.equal(options.method, "POST");
+    assert.deepEqual(JSON.parse(options.body), { reason: "Inappropriate content" });
+    return Response.json({ id, code: "UAV-02", name: "Survey", status: "Active", imageUrl: null, imageModerationStatus: "Rejected" });
   });
   try {
-    const result = await client.getManagedUavs({ imageModerationStatus: "ManualReview" });
-    assert.equal(result.totalItems, 12);
-    assert.equal(result.items[0].imageModerationStatus, "ManualReview");
-    assert.equal(result.items[0].imageModerationReason, "AI retries exhausted.");
-    assert.equal(result.items[0].imageUrl, "/uav.png");
+    const result = await client.rejectManagedUavImage(id, "Inappropriate content");
+    assert.equal(result.imageUrl, null);
+    assert.equal(result.imageModerationStatus, "Rejected");
   } finally { mock.mock.restore(); }
 });
 
@@ -116,4 +113,6 @@ test("proxy permits exact UAV IDs and admin actions, rejecting invented routes",
   const allowed = Function(`${declaration} return allowed;`)();
   for (const path of ["uavs", "uavs/myUAV", `uavs/${id}`, `uavs/${id}/image`, "admin/uavs", `admin/uavs/${id}/approve`, `admin/uavs/${id}/deactivate`]) assert.equal(allowed.test(path), true, path);
   for (const path of ["uavs/not-an-id", `admin/uavs/${id}/delete`, `uavs/${id}/deactivate`, `uavs/${id}/images`]) assert.equal(allowed.test(path), false, path);
+  assert.ok(source.includes("image\\/reject"));
+  assert.ok(!source.includes("image\\/pending"));
 });
