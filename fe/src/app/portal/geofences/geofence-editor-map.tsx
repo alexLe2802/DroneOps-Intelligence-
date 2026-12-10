@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { addBasemap } from "@/lib/maps/basemap";
 import type * as Leaflet from "leaflet";
 import { validCoordinate } from "@/lib/maps/planning-validation";
 import { describeGeofence } from "@/lib/maps/geofences";
 import type { Geofence, GeofenceCoordinate } from "@/lib/portal/types";
+
+const PortalMap3D = dynamic(() => import("@/lib/maps/portal-map-3d"), { ssr: false });
 
 type Props = {
   disabled?: boolean;
@@ -22,6 +25,7 @@ export default function GeofenceEditorMap({ coordinates, zones, editingId, onCha
   const coordinatesRef = useRef(coordinates);
   const onChangeRef = useRef(onChange);
   const disabledRef = useRef(disabled);
+  const [mode, setMode] = useState<"2d" | "3d">("2d");
   const [ready, setReady] = useState<Leaflet.Map | null>(null);
   useEffect(() => { disabledRef.current = disabled; }, [disabled]);
   const [error, setError] = useState("");
@@ -30,7 +34,7 @@ export default function GeofenceEditorMap({ coordinates, zones, editingId, onCha
   useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (mode !== "2d" || !containerRef.current) return;
     const container = containerRef.current;
     let cancelled = false;
     let resizeFrame: number | undefined;
@@ -79,8 +83,9 @@ export default function GeofenceEditorMap({ coordinates, zones, editingId, onCha
       mapRef.current?.remove();
       mapRef.current = undefined;
       editLayerRef.current = undefined;
+      setReady(null);
     };
-  }, [editingId, zones]);
+  }, [editingId, mode, zones]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -120,8 +125,34 @@ export default function GeofenceEditorMap({ coordinates, zones, editingId, onCha
     return () => { cancelled = true; };
   }, [coordinates, ready, disabled]);
 
-  return <div className="geofence-editor-map-shell">
-    <div ref={containerRef} className="geofence-editor-map" />
+  const backgroundZones = zones.filter(zone => zone.id !== editingId);
+  return <div className="geofence-editor-map-shell mission-map-3d-wrap">
+    {mode === "2d" ? (
+      <div ref={containerRef} className="geofence-editor-map" />
+    ) : (
+      <PortalMap3D
+        className="geofence-editor-map"
+        geofences={backgroundZones}
+        polygon={coordinates}
+        editablePolygon={!disabled}
+        onMapClick={(lng, lat) => {
+          if (disabled) return;
+          const next = [...coordinates, { latitude: Number(lat.toFixed(6)), longitude: Number(lng.toFixed(6)) }];
+          onChange(next);
+        }}
+        onPolygonVertexDrag={(index, lng, lat) => {
+          if (disabled) return;
+          onChange(coordinates.map((current, i) => i === index ? { latitude: lat, longitude: lng } : current));
+        }}
+        fitKey={`editor:${editingId ?? "new"}:${coordinates.length > 0 ? "pts" : "empty"}`}
+      />
+    )}
+    <div className="map-toolbar-3d" role="group" aria-label="Map view mode">
+      <div className="map-mode-toggle">
+        <button type="button" aria-pressed={mode === "2d"} onClick={() => setMode("2d")}>2D</button>
+        <button type="button" aria-pressed={mode === "3d"} onClick={() => setMode("3d")}>3D</button>
+      </div>
+    </div>
     <div className="geofence-map-instruction">Click to add · Drag to adjust · At least 3 vertices</div>
     {error && <div className="dashboard-map-error" role="alert">{error}</div>}
   </div>;

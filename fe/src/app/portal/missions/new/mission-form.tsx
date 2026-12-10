@@ -303,10 +303,10 @@ export default function MissionForm() {
           {activeAircraft.length === 0 && <p className="form-warning" role="status"><AlertTriangle size={17} aria-hidden="true" /><span>No active UAV is assigned to your pilot profile yet. Register and activate an aircraft before saving a mission.</span></p>}
         </section>
         <section className="route-builder">
-          <div className="builder-section-title"><span>02</span><div><h2>Flight waypoints &amp; geofence</h2><p>{flightMode === "manual" ? "Manual operation: choose Polygon or Circular fence below to draw permitted flight zones on the map, and place your planned waypoints." : "Start with Takeoff/Home. Finish with Land at the last point, or Return/RTL to visit it and return to FC Home."}</p></div><button type="button" className="text-action" disabled={!waypoints.length} onClick={() => { if (window.confirm("Clear all waypoints?")) { setWaypoints([]); setError(""); } }}>CLEAR ROUTE</button></div>
+          <div className="builder-section-title"><span>02</span><div><h2>Flight waypoints &amp; geofence</h2><p>{flightMode === "manual" ? "Manual operation: choose Polygon or Circular fence below to draw permitted flight zones on the map, and place your planned waypoints." : "Start with Takeoff/Home. Finish with Land at the last point, or Return/RTL to visit it and return to FC Home."}</p></div></div>
           {geofenceWarning && <p className="form-warning" role="status"><AlertTriangle size={17} aria-hidden="true" /><span>{geofenceWarning}</span></p>}
           <MissionFenceFields fences={missionFences} onChange={fences => { setMissionFences(fences); setError(""); }} drawing={fenceDrawing.drawing} onDraw={shape => { fenceDrawing.begin(shape); setError(""); }} vertexCount={fenceDrawing.draft.length} onFinish={() => { fenceDrawing.finish(); setError(""); }} disabled={saving} />
-          <MissionMap showUserLocation altitudeReference={altitudeReference} automaticFlight={automaticFlightRequested} onWaypointTerrainsChange={setWaypointTerrains} missionFences={missionFences} draftFence={fenceDrawing.draft} drawingFence={fenceDrawing.drawing} onFenceUpdate={fence => setMissionFences(current => current.map(f => f.id === fence.id ? fence : f))} plannedHome={null} waypoints={waypoints} geofences={geofences} onAdd={(lng, lat, terrainEl) => { addWaypoint(lng, lat, terrainEl); setError(""); }} onUpdate={(idx, patch) => { updateWaypoint(idx, patch); setError(""); }} readOnly={saving} />
+          <MissionMap showUserLocation altitudeReference={altitudeReference} automaticFlight={automaticFlightRequested} onWaypointTerrainsChange={setWaypointTerrains} onClearWaypoints={() => { if (window.confirm("Clear all waypoints?")) { setWaypoints([]); setError(""); } }} missionFences={missionFences} draftFence={fenceDrawing.draft} drawingFence={fenceDrawing.drawing} onFenceUpdate={fence => setMissionFences(current => current.map(f => f.id === fence.id ? fence : f))} plannedHome={null} waypoints={waypoints} geofences={geofences} onAdd={(lng, lat, terrainEl) => { addWaypoint(lng, lat, terrainEl); setError(""); }} onUpdate={(idx, patch) => { updateWaypoint(idx, patch); setError(""); }} readOnly={saving} />
           <div className="route-actions-row">
             <button type="button" className="module-secondary mission-add-waypoint" onClick={() => { addWaypoint(); setError(""); }}>+ ADD WAYPOINT MANUALLY</button>
             <span className="route-count-pill">{waypoints.length} {waypoints.length === 1 ? "waypoint" : "waypoints"}{waypoints.length < 2 ? " · minimum 2 required" : " · route ready"}</span>
@@ -322,15 +322,15 @@ export default function MissionForm() {
           })}</div>
         </section>
         {automaticFlightRequested && <DraftAnalysisPanel key={analysisContextKey} draft={analysisDraft} missing={missing} disabled={saving}
-            applyCruise={setAverageSpeed} applyCeiling={setMaxSpeed} applyEnd={setEndTime}
-            applyAutomaticLimit={(field, value) => setAutomaticFlightLimits(current => ({ ...current, [field]: value }))}
-            applyAllAutomaticLimits={recommended => setAutomaticFlightLimits(current => ({
-              ...current,
-              takeoffSpeedMetersPerSecond: recommended.takeoffSpeedMetersPerSecond, climbSpeedMetersPerSecond: recommended.climbSpeedMetersPerSecond,
-              descentSpeedMetersPerSecond: recommended.descentSpeedMetersPerSecond, landingSpeedMetersPerSecond: recommended.landingSpeedMetersPerSecond,
-              maxAltitudeMeters: recommended.maxAltitudeMeters, maxWindMetersPerSecond: recommended.maxWindMetersPerSecond,
-              maxGustMetersPerSecond: recommended.maxGustMetersPerSecond
-            }))} />}
+          applyCruise={setAverageSpeed} applyCeiling={setMaxSpeed} applyEnd={setEndTime}
+          applyAutomaticLimit={(field, value) => setAutomaticFlightLimits(current => ({ ...current, [field]: value }))}
+          applyAllAutomaticLimits={recommended => setAutomaticFlightLimits(current => ({
+            ...current,
+            takeoffSpeedMetersPerSecond: recommended.takeoffSpeedMetersPerSecond, climbSpeedMetersPerSecond: recommended.climbSpeedMetersPerSecond,
+            descentSpeedMetersPerSecond: recommended.descentSpeedMetersPerSecond, landingSpeedMetersPerSecond: recommended.landingSpeedMetersPerSecond,
+            maxAltitudeMeters: recommended.maxAltitudeMeters, maxWindMetersPerSecond: recommended.maxWindMetersPerSecond,
+            maxGustMetersPerSecond: recommended.maxGustMetersPerSecond
+          }))} />}
         <div className="mission-altitude-card">
           <div>
             <label htmlFor="mission-altitude-reference">Altitude reference</label>

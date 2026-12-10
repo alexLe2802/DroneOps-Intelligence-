@@ -25,6 +25,7 @@ import {
 } from "@/lib/maps/map-layers";
 import type { MapView, MapViewRef } from "./mission-map";
 import MapToolbar from "@/lib/maps/map-toolbar";
+import CompassControl from "@/lib/maps/compass-control";
 import ElevationProfile from "@/lib/maps/elevation-profile";
 
 // MapLibre types — imported for type annotations only. The runtime library
@@ -46,6 +47,7 @@ export default function MissionMap3D({
   geofences,
   onAdd,
   onUpdate,
+  onClearWaypoints,
   readOnly = false,
   findings,
   altitudeReference = "",
@@ -63,6 +65,7 @@ export default function MissionMap3D({
   altitudeReference?: string | null;
   automaticFlight?: boolean;
   onWaypointTerrainsChange?: (elevations: Array<number | null>) => void;
+  onClearWaypoints?: () => void;
   showUserLocation?: boolean;
   missionFences?: MissionFence[];
   draftFence?: GeofenceCoordinate[];
@@ -86,9 +89,14 @@ export default function MissionMap3D({
 
   const mode = "3d" as const;
   const initialView = useRef<MapView | null>(null);
-  const firstRouteRender = useRef(true);
+  const fittedMapRef = useRef<MaplibreMap | null>(null);
+  const fittedRouteKeyRef = useRef("");
+  const interactive = Boolean(onAdd || onUpdate);
+  const interactiveRef = useRef(interactive);
   const [terrainStatus, setTerrainStatus] = useState("Loading terrain…");
   const [satellite, setSatellite] = useState(false);
+  const [bearing, setBearing] = useState(0);
+  const [pitch, setPitch] = useState(60);
   const [mapReady, setMapReady] = useState(false);
   const [error, setError] = useState("");
   const [terrainSamples, setTerrainSamples] = useState<TerrainSample[]>([]);
@@ -104,6 +112,7 @@ export default function MissionMap3D({
 
   useEffect(() => { satelliteRef.current = satellite; }, [satellite]);
   useEffect(() => { readOnlyRef.current = readOnly; }, [readOnly]);
+  useEffect(() => { interactiveRef.current = interactive; }, [interactive]);
   useEffect(() => { onAddRef.current = onAdd; }, [onAdd]);
   useEffect(() => { onUpdateRef.current = onUpdate; }, [onUpdate]);
   useEffect(() => { fenceUpdateRef.current = onFenceUpdate; }, [onFenceUpdate]);
@@ -114,7 +123,8 @@ export default function MissionMap3D({
   useEffect(() => {
     if (!containerRef.current) return;
     initialView.current = viewRef?.current ?? null;
-    firstRouteRender.current = true;
+    fittedMapRef.current = null;
+    fittedRouteKeyRef.current = "";
     let cancelled = false;
 
     void import("maplibre-gl").then(({ Map, NavigationControl, ScaleControl, setWorkerUrl }) => {
@@ -129,11 +139,16 @@ export default function MissionMap3D({
         center: initialView.current ? [initialView.current.longitude, initialView.current.latitude] : MAP_CENTER,
         zoom: initialView.current?.zoom ?? MAP_ZOOM,
         pitch: 60,
+        maxPitch: 89,
         bearing: 0,
         attributionControl: { compact: true },
       });
 
       mapRef.current = map;
+      map.on("move", () => {
+        setBearing(map.getBearing());
+        setPitch(map.getPitch());
+      });
       map.on("moveend", () => {
         const center = map.getCenter();
         if (viewRef) viewRef.current = { longitude: center.lng, latitude: center.lat, zoom: map.getZoom() };
@@ -147,7 +162,7 @@ export default function MissionMap3D({
         }
       });
 
-      map.addControl(new NavigationControl({ showCompass: true, showZoom: true, visualizePitch: true }), "bottom-left");
+      map.addControl(new NavigationControl({ showCompass: false, showZoom: true }), "bottom-left");
       map.addControl(new ScaleControl({ maxWidth: 150, unit: "metric" }), "bottom-right");
 
       map.on("load", () => {
@@ -331,8 +346,15 @@ export default function MissionMap3D({
       // Findings (red segments)
       setFindings(map as unknown as Parameters<typeof setFindings>[0], waypoints, findings);
 
-      // Fit bounds
-      if (waypoints.length > 0 && !(firstRouteRender.current && initialView.current)) {
+      // Fit bounds only on initial load for interactive editing (never reset camera on add/drag/edit).
+      const isInitialMapRender = fittedMapRef.current !== map;
+      const routeKey = waypoints.map(point => `${point.latitude},${point.longitude}`).join(";");
+      const shouldFit = interactiveRef.current
+        ? isInitialMapRender
+        : (isInitialMapRender || fittedRouteKeyRef.current !== routeKey);
+      fittedMapRef.current = map;
+      fittedRouteKeyRef.current = routeKey;
+      if (shouldFit && waypoints.length > 0 && !(isInitialMapRender && initialView.current)) {
         const lngs = waypoints.map(p => p.longitude);
         const lats = waypoints.map(p => p.latitude);
         map.fitBounds(
@@ -340,7 +362,6 @@ export default function MissionMap3D({
           { padding: 44, maxZoom: 16, animate: false },
         );
       }
-      firstRouteRender.current = false;
     });
 
     return () => { cancelled = true; };
@@ -461,6 +482,18 @@ export default function MissionMap3D({
     mapRef.current?.easeTo({ bearing: 0, pitch: 60, duration: 400 });
   }, []);
 
+  const handleCompassResetNorth = useCallback(() => {
+    mapRef.current?.easeTo({ bearing: 0, duration: 350 });
+  }, []);
+
+  const handleBearingChange = useCallback((nextBearing: number) => {
+    mapRef.current?.setBearing(nextBearing);
+  }, []);
+
+  const handlePitchChange = useCallback((nextPitch: number) => {
+    mapRef.current?.setPitch(Math.min(89, Math.max(1, nextPitch)));
+  }, []);
+
   const handleFitRoute = useCallback(() => {
     if (!mapRef.current || waypoints.length === 0) return;
     const lngs = waypoints.map(p => p.longitude);
@@ -510,9 +543,16 @@ export default function MissionMap3D({
         {mode === "3d" && " · 3D TERRAIN"}
       </div>
 
-      <div className="airspace-map-legend">
-        <span className="prohibited">Vùng cấm bay</span>
-        <span className="restricted">Vùng giới hạn bay</span>
+      <div className="map-top-right-group">
+        {!readOnly && onClearWaypoints && (
+          <button type="button" className="map-clear-waypoints-btn" disabled={waypoints.length === 0} onClick={onClearWaypoints}>
+            Clear waypoints
+          </button>
+        )}
+        <div className="airspace-map-legend">
+          <span className="prohibited">Vùng cấm bay</span>
+          <span className="restricted">Vùng giới hạn bay</span>
+        </div>
       </div>
 
       <div className="terrain-status" role="status">{terrainStatus}</div>
@@ -522,6 +562,15 @@ export default function MissionMap3D({
           Verify against site survey.
         </div>
       )}
+
+      <CompassControl
+        bearing={bearing}
+        pitch={pitch}
+        disabled={!mapReady}
+        onBearingChange={handleBearingChange}
+        onPitchChange={handlePitchChange}
+        onResetNorth={handleCompassResetNorth}
+      />
 
       {error && <div className="mission-map-error" role="alert">{error}</div>}
       </div>

@@ -1145,7 +1145,7 @@
   margin-bottom: 24px;
 }
 
-.module-heading > :first-child {
+.module-heading> :first-child {
   flex: 1 1 320px;
   min-inline-size: 0;
 }
@@ -1254,13 +1254,13 @@
   gap: 10px;
 }
 
-.module-heading > .heading-actions {
+.module-heading>.heading-actions {
   flex: 0 1 auto;
   justify-content: flex-end;
   max-inline-size: 100%;
 }
 
-.heading-actions > :is(a, button) {
+.heading-actions> :is(a, button) {
   white-space: nowrap;
 }
 
@@ -5139,7 +5139,7 @@
   background: var(--surface-low);
 }
 
-.ai-review-findings > span {
+.ai-review-findings>span {
   display: block;
   margin-bottom: 8px;
   color: var(--sub);
@@ -5200,7 +5200,7 @@
   background: var(--surface-low);
 }
 
-.approval-forecast-box > span {
+.approval-forecast-box>span {
   display: block;
   color: var(--sub);
   font: 700 11px/1.3 var(--font-mono);
@@ -5208,7 +5208,7 @@
   margin-bottom: 6px;
 }
 
-.approval-forecast-box > p {
+.approval-forecast-box>p {
   margin: 0 !important;
   color: var(--ink) !important;
   font-size: 13.5px;
@@ -5534,6 +5534,7 @@
 }
 
 @supports (appearance: base-select) {
+
   .approval-permit-select,
   .approval-permit-select::picker(select) {
     appearance: base-select;
@@ -5598,7 +5599,7 @@
   margin: 0;
 }
 
-.approval-permit-meta > div {
+.approval-permit-meta>div {
   padding: 9px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -6383,11 +6384,11 @@
     flex-direction: column;
   }
 
-  .module-heading > :first-child {
+  .module-heading> :first-child {
     flex: 0 1 auto;
   }
 
-  .module-heading > .heading-actions {
+  .module-heading>.heading-actions {
     justify-content: flex-start;
   }
 
@@ -6516,60 +6517,609 @@
    Added by feat/3d-map-mission-planning
    ==================================================================== */
 
-.mission-map-canvas-wrap>.airspace-map-legend{z-index:1000;top:12px;right:12px;bottom:auto}
-.mission-map-canvas-wrap>.map-hint{left:56px;max-width:calc(100% - 200px)}
+.mission-map-canvas-wrap>.airspace-map-legend {
+  z-index: 1000;
+  top: 12px;
+  right: 12px;
+  bottom: auto
+}
+
+.mission-map-canvas-wrap>.map-hint {
+  left: 56px;
+  max-width: calc(100% - 200px)
+}
 
 /* --- MapLibre overrides for mission map --- */
-.mission-map .maplibregl-canvas-container{cursor:crosshair}
-.mission-map .maplibregl-ctrl-bottom-left{margin:0 0 8px 8px}
-.mission-map .maplibregl-ctrl-bottom-right{margin:0 8px 8px 0}
-.mission-map .maplibregl-ctrl-attrib{max-width:280px;padding:2px 5px;background:#081018d9;color:#aab7c5;font:8px/1.25 Consolas,monospace;white-space:nowrap}
-.mission-map .maplibregl-ctrl-attrib a{color:#79d9ff;font:inherit}
-.mission-map .maplibregl-ctrl button{background:#111a24;border-color:#334454}
-.mission-map .maplibregl-ctrl button span{filter:invert(.9)}
-.mission-map .maplibregl-popup-content{background:#101820;color:#dbe7ef;border:1px solid #516577;border-radius:2px;padding:8px 10px;font:10px/1.4 Consolas,monospace;box-shadow:0 4px 16px #0006}
-.mission-map .maplibregl-popup-tip{border-top-color:#101820}
-.mission-map .maplibregl-popup-close-button{color:#aab7c5;font-size:14px;padding:2px 6px}
+.mission-map .maplibregl-canvas-container {
+  cursor: crosshair
+}
+
+.mission-map .maplibregl-ctrl-bottom-left {
+  margin: 0 0 8px 8px
+}
+
+.mission-map .maplibregl-ctrl-bottom-right {
+  margin: 0 8px 8px 0
+}
+
+.mission-map .maplibregl-ctrl-attrib {
+  max-width: 280px;
+  padding: 2px 5px;
+  background: #081018d9;
+  color: #aab7c5;
+  font: 8px/1.25 Consolas, monospace;
+  white-space: nowrap
+}
+
+.mission-map .maplibregl-ctrl-attrib a {
+  color: #79d9ff;
+  font: inherit
+}
+
+.mission-map .maplibregl-ctrl button {
+  background: #111a24;
+  border-color: #334454
+}
+
+.mission-map .maplibregl-ctrl button span {
+  filter: invert(.9)
+}
+
+.mission-map .maplibregl-popup-content {
+  background: #101820;
+  color: #dbe7ef;
+  border: 1px solid #516577;
+  border-radius: 2px;
+  padding: 8px 10px;
+  font: 10px/1.4 Consolas, monospace;
+  box-shadow: 0 4px 16px #0006
+}
+
+.mission-map .maplibregl-popup-tip {
+  border-top-color: #101820
+}
+
+.mission-map .maplibregl-popup-close-button {
+  color: #aab7c5;
+  font-size: 14px;
+  padding: 2px 6px
+}
 
 /* --- 3D Map wrapper --- */
-.mission-map-3d-wrap{position:relative;display:grid;gap:0}
-.mission-map-canvas-wrap{position:relative}
-.mission-map-3d-wrap:fullscreen{background:#0a111b}
-.mission-map-3d-wrap:fullscreen .mission-map{height:100vh!important}
+.mission-map-3d-wrap {
+  position: relative;
+  display: grid;
+  gap: 0
+}
+
+.mission-map-canvas-wrap {
+  position: relative
+}
+
+.mission-map-3d-wrap:fullscreen {
+  background: #0a111b
+}
+
+.mission-map-3d-wrap:fullscreen .mission-map {
+  height: 100vh !important
+}
 
 /* --- Toolbar --- */
-.map-toolbar-3d{position:absolute;z-index:1050;top:12px;left:12px;display:flex;align-items:center;gap:4px;padding:3px;background:#0a1929e6;border:1px solid #284858;border-radius:6px;box-shadow:0 2px 8px rgba(13,28,46,.18)}
-.mission-map-3d-wrap .leaflet-top.leaflet-left{left:98px}
-.map-toolbar-actions{left:92px}
-.terrain-status{position:absolute;z-index:1050;top:52px;left:12px;max-width:calc(100% - 24px);padding:7px 10px;background:#08121be8;color:#8ee4ff;font:10px/1.5 Consolas,monospace;pointer-events:none}
-.map-mode-toggle{display:flex;border-radius:4px;overflow:hidden}
-.map-mode-toggle button{height:26px;min-height:26px;padding:0 10px;border:0;background:#152233;color:#8bb8d0;font:700 10px/1 Consolas,monospace;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s,color .15s}
-.map-mode-toggle button[aria-pressed=true]{background:#1d5574;color:#7ddcff}
-.map-mode-toggle button:hover:not([aria-pressed=true]):not(:disabled){background:#1a3a52}
-.map-toolbar-btn{height:26px;min-height:26px;min-width:26px;padding:0 7px;border:0;background:#152233;color:#8bb8d0;font:13px/1 sans-serif;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:3px;transition:background .15s,color .15s}
-.map-toolbar-satellite{padding:0 10px;font:700 10px/1 Consolas,monospace;letter-spacing:.3px}
-.map-toolbar-satellite[aria-pressed=true]{background:#1d5574;color:#7ddcff}
-.map-toolbar-btn:hover:not(:disabled){background:#1a3a52;color:#b4e1f5}
-.map-toolbar-btn:disabled,.map-mode-toggle button:disabled{opacity:.4;cursor:default}
+.map-toolbar-3d {
+  position: absolute;
+  z-index: 1050;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background: #0a1929e6;
+  border: 1px solid #284858;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(13, 28, 46, .18)
+}
+
+.mission-map-3d-wrap .leaflet-top.leaflet-left {
+  left: 98px
+}
+
+.map-toolbar-actions {
+  left: 92px
+}
+
+.terrain-status {
+  position: absolute;
+  z-index: 1050;
+  top: 52px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  padding: 7px 10px;
+  background: #08121be8;
+  color: #8ee4ff;
+  font: 10px/1.5 Consolas, monospace;
+  pointer-events: none
+}
+
+.map-mode-toggle {
+  display: flex;
+  border-radius: 4px;
+  overflow: hidden
+}
+
+.map-mode-toggle button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 0;
+  background: #152233;
+  color: #8bb8d0;
+  font: 700 10px/1 Consolas, monospace;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background .15s, color .15s
+}
+
+.map-mode-toggle button[aria-pressed=true] {
+  background: #1d5574;
+  color: #7ddcff
+}
+
+.map-mode-toggle button:hover:not([aria-pressed=true]):not(:disabled) {
+  background: #1a3a52
+}
+
+.map-toolbar-btn {
+  height: 26px;
+  min-height: 26px;
+  min-width: 26px;
+  padding: 0 7px;
+  border: 0;
+  background: #152233;
+  color: #8bb8d0;
+  font: 13px/1 sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: background .15s, color .15s
+}
+
+.map-toolbar-satellite {
+  padding: 0 10px;
+  font: 700 10px/1 Consolas, monospace;
+  letter-spacing: .3px
+}
+
+.map-toolbar-satellite[aria-pressed=true] {
+  background: #1d5574;
+  color: #7ddcff
+}
+
+.map-toolbar-btn:hover:not(:disabled) {
+  background: #1a3a52;
+  color: #b4e1f5
+}
+
+.map-toolbar-btn:disabled,
+.map-mode-toggle button:disabled {
+  opacity: .4;
+  cursor: default
+}
 
 /* --- Terrain disclaimer --- */
-.terrain-disclaimer{position:absolute;z-index:1050;top:90px;left:12px;max-width:260px;padding:7px 10px;background:#322a1ae8;border:1px solid #5e4a24;border-radius:4px;color:#e7c77e;font:8px/1.5 Consolas,monospace;pointer-events:none}
+.terrain-disclaimer {
+  position: absolute;
+  z-index: 1050;
+  top: 90px;
+  left: 12px;
+  max-width: 260px;
+  padding: 7px 10px;
+  background: #322a1ae8;
+  border: 1px solid #5e4a24;
+  border-radius: 4px;
+  color: #e7c77e;
+  font: 8px/1.5 Consolas, monospace;
+  pointer-events: none
+}
+
+/* --- Dedicated 3D Compass & Tilt control --- */
+.compass-control-3d {
+  position: absolute;
+  z-index: 1050;
+  right: 12px;
+  bottom: 48px;
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  background: #0a1929e6;
+  border: 1px solid #284858;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(13, 28, 46, .28);
+  user-select: none;
+  touch-action: none
+}
+
+.compass-rotate-row {
+  display: flex;
+  align-items: center;
+  gap: 4px
+}
+
+.compass-step-btn {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: #152233;
+  color: #8bb8d0;
+  font: 700 13px/1 sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer
+}
+
+.compass-step-btn:hover:not(:disabled) {
+  background: #1a3a52;
+  color: #d6f1ff
+}
+
+.compass-dial-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid #35586d;
+  border-radius: 50%;
+  background: radial-gradient(circle at center, #142537 0%, #0c1724 100%);
+  cursor: grab;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center
+}
+
+.compass-dial-btn:active {
+  cursor: grabbing;
+  border-color: #5ec8ff
+}
+
+.compass-ring {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  display: block;
+  pointer-events: none
+}
+
+.compass-ring b {
+  position: absolute;
+  top: 1px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #ff6b74;
+  font: 700 9px/1 Consolas, monospace
+}
+
+.compass-needle-n,
+.compass-needle-s {
+  position: absolute;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%)
+}
+
+.compass-needle-n {
+  top: 10px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 10px solid #ff5c66
+}
+
+.compass-needle-s {
+  bottom: 6px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 10px solid #7fa0b8
+}
+
+.compass-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px
+}
+
+.compass-deg {
+  color: #8bb8d0;
+  font: 700 9px/1 Consolas, monospace;
+  min-width: 26px;
+  text-align: center
+}
+
+.compass-tilt-btn {
+  height: 20px;
+  min-height: 20px;
+  padding: 0 6px;
+  border: 1px solid #2b455a;
+  border-radius: 4px;
+  background: #152233;
+  color: #8ee4ff;
+  font: 700 9px/1 Consolas, monospace;
+  cursor: pointer
+}
+
+.compass-tilt-btn:hover:not(:disabled) {
+  background: #1d425c;
+  color: #d6f5ff
+}
+
+.compass-control-3d button:disabled {
+  opacity: .4;
+  cursor: default
+}
 
 /* --- Fence drag handles --- */
-.fence-handle{display:block;width:16px;height:16px;border:3px solid #fff;border-radius:50%;background:#14785e;box-shadow:0 1px 6px #0008;cursor:grab}
-.fence-handle:active{cursor:grabbing}
+.fence-handle {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #14785e;
+  box-shadow: 0 1px 6px #0008;
+  cursor: grab
+}
+
+.fence-handle:active {
+  cursor: grabbing
+}
 
 /* --- Elevation profile --- */
-.elevation-profile{border-top:1px solid #2a3a4d;background:#0c1520;padding:0;user-select:none}
-.elevation-profile-header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:8px 12px;font:8px Consolas,monospace;letter-spacing:1px;color:#8bb8d0}
-.elevation-ref{color:#6b8299}
-.elevation-clearance{color:#6be3b6}
-.elevation-clearance.warning{color:#ff9b9b}
-.elevation-y-controls{margin-left:auto;display:inline-flex;gap:4px}
-.elevation-y-controls button{height:20px;min-height:20px;padding:0 7px;border:1px solid #2a3f55;border-radius:3px;background:#132131;color:#8bb8d0;font:700 9px/1 Consolas,monospace;cursor:pointer}
-.elevation-y-controls button:hover{background:#1b3550;color:#d6f1ff}
-.elevation-svg{display:block;width:100%;height:185px;touch-action:none}
-.elevation-y-axis-drag{cursor:ns-resize}
-.elevation-pan-area{cursor:grab}
-.elevation-pan-area:active{cursor:grabbing}
-.elevation-no-terrain{padding:4px 12px 10px;margin:0;color:#5a7a94;font:9px/1.5 Consolas,monospace}
+.elevation-profile {
+  border-top: 1px solid #2a3a4d;
+  background: #0c1520;
+  padding: 0;
+  user-select: none
+}
+
+.elevation-profile-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  font: 8px Consolas, monospace;
+  letter-spacing: 1px;
+  color: #8bb8d0
+}
+
+.elevation-ref {
+  color: #6b8299
+}
+
+.elevation-clearance {
+  color: #6be3b6
+}
+
+.elevation-clearance.warning {
+  color: #ff9b9b
+}
+
+.elevation-y-controls {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 4px
+}
+
+.elevation-y-controls button {
+  height: 20px;
+  min-height: 20px;
+  padding: 0 7px;
+  border: 1px solid #2a3f55;
+  border-radius: 3px;
+  background: #132131;
+  color: #8bb8d0;
+  font: 700 9px/1 Consolas, monospace;
+  cursor: pointer
+}
+
+.elevation-y-controls button:hover {
+  background: #1b3550;
+  color: #d6f1ff
+}
+
+.elevation-svg {
+  display: block;
+  width: 100%;
+  height: 185px;
+  touch-action: none
+}
+
+.elevation-y-axis-drag {
+  cursor: ns-resize
+}
+
+.elevation-pan-area {
+  cursor: grab
+}
+
+.elevation-pan-area:active {
+  cursor: grabbing
+}
+
+.elevation-no-terrain {
+  padding: 4px 12px 10px;
+  margin: 0;
+  color: #5a7a94;
+  font: 9px/1.5 Consolas, monospace
+}
+
+.live-map-3d-stage>.map-toolbar-3d,
+.live-map-3d-stage .map-toolbar-actions {
+  top: 52px;
+}
+
+.portal-map-3d-host {
+  width: 100%;
+  height: 100%;
+}
+
+.portal-map-3d-host:fullscreen {
+  background: #0a111b;
+}
+
+.portal-map-3d-host:fullscreen>div:first-child {
+  height: 100vh !important;
+}
+
+/* Position 3D compass below top-right legend/badge so it never covers bottom scale or coordinates */
+.compass-control-3d {
+  top: 54px;
+  bottom: auto;
+  right: 12px;
+  width: 112px;
+}
+
+.compass-tilt-label {
+  color: #8ee4ff;
+  font: 700 9px/1 Consolas, monospace;
+}
+
+.compass-tilt-slider {
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+/* Top-right map group: Clear waypoints button to the left of airspace legend */
+.map-top-right-group {
+  position: absolute;
+  z-index: 1050;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-top-right-group>.airspace-map-legend {
+  position: static;
+  top: auto;
+  right: auto;
+}
+
+.map-clear-waypoints-btn {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid #dca7a3;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #922b21;
+  font: 700 11px/1 var(--font-body);
+  box-shadow: 0 2px 8px rgba(13, 28, 46, 0.12);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.map-clear-waypoints-btn:hover:not(:disabled) {
+  background: #fff1f0;
+  border-color: #dc2626;
+  color: #b91c1c;
+}
+
+.map-clear-waypoints-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.live-map-3d-stage>.map-toolbar-3d,
+.live-map-3d-stage .map-toolbar-actions {
+  top: 52px;
+}
+
+.portal-map-3d-host {
+  width: 100%;
+  height: 100%;
+}
+
+.portal-map-3d-host:fullscreen {
+  background: #0a111b;
+}
+
+.portal-map-3d-host:fullscreen>div:first-child {
+  height: 100vh !important;
+}
+
+/* Position 3D compass below top-right legend/badge so it never covers bottom scale or coordinates */
+.compass-control-3d {
+  top: 54px;
+  bottom: auto;
+  right: 12px;
+  width: 112px;
+}
+
+.compass-tilt-label {
+  color: #8ee4ff;
+  font: 700 9px/1 Consolas, monospace;
+}
+
+.compass-tilt-slider {
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+/* Top-right map group: Clear waypoints button to the left of airspace legend */
+.map-top-right-group {
+  position: absolute;
+  z-index: 1050;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-top-right-group>.airspace-map-legend {
+  position: static;
+  top: auto;
+  right: auto;
+}
+
+.map-clear-waypoints-btn {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid #dca7a3;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #922b21;
+  font: 700 11px/1 var(--font-body);
+  box-shadow: 0 2px 8px rgba(13, 28, 46, 0.12);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.map-clear-waypoints-btn:hover:not(:disabled) {
+  background: #fff1f0;
+  border-color: #dc2626;
+  color: #b91c1c;
+}
+
+.map-clear-waypoints-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}

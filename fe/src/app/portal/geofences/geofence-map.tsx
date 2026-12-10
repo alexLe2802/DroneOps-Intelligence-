@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { addBasemap } from "@/lib/maps/basemap";
 import type * as Leaflet from "leaflet";
 import type { GeofenceCoordinate } from "@/lib/portal/types";
+
+const PortalMap3D = dynamic(() => import("@/lib/maps/portal-map-3d"), { ssr: false });
 
 export default function GeofenceMap({ coordinates, editable, onChange }: {
   coordinates: GeofenceCoordinate[]; editable: boolean;
@@ -14,10 +17,12 @@ export default function GeofenceMap({ coordinates, editable, onChange }: {
   const layer = useRef<Leaflet.LayerGroup | null>(null);
   const values = useRef({ coordinates, editable, onChange });
   const fitted = useRef(false);
+  const [mode, setMode] = useState<"2d" | "3d">("2d");
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { values.current = { coordinates, editable, onChange }; }, [coordinates, editable, onChange]);
   useEffect(() => {
+    if (mode !== "2d") return;
     let cancelled = false;
     void import("leaflet").then(({ default: L }) => {
       if (cancelled || !container.current) return;
@@ -31,8 +36,8 @@ export default function GeofenceMap({ coordinates, editable, onChange }: {
       });
       setReady(true);
     }).catch(() => setError("Map unavailable. Use the coordinate fields below."));
-    return () => { cancelled = true; map.current?.remove(); map.current = null; };
-  }, []);
+    return () => { cancelled = true; map.current?.remove(); map.current = null; setReady(false); fitted.current = false; };
+  }, [mode]);
   useEffect(() => {
     let cancelled = false;
     void import("leaflet").then(({ default: L }) => {
@@ -55,5 +60,29 @@ export default function GeofenceMap({ coordinates, editable, onChange }: {
     });
     return () => { cancelled = true; };
   }, [coordinates, editable, ready]);
-  return <div className="mission-map-wrap"><div ref={container} className="mission-map" /><div className="map-hint">{editable ? "CLICK TO ADD · DRAG TO ADJUST" : "AIRSPACE BOUNDARY"} · {coordinates.length} VERTICES</div>{error && <p className="mission-map-error" role="alert">{error}</p>}</div>;
+  return <div className="mission-map-wrap mission-map-3d-wrap">
+    {mode === "2d" ? (
+      <div ref={container} className="mission-map" />
+    ) : (
+      <PortalMap3D
+        className="mission-map"
+        polygon={coordinates}
+        editablePolygon={editable}
+        onMapClick={(lng, lat) => {
+          if (editable) onChange([...coordinates, { latitude: Number(lat.toFixed(6)), longitude: Number(lng.toFixed(6)) }]);
+        }}
+        onPolygonVertexDrag={(index, lng, lat) => {
+          if (editable) onChange(coordinates.map((p, i) => i === index ? { latitude: lat, longitude: lng } : p));
+        }}
+        fitKey={`geofence:${coordinates.length}`}
+      />
+    )}
+    <div className="map-toolbar-3d" role="group" aria-label="Map view mode">
+      <div className="map-mode-toggle">
+        <button type="button" aria-pressed={mode === "2d"} onClick={() => setMode("2d")}>2D</button>
+        <button type="button" aria-pressed={mode === "3d"} onClick={() => setMode("3d")}>3D</button>
+      </div>
+    </div>
+    <div className="map-hint">{editable ? "" : "AIRSPACE BOUNDARY · "}{coordinates.length} VERTICES</div>{error && <p className="mission-map-error" role="alert">{error}</p>}
+  </div>;
 }

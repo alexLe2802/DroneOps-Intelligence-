@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { formatCoordinatePair, hasValidCoordinates } from "@/lib/portal/incident-display";
+
+const PortalMap3D = dynamic(() => import("@/lib/maps/portal-map-3d"), { ssr: false });
 import { buildRouteCorridorSegmentPolygons, type IncidentRoutePoint } from "@/lib/portal/incident-spatial";
 import type { FlightTelemetryPoint } from "@/lib/portal/types";
 import { addBasemap } from "@/lib/maps/basemap";
@@ -149,6 +152,7 @@ function PositionedIncidentMap({
   const layersRef = useRef<Leaflet.Layer[]>([]);
   const lastFittedKeyRef = useRef("");
   const [initialCenter] = useState<Leaflet.LatLngTuple>(() => [latitude, longitude]);
+  const [mode, setMode] = useState<"2d" | "3d">("2d");
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const resolvedLabel = positionLabel ?? (
@@ -163,7 +167,7 @@ function PositionedIncidentMap({
   );
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (mode !== "2d" || !containerRef.current) return;
     let cancelled = false;
     let observer: ResizeObserver | undefined;
     void import("leaflet").then(({ default: L }) => {
@@ -202,7 +206,7 @@ function PositionedIncidentMap({
       mapRef.current?.remove();
       mapRef.current = null;
     };
-  }, [initialCenter]);
+  }, [initialCenter, mode]);
 
   const nearestLat = deviationOffset && hasValidCoordinates(deviationOffset.nearestLatitude, deviationOffset.nearestLongitude)
     ? deviationOffset.nearestLatitude
@@ -466,9 +470,35 @@ function PositionedIncidentMap({
     };
   }, [corridorRadiusMeters, deviationMeters, deviationSegmentLabel, flightTrackSegments, isActiveIncident, latitude, longitude, markerKind, nearestLat, nearestLon, plannedRoute, plannedRouteLabel, ready, resolvedBadge, resolvedLabel, resolvedSize, sampleTimestamp, uavCode]);
 
+  const recorded3DSegments = (flightTrackSegments ?? []).map(segment =>
+    segment
+      .filter(point => hasValidCoordinates(point.latitude, point.longitude))
+      .map(point => ({ latitude: point.latitude!, longitude: point.longitude! })),
+  ).filter(segment => segment.length > 0);
+  const planned3D = (plannedRoute ?? [])
+    .filter(point => hasValidCoordinates(point.latitude, point.longitude))
+    .map((point, idx) => ({ latitude: point.latitude, longitude: point.longitude, sequenceOrder: point.sequenceOrder ?? idx + 1 }));
+
   return <div className={styles.mapFrame}>
-    <div className={`${styles.mapStage} ${sizeClass}`}>
-      <div ref={containerRef} className={styles.mapCanvas} />
+    <div className={`${styles.mapStage} ${sizeClass} mission-map-3d-wrap`}>
+      {mode === "2d" ? (
+        <div ref={containerRef} className={styles.mapCanvas} />
+      ) : (
+        <PortalMap3D
+          className={styles.mapCanvas}
+          plannedRoute={planned3D}
+          recordedSegments={recorded3DSegments}
+          markers={[{ latitude, longitude, color: "#dc2626", text: resolvedBadge, tooltip: resolvedLabel }]}
+          fitKey={`${latitude},${longitude}:${planned3D.length}:${recorded3DSegments.length}`}
+          compact={resolvedSize === "compact"}
+        />
+      )}
+      <div className="map-toolbar-3d" role="group" aria-label="Map view mode">
+        <div className="map-mode-toggle">
+          <button type="button" aria-pressed={mode === "2d"} onClick={() => setMode("2d")}>2D</button>
+          <button type="button" aria-pressed={mode === "3d"} onClick={() => setMode("3d")}>3D</button>
+        </div>
+      </div>
       {error && <div className={styles.mapError} role="alert">{error}</div>}
     </div>
     {showHud && <div className={styles.mapHud}>

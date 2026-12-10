@@ -16,11 +16,12 @@ const valid = (latitude: number, longitude: number) => longitude >= 100 && longi
 const EMPTY_FENCES: MissionFence[] = [];
 const EMPTY_COORDINATES: GeofenceCoordinate[] = [];
 
-export default function MissionMap2D({ showUserLocation = false, waypoints, geofences, onAdd, onUpdate, readOnly = false, findings, plannedHome = waypoints.find(point => point.sequenceOrder === 1)?.navigation?.plannedHome ?? waypoints[0]?.navigation?.plannedHome ?? null, pickingHome = false, missionFences = waypoints.find(point => point.sequenceOrder === 1)?.navigation?.missionFences ?? waypoints[0]?.navigation?.missionFences ?? EMPTY_FENCES, draftFence = EMPTY_COORDINATES, drawingFence = null, onFenceUpdate, viewRef }: {
+export default function MissionMap2D({ showUserLocation = false, waypoints, geofences, onAdd, onUpdate, onClearWaypoints, readOnly = false, findings, plannedHome = waypoints.find(point => point.sequenceOrder === 1)?.navigation?.plannedHome ?? waypoints[0]?.navigation?.plannedHome ?? null, pickingHome = false, missionFences = waypoints.find(point => point.sequenceOrder === 1)?.navigation?.missionFences ?? waypoints[0]?.navigation?.missionFences ?? EMPTY_FENCES, draftFence = EMPTY_COORDINATES, drawingFence = null, onFenceUpdate, viewRef }: {
   viewRef?: MapViewRef;
   altitudeReference?: string | null;
   automaticFlight?: boolean;
   onWaypointTerrainsChange?: (elevations: Array<number | null>) => void;
+  onClearWaypoints?: () => void;
   missionFences?: MissionFence[]; draftFence?: GeofenceCoordinate[]; drawingFence?: "Polygon" | "Circle" | null; onFenceUpdate?: (fence: MissionFence) => void;
   showUserLocation?: boolean;
   plannedHome?: PlannedHome | null; pickingHome?: boolean;
@@ -245,7 +246,14 @@ export default function MissionMap2D({ showUserLocation = false, waypoints, geof
     <div ref={containerRef} className="mission-map" />
     {showUserLocation && mapReady && <MissionLocation map={mapReady} hasWaypoints={waypoints.length > 0} />}
     <div className="map-hint">{readOnly ? "ROUTE PREVIEW · " : drawingFence ? `DRAW ${drawingFence.toUpperCase()} FENCE · ` : pickingHome ? "CLICK TO SET PLANNED HOME · " : ""}{waypoints.length} WAYPOINTS{missionFences.length ? ` · ${missionFences.length} FENCE${missionFences.length > 1 ? "S" : ""}` : ""}</div>
-    <div className="airspace-map-legend"><span className="prohibited">Prohibited airspace</span><span className="restricted">Restricted airspace</span></div>
+    <div className="map-top-right-group">
+      {!readOnly && onClearWaypoints && (
+        <button type="button" className="map-clear-waypoints-btn" disabled={waypoints.length === 0} onClick={onClearWaypoints}>
+          Clear waypoints
+        </button>
+      )}
+      <div className="airspace-map-legend"><span className="prohibited">Prohibited airspace</span><span className="restricted">Restricted airspace</span></div>
+    </div>
     {error && <div className="mission-map-error" role="alert"><span>{error}</span><button type="button" aria-label="Dismiss map warning" onClick={() => setError("")}>×</button></div>}
   </div>;
 }
