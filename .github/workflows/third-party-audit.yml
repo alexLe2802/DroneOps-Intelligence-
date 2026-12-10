@@ -1,0 +1,89 @@
+name: Third-Party Security & Quality Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: third-party-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  trivy-security-scan:
+    name: Trivy — Vulnerabilities & Misconfig
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Trivy filesystem & misconfig scan
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+  gitleaks-secret-scan:
+    name: Gitleaks — Secret Detection
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run Gitleaks OSS container scan
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/repo:ro" zricethezav/gitleaks:v8.24.2 \
+            detect --source=/repo --redact --verbose --no-banner
+
+  semgrep-sast:
+    name: Semgrep — Static Security Analysis (SAST)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Semgrep OSS scan (C#, TypeScript, Python, Dockerfile)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/src:ro" -w /src semgrep/semgrep:1.115.0 \
+            semgrep scan --config auto --metrics=off --error \
+            --exclude='docs' --exclude='**/node_modules' --exclude='**/bin' --exclude='**/obj'
+
+  ruff-python-lint:
+    name: Ruff — Python Lint (Gateway & Scripts)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Ruff check on gateway and scripts
+        uses: astral-sh/ruff-action@v3
+        with:
+          args: check gateway scripts/ci
+
+  hadolint-dockerfile-lint:
+    name: Hadolint — Dockerfile Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint Dockerfile with Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: warning
