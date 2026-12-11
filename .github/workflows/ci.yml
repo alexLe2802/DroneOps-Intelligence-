@@ -43,6 +43,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      - name: Prepare ephemeral staging PostgreSQL schema (migrations)
+        run: |
+          dotnet restore be/DroneOps/DroneOps.AuthChecks/DroneOps.AuthChecks.csproj
+          dotnet build be/DroneOps/DroneOps.AuthChecks/DroneOps.AuthChecks.csproj -c Release --no-restore -warnaserror
+          dotnet run --project be/DroneOps/DroneOps.AuthChecks -c Release --no-build -- --ci-migrations "$GITHUB_WORKSPACE"
       - name: Enable verified TLS on ephemeral staging PostgreSQL
         env:
           CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -50,11 +58,12 @@ jobs:
       - name: Build & Deploy backend container to ephemeral staging (127.0.0.1:18080)
         run: |
           set -euo pipefail
+          chmod 644 "${DRONEOPS_CI_CA}"
           docker build -t "droneops-staging-api:${GITHUB_SHA}" .
-          STAGING_CONN="${DRONEOPS_CI_POSTGRES};SSL Mode=VerifyFull;Root Certificate=/run/ci/postgres.crt"
+          STAGING_CONN="${DRONEOPS_CI_POSTGRES/Database=postgres;/Database=droneops_ci_app;};SSL Mode=VerifyFull;Root Certificate=/run/ci/postgres.crt"
           JWT_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
           API_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
-          docker run --detach --rm --network host --name droneops-staging-api \
+          docker run --detach --network host --name droneops-staging-api \
             --mount "type=bind,src=${DRONEOPS_CI_CA},dst=/run/ci/postgres.crt,readonly" \
             -e "ConnectionStrings__DefaultConnection=${STAGING_CONN}" \
             -e "ASPNETCORE_ENVIRONMENT=Production" \
@@ -71,12 +80,19 @@ jobs:
       - name: Integration & Smoke Tests on Staging
         run: |
           set -euo pipefail
-          for i in $(seq 1 40); do
+          ready=false
+          for i in $(seq 1 60); do
             if curl --fail --silent --max-time 3 http://127.0.0.1:18080/health >/dev/null; then
+              ready=true
               break
             fi
             sleep 1
           done
+          if [ "$ready" != "true" ]; then
+            echo "::error::Staging API did not become healthy within 60s. Container logs:"
+            docker logs droneops-staging-api || true
+            exit 1
+          fi
           curl --fail --silent --show-error http://127.0.0.1:18080/health | grep -q '"status":"ok"'
           # Verify protected endpoints enforce authentication
           code=$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18080/api/missions)
