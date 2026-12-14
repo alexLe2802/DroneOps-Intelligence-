@@ -3,8 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import {
-  downloadMissionPlan,
-  downloadMissionWaypoints,
+  downloadPlannedMission,
   formatMissionPlannerHome,
   resolveMissionHome,
 } from "@/lib/portal/mission-planner-export";
@@ -18,7 +17,6 @@ type MissionPlannerToolsProps = {
   averageSpeedMetersPerSecond?: number | null;
   waypoints: MissionWaypoint[];
   compact?: boolean;
-  showQgcPlan?: boolean;
 };
 
 let lastAnnouncement = "";
@@ -36,7 +34,6 @@ export default function MissionPlannerTools({
   averageSpeedMetersPerSecond,
   waypoints,
   compact = false,
-  showQgcPlan = false,
 }: MissionPlannerToolsProps) {
   const home = useMemo(() => resolveMissionHome(waypoints), [waypoints]);
   const homeText = useMemo(() => formatMissionPlannerHome(home), [home]);
@@ -81,31 +78,16 @@ export default function MissionPlannerTools({
     }
   }
 
-  function handleExport() {
+  async function handleExport() {
     try {
-      downloadMissionWaypoints({
+      await downloadPlannedMission({
         id: missionId,
         name: missionName,
         altitudeReference,
         averageSpeedMetersPerSecond,
         waypoints,
       });
-      showStatus("Exported .waypoints", false, "idle");
-    } catch {
-      showStatus("Export failed", true, "idle");
-    }
-  }
-
-  function handleExportPlan() {
-    try {
-      downloadMissionPlan({
-        id: missionId,
-        name: missionName,
-        altitudeReference,
-        averageSpeedMetersPerSecond,
-        waypoints,
-      });
-      showStatus("Exported .plan", false, "idle");
+      showStatus("Mission ZIP ready", false, "idle");
     } catch {
       showStatus("Export failed", true, "idle");
     }
@@ -122,22 +104,11 @@ export default function MissionPlannerTools({
         type="button"
         className={styles.button}
         onClick={handleExport}
-        title="Download QGC WPL 110 .waypoints file for Mission Planner (Plan -> Load File)"
+        title="Download a ZIP with Mission Planner (.waypoints) and QGroundControl (.plan) files"
       >
         <Download size={14} aria-hidden="true" />
-        Export .waypoints
+        Download planned mission
       </button>
-      {showQgcPlan && (
-        <button
-          type="button"
-          className={styles.button}
-          onClick={handleExportPlan}
-          title="Download QGroundControl .plan file (Plan -> File -> Open)"
-        >
-          <Download size={14} aria-hidden="true" />
-          Export .plan
-        </button>
-      )}
       <span className={styles.copyWrap}>
         <button
           type="button"
