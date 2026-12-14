@@ -7128,6 +7128,16 @@
   height: 100vh !important;
 }
 
+/* In fullscreen the portal map fills the screen and its page overlays are outside it. */
+.portal-map-3d-host:fullscreen > .map-toolbar-actions {
+  top: 12px;
+  left: 12px;
+}
+
+.portal-map-3d-host:fullscreen > .compass-control-3d {
+  top: 12px;
+}
+
 /* Position 3D compass below top-right legend/badge so it never covers bottom scale or coordinates */
 .compass-control-3d {
   top: 54px;
