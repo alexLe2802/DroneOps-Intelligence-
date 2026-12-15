@@ -19,6 +19,11 @@ trong `~/.config/droneops-aitalab/` ngoài repo, thư mục 0700, file 0600.
 - `firebase.public.env` chứa các trường NEXT_PUBLIC_FIREBASE_* theo fe/.env.example
   dành cho trình duyệt. Thêm droneops.aitalab.net vào authorized domains của Firebase.
 
+Nếu chưa có api.env thì chỉ dựng image API, chạy web và SITL. Khi có api.env,
+lần đồng bộ kế tiếp bật profile standby và kiểm tra API đúng commit, monitor tắt.
+Có thể chạy `python3 deploy/aitalab/public-config.py` một lần để lấy 6 biến
+Firebase công khai từ trang đăng nhập Cloudflare. Script từ chối ghi đè.
+
 Cài `reconcile.sh` đã duyệt vào `~/droneops-aitalab/reconcile.sh` với quyền 0700.
 Chạy một lần, xác minh `docker compose -p droneops-aitalab ps` và
 `curl -fsS http://127.0.0.1:18300/login -o /dev/null`. Sau đó thêm dòng riêng
@@ -36,7 +41,7 @@ trên Supabase. Giữ monitor và điều khiển bay tắt ở lab trong khi OC
 
 ## Truy cập
 
-Cloudflare Tunnel riêng chỉ chuyển `droneops.aitalab.net` đến `http://127.0.0.1:18300`.
+Chỉ sử dụng tunnel do quản trị viên zone aitalab.net cấp riêng. Không dùng chứng chỉ mặc định của host dùng chung. Tunnel chuyển `droneops.aitalab.net` đến `http://127.0.0.1:18300`.
 Cả hai FE chuyển tiếp đăng nhập, API, lệnh và SSE tới `https://api.droneops.click`.
 Gateway duy trì đúng một kết nối `wss://api.droneops.click/ws/drone-gateway`
 cho mỗi UAV. Backend lab chỉ kiểm tra sức khỏe nội bộ và dự phòng. Khi OCI mất

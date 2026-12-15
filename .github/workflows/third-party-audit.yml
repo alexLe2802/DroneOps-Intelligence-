@@ -361,6 +361,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Validate both lab profiles with empty fixtures
+        run: |
+          export RELEASE="$GITHUB_SHA" LAB_CONFIG="$RUNNER_TEMP/lab"
+          mkdir -p "$LAB_CONFIG"
+          touch "$LAB_CONFIG"/{web.env,firebase.public.env}
+          docker compose -f deploy/aitalab/compose.yaml config -q
+          touch "$LAB_CONFIG/api.env"
+          docker compose -f deploy/aitalab/compose.yaml --profile standby config -q
+          shellcheck deploy/aitalab/reconcile.sh
       - name: Build isolated SITL and Next.js runtime
         run: |
           docker build -f deploy/aitalab/Dockerfile.sitl -t lab-sitl deploy/aitalab

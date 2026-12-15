@@ -17,9 +17,18 @@ head_sha() {
 RELEASE=$(head_sha)
 export RELEASE
 [[ "$RELEASE" =~ ^[a-f0-9]{40}$ ]]
+export COMPOSE_PROFILES=""
+if [[ -s "$LAB_CONFIG/api.env" ]]; then
+  export COMPOSE_PROFILES=standby
+elif [[ -f standby-active ]]; then
+  echo "Missing existing standby configuration" >&2
+  exit 1
+fi
 last=""
 if [[ -f deployed ]]; then last=$(cat deployed); fi
-if [[ "$last" == "$RELEASE" && ${1:-} != --refresh ]]; then exit 0; fi
+if [[ "$last" == "$RELEASE" && ${1:-} != --refresh ]]; then
+  if [[ -z "$COMPOSE_PROFILES" || -f standby-active ]]; then exit 0; fi
+fi
 
 # Fail closed if the branch is no longer protected. Never run an open PR on this host.
 curl --fail --silent --show-error --max-time 20 "https://api.github.com/repos/$repo/rules/branches/$branch" |
@@ -42,13 +51,32 @@ fi
 compose() {
   docker compose --project-name droneops-aitalab -f "$root/releases/$RELEASE/deploy/aitalab/compose.yaml" "$@"
 }
-for file in api.env web.env firebase.public.env; do
+for file in web.env firebase.public.env; do
   [[ -s "$LAB_CONFIG/$file" ]] || { echo "Missing lab configuration: $file" >&2; exit 1; }
 done
 compose config -q
-compose build
+# Build the cold spare even before private server settings are provisioned.
+docker build -t "droneops-lab-api:$RELEASE" "$root/releases/$RELEASE"
+compose build web sitl
 [[ $(head_sha) == "$RELEASE" ]] || exit 0
-if ! compose up -d --no-build --wait --wait-timeout 150; then
+start_release() {
+  compose up -d --no-build --wait --wait-timeout 150 || return 1
+  if [[ "$COMPOSE_PROFILES" == standby ]]; then
+    for _ in {1..30}; do
+      if compose exec -T web node -e '
+        fetch("http://api:8080/health",{signal:AbortSignal.timeout(2500)})
+          .then(r=>r.json()).then(s=>process.exit(s.status==="ok" && s.monitoringEnabled===false &&
+            s.commit===process.argv[1] ? 0 : 1)).catch(()=>process.exit(1))' "$RELEASE"; then
+        touch standby-active
+        return 0
+      fi
+      sleep 2
+    done
+    return 1
+  fi
+  echo "Web and SITL deployed. API image built, waiting for private API settings."
+}
+if ! start_release; then
   if [[ "$last" =~ ^[a-f0-9]{40}$ && "$last" != "$RELEASE" ]]; then
     RELEASE=$last compose up -d --no-build --wait --wait-timeout 150
   fi

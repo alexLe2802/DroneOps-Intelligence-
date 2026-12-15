@@ -17,7 +17,10 @@ services:
     <<: *runtime
     image: droneops-lab-api:${RELEASE:?missing release}
     build: ../..
-    env_file: ["${LAB_CONFIG:?missing config}/api.env"]
+    profiles: [standby]
+    env_file:
+      - path: ${LAB_CONFIG:?missing config}/api.env
+        required: false
     environment:
       RENDER_GIT_COMMIT: ${RELEASE}
       ASPNETCORE_ENVIRONMENT: Production
@@ -50,11 +53,9 @@ services:
         - node
         - -e
         - |
-          Promise.all([fetch('http://127.0.0.1:3000/login'),fetch('http://api:8080/health')])
-            .then(async ([web,api]) => {
-              const status = await api.json();
-              if (!web.ok || !api.ok || status.status !== 'ok' || status.monitoringEnabled !== false) process.exit(1);
-            }).catch(() => process.exit(1))
+          fetch('http://127.0.0.1:3000/login')
+            .then(response => process.exit(response.ok ? 0 : 1))
+            .catch(() => process.exit(1))
       interval: 10s
       timeout: 5s
       retries: 6
