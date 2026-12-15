@@ -1,0 +1,19 @@
+FROM python:3.11-bookworm AS build
+WORKDIR /build
+# Copter-4.7.1, including the submodule revisions from this exact commit.
+RUN git clone --depth 1 --branch Copter-4.7.1 https://github.com/ArduPilot/ardupilot.git . \
+ && test "$(git rev-parse HEAD)" = dbe792162d06cab66c3475fd5556bf7a120f119e \
+ && git submodule update --init --recursive --depth 1
+RUN pip install --no-cache-dir empy==3.3.4 future==1.0.0 pymavlink==2.4.49 \
+    numpy==1.26.4 pexpect==4.9.0 dronecan==1.0.27 pyserial==3.5 pyyaml==6.0.2
+RUN ./waf configure --board sitl && ./waf copter -j2
+
+FROM python:3.11-slim-bookworm
+RUN pip install --no-cache-dir pymavlink==2.4.49
+COPY --from=build /build/build/sitl/bin/arducopter /usr/local/bin/
+RUN arducopter --help >/dev/null
+COPY sitl.py /opt/sitl.py
+WORKDIR /tmp
+ENV HOME=/tmp
+USER 65534:65534
+CMD ["python", "-u", "/opt/sitl.py"]
