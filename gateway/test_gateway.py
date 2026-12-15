@@ -23,17 +23,56 @@ class GatewayTests(unittest.TestCase):
     def test_required_streams_use_explicit_message_intervals(self):
         sent=[]
         ids=SimpleNamespace(MAVLINK_MSG_ID_GPS_RAW_INT=24,MAVLINK_MSG_ID_GLOBAL_POSITION_INT=33,
+            MAVLINK_MSG_ID_DISTANCE_SENSOR=132,MAVLINK_MSG_ID_ALTITUDE=141,MAVLINK_MSG_ID_TERRAIN_REPORT=136,
             MAVLINK_MSG_ID_SYS_STATUS=1,MAVLINK_MSG_ID_BATTERY_STATUS=147,
             MAVLINK_MSG_ID_MISSION_CURRENT=42,MAV_CMD_SET_MESSAGE_INTERVAL=511)
         link=SimpleNamespace(mav=SimpleNamespace(command_long_send=lambda *args:sent.append(args)))
         intervals=request_required_streams(link,1,1,SimpleNamespace(mavlink=ids))
-        self.assertEqual(intervals,((24,500000),(33,200000),(1,1000000),(147,1000000),(42,1000000)))
+        self.assertEqual(intervals,((24,500000),(33,200000),(132,200000),(141,500000),(136,1000000),(1,1000000),(147,1000000),(42,1000000)))
         self.assertEqual([args[:6] for args in sent],[(1,1,511,0,message_id,interval) for message_id,interval in intervals])
     def setUp(self):
         self.now=0
         self.state=TelemetryState(1,1,lambda:self.now)
     def heartbeat(self, **kwargs):
         self.state.accept(message('HEARTBEAT',type=2,autopilot=3,base_mode=128,**kwargs),lambda m:'AUTO')
+    def test_downward_distance_and_agl_are_independent(self):
+        self.heartbeat()
+        def distance(cm, orientation=25, quality=0):
+            return self.state.accept(message('DISTANCE_SENSOR', orientation=orientation, current_distance=cm,
+                min_distance=10, max_distance=500, signal_quality=quality), None)
+        self.assertTrue(distance(123))
+        self.assertFalse(distance(99, orientation=0))
+        self.assertFalse(self.state.accept(message('ALTITUDE', altitude_terrain=-1001), None))
+        self.state.accept(message('ALTITUDE', altitude_terrain=0), None)
+        sample = self.state.sample(SESSION)
+        self.assertEqual(sample['downwardDistanceMeters'], 1.23)
+        self.assertEqual(sample['altitudeAglMeters'], 0)
+        self.assertTrue(sample['downwardDistanceObservedAt'])
+        for cm, quality in [(501, 0), (50, 1), (9, 100)]:
+            distance(cm, quality=quality)
+            self.assertIsNone(self.state.sample(SESSION)['downwardDistanceMeters'])
+        distance(100)
+        self.now = 6
+        self.heartbeat()
+        self.assertIsNone(self.state.sample(SESSION)['downwardDistanceMeters'])
+        self.assertIsNone(self.state.sample(SESSION)['altitudeAglMeters'])
+
+    def test_terrain_report_requires_local_loaded_terrain(self):
+        self.heartbeat()
+        self.state.accept(message('GLOBAL_POSITION_INT', lat=100000000, lon=1060000000,
+            alt=40000, relative_alt=5000, vx=0, vy=0, hdg=0), None)
+        def report(lat=100000000, spacing=100):
+            return self.state.accept(message('TERRAIN_REPORT', loaded=1, spacing=spacing,
+                lat=lat, lon=1060000000, current_height=4.2), None)
+        self.assertFalse(report(lat=110000000))
+        self.assertFalse(report(spacing=0))
+        self.assertTrue(report())
+        sample = self.state.sample(SESSION)
+        self.assertEqual(sample['altitudeAglMeters'], 4.2)
+        self.assertEqual(sample['altitudeMeters'], 5)
+        self.assertEqual(sample['altitudeMslMeters'], 40)
+        self.assertNotIn('downwardDistanceMeters', sample)
+
     def test_no_heartbeat_no_fake_samples(self):
         self.assertIsNone(self.state.sample(SESSION))
     def test_primary_battery_details_units_and_summary_priority(self):

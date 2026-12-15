@@ -42,6 +42,9 @@ def request_required_streams(link, system_id, component_id, mavutil):
     intervals = (
         (mavutil.mavlink.MAVLINK_MSG_ID_GPS_RAW_INT, 500000),
         (mavutil.mavlink.MAVLINK_MSG_ID_GLOBAL_POSITION_INT, 200000),
+        (mavutil.mavlink.MAVLINK_MSG_ID_DISTANCE_SENSOR, 200000),
+        (mavutil.mavlink.MAVLINK_MSG_ID_ALTITUDE, 500000),
+        (mavutil.mavlink.MAVLINK_MSG_ID_TERRAIN_REPORT, 1000000),
         (mavutil.mavlink.MAVLINK_MSG_ID_SYS_STATUS, 1000000),
         (mavutil.mavlink.MAVLINK_MSG_ID_BATTERY_STATUS, 1000000),
         (mavutil.mavlink.MAVLINK_MSG_ID_MISSION_CURRENT, 1000000),
@@ -178,6 +181,9 @@ class TelemetryState:
             return False
         kind = message.get_type()
         now = self.clock()
+        # Reject proximity sensors before processing their boot timestamps.
+        if kind == 'DISTANCE_SENSOR' and message.orientation != 25:  # MAV_SENSOR_ROTATION_PITCH_270
+            return False
         if kind == 'HEARTBEAT':
             # Repeated heartbeats are expected to have identical payloads. They
             # refresh link liveness, but deduplication below still prevents them
@@ -212,6 +218,26 @@ class TelemetryState:
             if abs(message.vx) != 32767 and abs(message.vy) != 32767:
                 fields['groundSpeedMetersPerSecond'] = math.hypot(message.vx, message.vy) / 100
             fields['headingDegrees'] = None if message.hdg == 65535 else message.hdg / 100
+        elif kind == 'DISTANCE_SENSOR':
+            cm = message.current_distance
+            quality = getattr(message, 'signal_quality', 0)
+            valid = (0 < cm < 65535 and message.min_distance <= cm <= message.max_distance
+                     and (quality == 0 or 2 <= quality <= 100))
+            fields = {'downwardDistanceMeters': cm / 100 if valid else None}
+        elif kind == 'ALTITUDE':
+            agl = message.altitude_terrain
+            if not math.isfinite(agl) or agl < -1000:
+                return False
+            fields = {'altitudeAglMeters': agl}
+        elif kind == 'TERRAIN_REPORT':
+            # Reports can also be replies to a terrain query for a remote point.
+            lat, tlat = self.values.get('latitude', (None, -math.inf))
+            lon, tlon = self.values.get('longitude', (None, -math.inf))
+            if (not message.loaded or not message.spacing or not math.isfinite(message.current_height)
+                    or lat is None or lon is None or now - min(tlat, tlon) > 2
+                    or abs(message.lat / 1e7 - lat) > .0001 or abs(message.lon / 1e7 - lon) > .0001):
+                return False
+            fields = {'altitudeAglMeters': message.current_height}
         elif kind == 'GPS_RAW_INT':
             lat, lon = message.lat / 1e7, message.lon / 1e7
             valid = 3 <= message.fix_type <= 8 and -90 <= lat <= 90 and -180 <= lon <= 180 and (lat != 0 or lon != 0)
@@ -266,7 +292,9 @@ class TelemetryState:
             lat, lon, fix, satellites, seen = self.gps
             if now - seen <= 5 and lat is not None and lon is not None:
                 value.update(latitude=lat, longitude=lon)
-        value.update(batteryObservedAt=self.observed_fields.get('batteryPercent'),
+        value.update(downwardDistanceObservedAt=self.observed_fields.get('downwardDistanceMeters'),
+                     altitudeAglObservedAt=self.observed_fields.get('altitudeAglMeters'),
+                     batteryObservedAt=self.observed_fields.get('batteryPercent'),
                      altitudeObservedAt=self.observed_fields.get('altitudeMslMeters', self.observed_fields.get('altitudeMeters')),
                      speedObservedAt=self.observed_fields.get('groundSpeedMetersPerSecond'))
         value.update(sourceId=session['sourceId'], uavId=session['uavId'], missionId=session['missionId'],
@@ -473,6 +501,7 @@ def main():
                         request_required_streams(link, args.system_id, args.component_id, mavutil)
                         streams_requested = True
                         print('Requested MAVLink streams: GPS_RAW_INT 2Hz, GLOBAL_POSITION_INT 5Hz, '
+                              'DISTANCE_SENSOR 5Hz, ALTITUDE 2Hz, TERRAIN_REPORT 1Hz, '
                               'SYS_STATUS 1Hz, BATTERY_STATUS 1Hz, MISSION_CURRENT 1Hz.', flush=True)
                 flight.tick(link)
                 if time.monotonic() - last_gps_report >= 10:
