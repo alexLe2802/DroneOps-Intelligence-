@@ -20,6 +20,11 @@ public class MissionLatestTelemetryResponse
     public decimal? Latitude { get; set; }
     public decimal? Longitude { get; set; }
     public decimal? AltitudeMeters { get; set; }
+    public DateTimeOffset? AltitudeObservedAt { get; set; }
+    public decimal? DownwardDistanceMeters { get; set; }
+    public DateTimeOffset? DownwardDistanceObservedAt { get; set; }
+    public decimal? AltitudeAglMeters { get; set; }
+    public DateTimeOffset? AltitudeAglObservedAt { get; set; }
     public decimal? AltitudeMslMeters { get; set; }
     public string? AltitudeReference { get; set; } = "Relative";
     public decimal? GroundSpeedMetersPerSecond { get; set; }

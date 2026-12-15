@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAssignedUav, getManagedUav, getLatestMissionTelemetry, getLiveMissions, getMission, getMissionIncidents, liveMissionStreamUrl } from "@/lib/portal/client";
 import { getDroneConnections, type DroneConnection } from "@/lib/portal/drone-connections";
 import type { AssignedUav, IncidentItem, LiveMission, MissionDetail, MissionTelemetry } from "@/lib/portal/types";
+import { liveAltitude } from "@/lib/portal/live-altitude";
 import { hasTelemetryPosition } from "@/lib/portal/telemetry-position";
 import { armingDisplay } from "@/lib/portal/arming-state";
 import DetectionNotice from "./detection-notice";
@@ -55,7 +56,7 @@ const distanceMeters = (lat1: number, lon1: number, lat2: number, lon2: number) 
 function telemetryFromMission(mission: LiveMission): MissionTelemetry {
   return {
     missionId: mission.missionId, missionStatus: mission.missionStatus, uavId: mission.uavId, uavCode: mission.uavCode, uavName: mission.uavName, sourceId: null,
-    latitude: mission.latitude, longitude: mission.longitude, altitudeMeters: mission.altitudeMeters, altitudeReference: "Relative",
+    latitude: mission.latitude, longitude: mission.longitude, altitudeMeters: mission.altitudeMeters, altitudeReference: null,
     groundSpeedMetersPerSecond: mission.groundSpeedMetersPerSecond, batteryPercent: mission.batteryPercent, flightMode: mission.flightMode,
     armed: mission.armed, missionSequence: mission.missionSequence, sourceTimestamp: mission.lastSeen, receivedAt: mission.lastSeen,
     connectivityStatus: mission.connectivityStatus, dataAgeSeconds: mission.dataAgeSeconds, isStale: statusKey(mission.connectivityStatus) !== "online",
@@ -255,6 +256,10 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
   const staleAfter = telemetry?.staleAfterSeconds ?? 10;
   const offlineAfter = telemetry?.offlineAfterSeconds ?? 30;
   const connection = packetAge == null ? "offline" : packetAge > offlineAfter ? "offline" : packetAge > staleAfter ? "stale" : streamState === "live" ? "online" : "unknown";
+  const altitude = liveAltitude(
+    telemetry?.missionId === selectedId && telemetry.uavId && telemetry.uavId === selected?.uavId
+      && packetAge != null && packetAge <= staleAfter ? telemetry : null, clock,
+  );
   const isStandaloneSnapshot = Boolean(telemetry?.snapshotKind?.startsWith("Assigned UAV"));
   const boundConnectionActive = Boolean(mission?.id === selectedId && mission.uavId && connections.some(
     c => c.uavId === mission.uavId && c.missionId === selectedId && !c.revokedAt && ["ReceivingTelemetry", "GatewayConnected"].includes(c.status),
@@ -401,7 +406,6 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
               altitudeReference={mission.altitudeReference}
               averageSpeedMetersPerSecond={mission.averageSpeedMetersPerSecond}
               waypoints={mission.waypoints}
-              showQgcPlan={Boolean(mission.automaticFlightRequested)}
             />
           </div>
         )}
@@ -470,11 +474,13 @@ export default function LiveMonitoringClient({ initialMissionId = "", canPrepare
               <small>Snapshot: {telemetry?.snapshotKind ?? "Missing"}</small>
             </div>
           </article>
-          <TelemetryCard index="02" label="ALTITUDE" value={valueOr(telemetry?.altitudeMeters, telemetry?.altitudeReference === "AGL" ? " m AGL" : telemetry?.altitudeReference === "MSL" ? " m MSL" : " m")} lines={[
-            `Altitude MSL: ${valueOr(telemetry?.altitudeMslMeters, " m MSL")}`,
-            `Reference: ${telemetry?.altitudeReference === "Relative" ? "Relative to Home" : telemetry?.altitudeReference ?? "Unavailable"}`,
-            `Validity: ${telemetry?.isValid ? "Valid" : "Unavailable"}`,
-          ]} />
+          <TelemetryCard index="02" label={altitude.sensor ? "ALTITUDE · DOWNWARD SENSOR" : "ALTITUDE · AGL"}
+            value={valueOr(altitude.primary, " m", altitude.sensor ? 2 : 1)}
+            lines={[
+              `Relative to Home: ${valueOr(altitude.relative, " m")}`,
+              `MSL: ${valueOr(altitude.msl, " m")}`,
+              ...(altitude.sensor ? [`AGL: ${valueOr(altitude.agl, " m")}`] : []),
+            ]} />
           <TelemetryCard index="03" label="VELOCITY & HEADING" value={valueOr(telemetry?.groundSpeedMetersPerSecond, " m/s")} lines={[
             telemetry?.groundSpeedMetersPerSecond == null ? "Ground speed unavailable" : `${(Number(telemetry.groundSpeedMetersPerSecond) * 3.6).toFixed(1)} km/h`,
             `Heading: ${compassLabel(telemetry?.headingDegrees)}`,

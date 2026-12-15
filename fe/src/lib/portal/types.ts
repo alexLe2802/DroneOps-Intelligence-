@@ -161,6 +161,11 @@ export type LiveMission = {
 };
 
 export type MissionTelemetry = {
+  altitudeObservedAt?: string | null;
+  downwardDistanceMeters?: number | null;
+  downwardDistanceObservedAt?: string | null;
+  altitudeAglMeters?: number | null;
+  altitudeAglObservedAt?: string | null;
   batteryObservedAt?: string | null;
   staleAfterSeconds?: number;
   offlineAfterSeconds?: number;

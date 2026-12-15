@@ -27,6 +27,10 @@ public class IngestTelemetrySampleRequest
 
     public decimal? AltitudeMeters { get; set; }
 
+    public decimal? DownwardDistanceMeters { get; set; }
+    public DateTimeOffset? DownwardDistanceObservedAt { get; set; }
+    public decimal? AltitudeAglMeters { get; set; }
+    public DateTimeOffset? AltitudeAglObservedAt { get; set; }
     public decimal? AltitudeMslMeters { get; set; }
 
     public string AltitudeReference { get; set; } = "Relative";

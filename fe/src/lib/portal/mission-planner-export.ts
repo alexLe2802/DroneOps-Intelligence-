@@ -565,29 +565,21 @@ export function buildPlanFilename(name?: string | null, id?: string | null): str
   return `${buildExportBaseName(name, id)}.plan`;
 }
 
-function triggerFileDownload(content: string, filename: string, mimeType: string): void {
-  const blob = new Blob([content], { type: mimeType });
+export async function downloadPlannedMission(input: MissionPlannerExportInput): Promise<void> {
+  const { strToU8, zipSync } = await import("fflate");
+  const baseName = buildExportBaseName(input.name, input.id);
+  const archive = zipSync({
+    [buildWaypointsFilename(input.name, input.id)]: strToU8(buildQgcWaypoints(input)),
+    [buildPlanFilename(input.name, input.id)]: strToU8(serializeQgcPlan(input)),
+  });
+  const blob = new Blob([new Uint8Array(archive)], { type: "application/zip" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename;
+  link.download = `${baseName}.zip`;
   link.rel = "noopener";
   document.body.append(link);
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export function downloadMissionWaypoints(input: MissionPlannerExportInput): string {
-  const content = buildQgcWaypoints(input);
-  const filename = buildWaypointsFilename(input.name, input.id);
-  triggerFileDownload(content, filename, "text/plain;charset=utf-8");
-  return filename;
-}
-
-export function downloadMissionPlan(input: MissionPlannerExportInput): string {
-  const content = serializeQgcPlan(input);
-  const filename = buildPlanFilename(input.name, input.id);
-  triggerFileDownload(content, filename, "application/json;charset=utf-8");
-  return filename;
 }

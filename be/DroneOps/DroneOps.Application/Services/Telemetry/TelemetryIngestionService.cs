@@ -38,6 +38,9 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         PropertyNameCaseInsensitive = true
     };
 
+    private sealed record LiveHeight(decimal? Distance, DateTimeOffset? DistanceAt,
+        decimal? Agl, DateTimeOffset? AglAt);
+
     private static readonly SemaphoreSlim GeofenceCacheLock = new(1, 1);
 
     private readonly AppDbContext _context;
@@ -236,6 +239,18 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             };
         }
 
+        // Live display only. Bind readings to the committed record, never the last UAV seen.
+        if (_cache != null && usedForLatest && (request.DownwardDistanceMeters != null || request.AltitudeAglMeters != null))
+        {
+            bool Current(DateTimeOffset? at) => at.HasValue && at.Value <= sourceTimestampUtc
+                && sourceTimestampUtc - at.Value <= TimeSpan.FromSeconds(5);
+            var distance = Current(request.DownwardDistanceObservedAt) && request.DownwardDistanceMeters is > 0 and < 655.35m
+                ? request.DownwardDistanceMeters : null;
+            var agl = Current(request.AltitudeAglObservedAt) ? request.AltitudeAglMeters : null;
+            _cache.Set((typeof(LiveHeight), record.Id), new LiveHeight(distance, request.DownwardDistanceObservedAt,
+                agl, request.AltitudeAglObservedAt), TimeSpan.FromSeconds(5));
+        }
+
         await TryPublishIncidentNotificationsAsync(raisedIncidentIds, cancellationToken);
 
         return new TelemetryIngestResult
@@ -341,6 +356,14 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         response.SourceId = latestRecord.SourceId;
         response.Latitude = latestRecord.Latitude;
         response.Longitude = latestRecord.Longitude;
+        response.AltitudeObservedAt = latestRecord.AltitudeObservedAt;
+        if (!response.IsStale && _cache?.Get<LiveHeight>((typeof(LiveHeight), latestRecord.Id)) is { } height)
+        {
+            response.DownwardDistanceMeters = height.Distance;
+            response.DownwardDistanceObservedAt = height.DistanceAt;
+            response.AltitudeAglMeters = height.Agl;
+            response.AltitudeAglObservedAt = height.AglAt;
+        }
         response.AltitudeMeters = latestRecord.Altitude;
         response.AltitudeMslMeters = latestRecord.AltitudeMslMeters;
         response.AltitudeReference = latestRecord.AltitudeReference;
