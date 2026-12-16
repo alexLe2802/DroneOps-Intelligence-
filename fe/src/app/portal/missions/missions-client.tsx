@@ -164,16 +164,13 @@ export default function MissionsClient() {
               <td><b>{formatDate(mission.startTime)}</b><small>{mission.endTime ? `Ends ${formatDate(mission.endTime)}` : "No end time"}</small></td>
               <td><span className={`status status-${missionState}`}>{formatStatus(mission.status)}</span><small>{mission.status === "Awaiting Permit" ? "Permit correction required" : mission.status === "Permit Review" ? "Permit submitted" : missionState === "draft" ? "Validation required" : missionState === "pending" ? "Manager review" : missionState === "active" ? "Flight active" : missionState === "rejected" ? "Revision required" : "Lifecycle recorded"}</small></td>
               <td><b>Current plan</b><small>{normalizedStatus(mission.status) === "pendingreview" ? "Pending" : mission.status}</small></td>
-              <td><div className="pilot-mission-actions" style={{ flexDirection: "column", alignItems: "stretch", gap: "6px", width: "100%" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "6px", width: "100%" }}>
-                  <Link href={`/portal/missions/${mission.id}`}>OPEN</Link>{editable && <Link className="edit" href={`/portal/missions/${mission.id}/edit`}>EDIT</Link>}
-                  {canDelete(mission.status) && <button type="button" className="mission-delete-button" style={{ marginLeft: "auto" }} aria-label={`Delete ${mission.name}`} title="Delete mission" disabled={deletingId !== null} onClick={() => void removeMission(mission)}><Trash2 size={17} aria-hidden="true" /></button>}
-                </div>
+              <td><div className="pilot-mission-actions">
+                <Link href={`/portal/missions/${mission.id}`}>OPEN</Link>{editable && <Link className="edit" href={`/portal/missions/${mission.id}/edit`}>EDIT</Link>}
+                {canDelete(mission.status) && <button type="button" className="mission-delete-button" aria-label={`Delete ${mission.name}`} title="Delete mission" disabled={deletingId !== null} onClick={() => void removeMission(mission)}><Trash2 size={17} aria-hidden="true" /></button>}
                 {missionState === "approved" && (
                   <button
                     type="button"
-                    className="module-primary"
-                    style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: "5px", padding: "5px 10px", fontSize: "11.5px", whiteSpace: "nowrap" }}
+                    className="mission-simulate-button"
                     onClick={() => setSimMission({ id: mission.id, name: mission.name })}
                   >
                     <Play size={12} aria-hidden="true" />
