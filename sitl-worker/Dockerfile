@@ -27,14 +27,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY --from=builder /src/ardupilot/build/sitl/bin/arducopter /usr/local/bin/arducopter
 COPY --from=builder /src/ardupilot/Tools/autotest/default_params/copter.parm /app/copter.parm
-RUN pip install --no-cache-dir pymavlink==2.4.42
+RUN pip install --no-cache-dir pymavlink==2.4.42 \
+    && useradd --system --create-home --uid 10001 sitl
 
-COPY sitl_runner.py /app/sitl_runner.py
+COPY --chown=sitl:sitl sitl_runner.py /app/sitl_runner.py
+RUN chown -R sitl:sitl /app
 
 ENV SITL_PORT=8787 \
     SITL_BINARY=/usr/local/bin/arducopter \
     SITL_DEFAULTS=/app/copter.parm \
     SITL_MAX_CONCURRENCY=2
 
+USER sitl
 EXPOSE 8787
 CMD ["python3", "/app/sitl_runner.py"]
