@@ -6566,13 +6566,14 @@
 }
 
 .pilot-mission-actions .mission-simulate-button {
-  grid-column: 1 / -1;
+  grid-column: 1;
+  width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 10px;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 6px;
   border: 1px solid var(--primary);
   border-radius: 6px;
   background: var(--primary);

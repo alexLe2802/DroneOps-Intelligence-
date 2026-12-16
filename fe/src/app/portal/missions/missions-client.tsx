@@ -171,10 +171,12 @@ export default function MissionsClient() {
                   <button
                     type="button"
                     className="mission-simulate-button"
+                    title="Run Simulation"
+                    aria-label={`RUN SIMULATION for ${mission.name}`}
                     onClick={() => setSimMission({ id: mission.id, name: mission.name })}
                   >
-                    <Play size={12} aria-hidden="true" />
-                    RUN SIMULATION
+                    <Play size={11} aria-hidden="true" />
+                    SIM
                   </button>
                 )}
               </div></td>
