@@ -68,6 +68,12 @@ public static class DependencyInjection
 
         services.Configure<MissionWeatherOptions>(
             configuration.GetSection("MissionWeather"));
+        services.Configure<MissionSimulationOptions>(
+            configuration.GetSection(MissionSimulationOptions.SectionName));
+        services.AddHttpClient<IMissionSimulationService, MissionSimulationService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(120);
+        });
 
         services.AddHttpClient<IEmailService, EmailService>(client =>
         {

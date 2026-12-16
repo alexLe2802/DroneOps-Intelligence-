@@ -1,0 +1,20 @@
+services:
+  droneops-sitl-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: droneops-sitl-worker
+    restart: unless-stopped
+    # Pin strictly to cores 2-3 on 4-OCPU Oracle A1.Flex so cores 0-1 stay 100% free for BE production
+    cpuset: "2-3"
+    mem_limit: 3g
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      SITL_PORT: "8787"
+      SITL_MAX_CONCURRENCY: "2"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
