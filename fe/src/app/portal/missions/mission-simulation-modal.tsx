@@ -474,19 +474,24 @@ export default function MissionSimulationModal({
               <section className={styles.mapCard} aria-label="Simulated flight trajectory map">
                 <div className={styles.legendRow}>
                   <span className={styles.legendItem}><i className={styles.swatchDashed} /> Planned Route</span>
-                  <span className={styles.legendItem}><i className={styles.swatchAmber} /> Forecast Track</span>
-                  <span className={styles.legendItem}><i className={styles.swatchPurple} /> Counterfactual Track</span>
+                  {activeScenario && trackLength >= 2 && (
+                    activeScenario.scenarioKey === "forecast"
+                      ? <span className={styles.legendItem}><i className={styles.swatchAmber} /> Forecast Track</span>
+                      : <span className={styles.legendItem}><i className={styles.swatchPurple} /> Counterfactual Track</span>
+                  )}
                   {data.scenarios.length > 1 && (
                     <div style={{ marginLeft: "auto", display: "flex", gap: "6px" }}>
                       {data.scenarios.map(sc => (
                         <button
                           key={sc.scenarioKey}
                           type="button"
-                          className={`${styles.modeTab} ${activeScenarioKey === sc.scenarioKey ? styles.modeTabActive : ""}`}
+                          className={`${styles.modeTab} ${activeScenario?.scenarioKey === sc.scenarioKey ? styles.modeTabActive : ""}`}
+                          aria-pressed={activeScenario?.scenarioKey === sc.scenarioKey}
                           onClick={() => {
                             setActiveScenarioKey(sc.scenarioKey);
                             setScrubIndex(0);
                             setPlaying(false);
+                            setFocusedIncident(null);
                           }}
                         >
                           {sc.scenarioKey === "forecast" ? "Inspect Forecast" : "Inspect Counterfactual"}
@@ -499,8 +504,7 @@ export default function MissionSimulationModal({
                 <div className={styles.mapWrap}>
                   <MissionSimulationMap
                     plannedWaypoints={data.plannedWaypoints}
-                    scenarios={data.scenarios}
-                    activeScenarioKey={activeScenarioKey}
+                    activeScenario={activeScenario}
                     activeTrackPoint={activeTrackPoint}
                     focusedIncident={focusedIncident}
                     windDirectionDeg={activeScenario?.appliedWeather.windDirectionDeg ?? windDir}

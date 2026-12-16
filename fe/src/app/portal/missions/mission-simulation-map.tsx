@@ -13,8 +13,7 @@ import type {
 
 type MissionSimulationMapProps = {
   plannedWaypoints: SimulationPlannedWaypoint[];
-  scenarios: SimulationScenarioResult[];
-  activeScenarioKey: string;
+  activeScenario: SimulationScenarioResult | null;
   activeTrackPoint: SimulationTrackPoint | null;
   focusedIncident: SimulationIncident | null;
   windDirectionDeg: number;
@@ -23,8 +22,7 @@ type MissionSimulationMapProps = {
 
 export default function MissionSimulationMap({
   plannedWaypoints,
-  scenarios,
-  activeScenarioKey,
+  activeScenario,
   activeTrackPoint,
   focusedIncident,
   windDirectionDeg,
@@ -91,23 +89,20 @@ export default function MissionSimulationMap({
       });
     }
 
-    scenarios.forEach(sc => {
-      if (sc.track.length < 2) return;
-      const isForecast = sc.scenarioKey === "forecast";
-      const color = isForecast ? "#D97706" : "#7C3AED";
-      const isActive = sc.scenarioKey === activeScenarioKey;
-      const latLngs: L.LatLngExpression[] = sc.track.map(pt => [pt.latitude, pt.longitude]);
+    if (activeScenario && activeScenario.track.length >= 2) {
+      const color = activeScenario.scenarioKey === "forecast" ? "#D97706" : "#7C3AED";
+      const latLngs: L.LatLngExpression[] = activeScenario.track.map(pt => [pt.latitude, pt.longitude]);
       latLngs.forEach(p => boundsPts.push(p));
 
       L.polyline(latLngs, {
         color,
-        weight: isActive ? 3.5 : 2,
-        opacity: isActive ? 0.95 : 0.55,
+        weight: 3.5,
+        opacity: 0.95,
       })
-        .bindTooltip(`${sc.label} (${sc.outcome})`)
+        .bindTooltip(`${activeScenario.label} (${activeScenario.outcome})`)
         .addTo(layer);
 
-      sc.incidents.forEach(inc => {
+      activeScenario.incidents.forEach(inc => {
         if (!Number.isFinite(inc.latitude) || !Number.isFinite(inc.longitude) || (inc.latitude === 0 && inc.longitude === 0)) return;
         const critical = inc.severity === "Critical";
         L.circleMarker([inc.latitude, inc.longitude], {
@@ -120,13 +115,13 @@ export default function MissionSimulationMap({
           .bindPopup(`<strong>${inc.type} (${inc.severity})</strong><br/>${inc.segmentLabel}<br/>${inc.message}`)
           .addTo(layer);
       });
-    });
+    }
 
     if (boundsPts.length > 0) {
       map.fitBounds(L.latLngBounds(boundsPts), { padding: [36, 36], maxZoom: 18 });
       window.setTimeout(() => map.invalidateSize(), 120);
     }
-  }, [plannedWaypoints, scenarios, activeScenarioKey]);
+  }, [plannedWaypoints, activeScenario]);
 
   useEffect(() => {
     const layer = markerLayerRef.current;
