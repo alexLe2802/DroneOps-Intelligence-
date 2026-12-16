@@ -16,6 +16,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -40,6 +41,7 @@ public class PilotRegistrationService : IPilotRegistrationService
     private readonly ILogger<PilotRegistrationService> _logger;
     private readonly AppDbContext _context;
     private readonly INotificationService _notificationService;
+    private readonly IConfiguration? _configuration;
     public PilotRegistrationService(
         IPilotRegistrationRepository repository,
         IEmailService emailService,
@@ -49,7 +51,8 @@ public class PilotRegistrationService : IPilotRegistrationService
           IUserMediaStorage storage,
     IValidator<CreatePilotRegistrationRequest> validator,
     ILogger<PilotRegistrationService> logger,
-    INotificationService notificationService)
+    INotificationService notificationService,
+    IConfiguration? configuration = null)
     {
         _repository = repository;
         _emailService = emailService;
@@ -60,6 +63,7 @@ public class PilotRegistrationService : IPilotRegistrationService
         _validator = validator;
         _logger = logger;
         _notificationService = notificationService;
+        _configuration = configuration;
     }
 
     // =========================================================================
@@ -310,7 +314,7 @@ public class PilotRegistrationService : IPilotRegistrationService
     // =========================================================================
     // 4. PHÊ DUYỆT ĐƠN (APPROVE)
     // - Dùng lại đúng mật khẩu gốc của Pilot khi nộp đơn để tạo tài khoản User
-    // - Sinh mã OTP 6 số xác thực và gửi qua email cho lần đăng nhập đầu tiên
+    // - Gửi email chào mừng kèm đường link đăng nhập (OTP 6 số sẽ gửi khi Pilot đăng nhập lần đầu)
     // =========================================================================
     public async Task<bool> ApprovePilotRegistrationAsync(Guid registrationId, ApprovePilotRegistrationRequest? request = null)
     {
@@ -410,27 +414,65 @@ public class PilotRegistrationService : IPilotRegistrationService
         registration.RejectReason = null;
         await _repository.SaveChangesAsync();
 
-        // Sinh mã OTP 6 ký tự (chữ + số) xác thực đăng nhập lần đầu
-        var otpCode = EmailVerificationCode.Generate();
-        var cacheKey = $"PILOT_FIRST_LOGIN_OTP_{cleanEmail}";
-
-        // Gửi email chúc mừng và cung cấp mã OTP kích hoạt lần đầu
-        var emailSubject = "[DroneOps] Pilot Registration Approved - First-Time Login OTP";
-        var emailBody = BuildFirstLoginOtpEmail(registration.FullName, registration.Email, otpCode, isResend: false);
+        // Gửi email chào mừng đã được duyệt kèm link đăng nhập (OTP sẽ được gửi khi Pilot đăng nhập lần đầu)
+        var publicOrigin = _configuration?["Auth:PublicOrigin"]?.Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(publicOrigin))
+        {
+            publicOrigin = "https://droneops.click";
+        }
+        var loginUrl = $"{publicOrigin}/login";
+        var emailSubject = "[DroneOps] Pilot Registration Approved - Welcome to DroneOps Intelligence";
+        var emailBody = BuildApprovalWelcomeEmail(registration.FullName, registration.Email, loginUrl);
         await _emailService.SendEmailAsync(registration.Email, emailSubject, emailBody, "PilotApplication");
-        _cache.Set(cacheKey, otpCode, TimeSpan.FromMinutes(10));
-        _cache.Set($"PILOT_FIRST_LOGIN_RESEND_{cleanEmail}", true, TimeSpan.FromSeconds(60));
 
         return true;
     }
 
     // =========================================================================
     // 5. ĐĂNG NHẬP LẦN ĐẦU CHO PILOT
-    // Pilot nhập: Email + Mật khẩu lúc đăng ký + Mã OTP từ email
-    // Sau khi thành công, hệ thống xóa OTP và trả về Token JWT
+    // - Khi Pilot đăng nhập lần đầu (đúng email + mật khẩu), hệ thống sinh và gửi OTP 6 chữ số
+    // - Sau khi xác thực OTP thành công, hệ thống xóa OTP và trả về Token JWT
     // =========================================================================
     private static readonly SemaphoreSlim ResendLock = new(1, 1);
     private static readonly object OtpAttemptsLock = new();
+
+    internal static async Task SendInitialFirstLoginOtpAsync(
+        IMemoryCache cache,
+        IEmailService emailService,
+        User user,
+        CancellationToken cancellationToken = default)
+    {
+        var cleanEmail = user.Email.Trim().ToLowerInvariant();
+        await ResendLock.WaitAsync(cancellationToken);
+        try
+        {
+            var otpKey = $"PILOT_FIRST_LOGIN_OTP_{cleanEmail}";
+            var cooldownKey = $"PILOT_FIRST_LOGIN_RESEND_{cleanEmail}";
+            // If an active OTP was just sent within the 60s cooldown, keep it valid and avoid spamming emails.
+            if (cache.TryGetValue(cooldownKey, out _)
+                && cache.TryGetValue(otpKey, out string? existingOtp)
+                && !string.IsNullOrEmpty(existingOtp))
+            {
+                return;
+            }
+
+            cache.TryGetValue(otpKey, out string? previousOtp);
+            cache.Remove(otpKey);
+
+            string code;
+            do
+            {
+                code = EmailVerificationCode.Generate();
+            }
+            while (string.Equals(code, previousOtp, StringComparison.Ordinal));
+
+            var emailBody = BuildFirstLoginOtpEmail(user.FullName, user.Email, code, isResend: false);
+            await emailService.SendEmailAsync(cleanEmail, "DroneOps - First-Time Login OTP", emailBody, "FirstLoginOtp");
+            cache.Set(otpKey, code, TimeSpan.FromMinutes(10));
+            cache.Set(cooldownKey, true, TimeSpan.FromSeconds(60));
+        }
+        finally { ResendLock.Release(); }
+    }
 
     public async Task ResendFirstLoginOtpAsync(PilotActivationRequest request, CancellationToken cancellationToken = default)
     {
@@ -461,19 +503,47 @@ public class PilotRegistrationService : IPilotRegistrationService
         finally { ResendLock.Release(); }
     }
 
-    // Approval and resend share one email layout, with a message for each action.
+    private static string BuildApprovalWelcomeEmail(string fullName, string email, string loginUrl)
+    {
+        var heading = "Welcome to DroneOps Intelligence";
+        if (!string.IsNullOrWhiteSpace(fullName))
+            heading += $", {WebUtility.HtmlEncode(fullName)}!";
+
+        var accountEmail = WebUtility.HtmlEncode(email);
+        var safeLoginUrl = WebUtility.HtmlEncode(loginUrl);
+
+        return $"""
+            <div style='font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px;'>
+                <h2 style='color: #1a73e8; border-bottom: 2px solid #1a73e8; padding-bottom: 10px;'>{heading}</h2>
+                <p>Congratulations! Your application to join the <strong>DroneOps Intelligence</strong> pilot team has been approved.</p>
+                <div style='background-color: #f1f3f4; padding: 15px; border-left: 4px solid #1a73e8; border-radius: 4px; margin: 15px 0;'>
+                    <p style='margin: 0 0 8px 0;'><strong>Account (Email):</strong> {accountEmail}</p>
+                    <p style='margin: 0;'><strong>Password:</strong> <em>The password you created during registration</em></p>
+                </div>
+                <p>When you sign in for the first time, we will send a <strong>6-digit OTP</strong> to this email address to complete your account activation.</p>
+                <p style='margin: 20px 0;'>
+                    <a href='{safeLoginUrl}' style='display: inline-block; background-color: #1a73e8; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 24px; border-radius: 6px;'>Sign In to DroneOps</a>
+                </p>
+                <p style='font-size: 13px; color: #5f6368;'>Or copy and open this link in your browser:<br/><a href='{safeLoginUrl}'>{safeLoginUrl}</a></p>
+                <br/>
+                <p style='margin: 0; color: #70757a; font-size: 13px;'>Best regards,<br/><strong>DroneOps Intelligence Team</strong></p>
+            </div>
+            """;
+    }
+
+    // First-time sign-in and resend share one email layout, with a message for each action.
     private static string BuildFirstLoginOtpEmail(string fullName, string email, string otpCode, bool isResend)
     {
-        var heading = isResend ? "Your new activation code" : "Congratulations";
+        var heading = isResend ? "Your new activation code" : "First-time sign-in verification";
         if (!string.IsNullOrWhiteSpace(fullName))
             heading += $", {WebUtility.HtmlEncode(fullName)}!";
 
         var intro = isResend
-            ? "Use the new code below to activate your <strong>DroneOps Intelligence</strong> Operator account."
-            : "Your application to join the <strong>DroneOps Intelligence</strong> pilot team has been approved.";
+            ? "Use the new 6-digit code below to activate your <strong>DroneOps Intelligence</strong> Operator account."
+            : "Use the 6-digit verification code below to complete your first sign-in to <strong>DroneOps Intelligence</strong>.";
         var expiryNote = isResend
             ? "Any previous code is no longer valid."
-            : "You can request a new code on the activation screen.";
+            : "You can request a new code on the activation screen if it expires.";
         var accountEmail = WebUtility.HtmlEncode(email);
 
         return $"""
@@ -483,11 +553,10 @@ public class PilotRegistrationService : IPilotRegistrationService
                 <p>For security purposes, first-time authentication requires two-factor verification (2FA):</p>
                 <div style='background-color: #f1f3f4; padding: 15px; border-left: 4px solid #1a73e8; border-radius: 4px; margin: 15px 0;'>
                     <p style='margin: 0 0 8px 0;'><strong>Account (Email):</strong> {accountEmail}</p>
-                    <p style='margin: 0 0 8px 0;'><strong>Password:</strong> <em>The password you created during registration</em></p>
                     <p style='margin: 0;'><strong>First-Time Login OTP:</strong> <span style='font-size: 24px; font-weight: bold; color: #d93025; letter-spacing: 4px;'>{otpCode}</span></p>
                 </div>
-                <p>This OTP expires in 10 minutes. {expiryNote}</p>
-                <p><em>Enter this code on the activation screen. If you are on the sign-in page, use your registered email and password first.</em></p>
+                <p>This 6-digit OTP expires in 10 minutes. {expiryNote}</p>
+                <p><em>Enter this code on the activation screen to finish signing in.</em></p>
                 <br/>
                 <p style='margin: 0; color: #70757a; font-size: 13px;'>Best regards,<br/><strong>DroneOps Intelligence Team</strong></p>
             </div>

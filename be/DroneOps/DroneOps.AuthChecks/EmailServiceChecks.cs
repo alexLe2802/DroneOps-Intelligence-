@@ -287,10 +287,10 @@ public static class EmailServiceChecks
         Assert(mail.Sent.Count == 1, "Expected resend to send 1 email.");
         Assert(mail.Sent[0].Category == "FirstLoginOtp", "Expected FirstLoginOtp category.");
 
-        var match = Regex.Match(mail.Sent[0].Html, @">([A-Z0-9]{6})</span>");
-        Assert(match.Success, "Expected 6-character alphanumeric OTP in resend email.");
+        var match = Regex.Match(mail.Sent[0].Html, @">(\d{6})</span>");
+        Assert(match.Success, "Expected 6-digit numeric OTP in resend email.");
         var newOtp = match.Groups[1].Value;
-        Assert(newOtp.Any(char.IsLetter) && newOtp.Any(char.IsDigit), "Expected OTP to contain both letters and digits.");
+        Assert(newOtp.All(char.IsAsciiDigit), "Expected OTP to contain only digits.");
         Assert(newOtp != oldOtp, "Expected new OTP to differ from invalidated old OTP.");
 
         // Old OTP must be rejected immediately.

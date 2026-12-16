@@ -80,11 +80,14 @@ public class AuthService : IAuthService
             return null;
         }
 
-        // An operator waiting for activation receives a ticket for the OTP step.
+        // An operator waiting for activation receives a fresh 6-digit OTP email and a ticket for the OTP step.
         if (user.RequiresFirstLogin)
         {
             if (!user.IsActive || CanonicalRoles.Normalize(user.Role?.Name ?? string.Empty) != "uav_operator")
                 return null;
+
+            await PilotRegistrationService.SendInitialFirstLoginOtpAsync(
+                _cache, _emailService, user, cancellationToken);
 
             var now = DateTime.UtcNow;
             return new LoginResponse
@@ -302,7 +305,7 @@ public class AuthService : IAuthService
             <div style='font-family: Arial, sans-serif; padding: 20px; line-height: 1.6;'>
                 <h2 style='color: #1a73e8;'>DroneOps {roleDisplayName} Verification Code</h2>
                 <p>Hello <b>{cacheEntry.FullName}</b>,</p>
-                <p>Your 6-character verification code is:</p>
+                <p>Your 6-digit verification code is:</p>
                 <div style='background-color: #f1f3f4; padding: 12px 20px; border-radius: 8px; width: fit-content; margin: 16px 0;'>
                     <span style='font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #1a73e8;'>{verificationCode}</span>
                 </div>
@@ -433,7 +436,7 @@ public class AuthService : IAuthService
             throw new Exception("Please wait 60 seconds before requesting a new password reset code.");
         }
 
-        // Sử dụng bộ sinh mã OTP 6 ký tự (chữ + số) dùng chung toàn hệ thống
+        // Sử dụng bộ sinh mã OTP 6 chữ số dùng chung toàn hệ thống
         var verificationCode = EmailVerificationCode.Generate();
 
         Console.WriteLine($"\n==========================================");

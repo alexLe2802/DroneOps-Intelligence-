@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
+using System.Text.RegularExpressions;
 using DroneOps.Application.DTOs.Request.Auth;
 using DroneOps.Application.DTOs.Request.Users;
 using DroneOps.Application.Interfaces.Auth;
@@ -12,6 +13,7 @@ using DroneOps.Persistence.Data;
 using DroneOps.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -56,6 +58,13 @@ internal static class PilotActivationChecks
 
         Check(result is { RequiresFirstLogin: true, AccessToken.Length: 0 } && ticket.Length > 0,
             "password sign-in issues a pending activation ticket without an access JWT");
+        Check(mail.Count == 1 && Regex.IsMatch(mail.LastHtml, @">(\d{6})</span>"),
+            "first password sign-in sends a 6-digit OTP email");
+        var initialOtp = Regex.Match(mail.LastHtml, @">(\d{6})</span>").Groups[1].Value;
+        Check(cache.TryGetValue($"PILOT_FIRST_LOGIN_OTP_{email}", out string? cachedInitial) && cachedInitial == initialOtp,
+            "first password sign-in stores the 6-digit OTP in cache");
+        await auth.LoginAsync(loginRequest);
+        Check(mail.Count == 1, "re-submitting login within 60s cooldown reuses the active OTP without spamming email");
         Check(result!.ExpiresAt > DateTime.UtcNow.AddMinutes(29) && result.ExpiresAt <= DateTime.UtcNow.AddMinutes(30),
             "activation ticket expires after 30 minutes");
         var claims = new JwtSecurityTokenHandler().ReadJwtToken(ticket).Claims;
@@ -73,16 +82,52 @@ internal static class PilotActivationChecks
         catch (SecurityTokenException) { Check(true, "activation ticket cannot authenticate as an access JWT"); }
 
         await using var newScope = new AppDbContext(options);
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:PublicOrigin"] = "https://droneops.click" })
+            .Build();
         var activation = new PilotRegistrationService(new PilotRegistrationRepository(newScope), mail, cache, jwt,
-            newScope, null!, new CreatePilotRegistrationValidator(), NullLogger<PilotRegistrationService>.Instance, null!);
+            newScope, null!, new CreatePilotRegistrationValidator(), NullLogger<PilotRegistrationService>.Instance, null!, config);
+
+        // Manager approval sends a welcome email with login link and NO OTP.
+        const string approvedEmail = "approved-welcome@example.test";
+        var registration = new PilotRegistration
+        {
+            Id = Guid.NewGuid(),
+            FullName = "Approved Pilot",
+            Email = approvedEmail,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password, workFactor: 4),
+            PhoneNumber = "+84901234567",
+            DateOfBirth = new DateOnly(1998, 1, 1),
+            PilotLicenseNo = "LIC-WELCOME-01",
+            LicenseIssuedDate = new DateOnly(2025, 1, 1),
+            LicenseExpiredDate = new DateOnly(2028, 1, 1),
+            ExperienceYears = 2,
+            Status = "Pending",
+            CreatedAt = DateTime.UtcNow
+        };
+        newScope.PilotRegistrations.Add(registration);
+        await newScope.SaveChangesAsync();
+        var countBeforeApprove = mail.Count;
+        await activation.ApprovePilotRegistrationAsync(registration.Id);
+        Check(mail.Count == countBeforeApprove + 1
+            && mail.LastHtml.Contains("https://droneops.click/login", StringComparison.Ordinal)
+            && !Regex.IsMatch(mail.LastHtml, @">(\d{6})</span>")
+            && !cache.TryGetValue($"PILOT_FIRST_LOGIN_OTP_{approvedEmail}", out _),
+            "manager approval sends a welcome email with login link and defers OTP until first login");
+
         var request = new PilotActivationRequest { ActivationToken = ticket };
+        cache.Remove($"PILOT_FIRST_LOGIN_RESEND_{email}");
+        var countBeforeResend = mail.Count;
         await activation.ResendFirstLoginOtpAsync(request);
-        Check(mail.Count == 1, "a separate API scope accepts the backend ticket without email or password");
+        Check(mail.Count == countBeforeResend + 1 && Regex.IsMatch(mail.LastHtml, @">(\d{6})</span>"),
+            "a separate API scope accepts the backend ticket without email or password and sends a 6-digit OTP");
+        var resentOtp = Regex.Match(mail.LastHtml, @">(\d{6})</span>").Groups[1].Value;
+        var wrongOtp = resentOtp == "000000" ? "111111" : "000000";
         try
         {
             await activation.FirstTimeLoginAsync(new PilotFirstTimeLoginRequest
             {
-                ActivationToken = ticket, Otp = "000000",
+                ActivationToken = ticket, Otp = wrongOtp,
             });
             throw new InvalidOperationException("FAIL: wrong OTP activated an account");
         }
@@ -95,12 +140,13 @@ internal static class PilotActivationChecks
             ActivationToken = ticket[..(ticket.LastIndexOf('.') + 1)] + "invalid-signature",
             Email = email, Password = password,
         };
+        var countBeforeTampered = mail.Count;
         try
         {
             await activation.ResendFirstLoginOtpAsync(tampered);
             throw new InvalidOperationException("FAIL: invalid ticket accepted");
         }
-        catch (UnauthorizedAccessException) { Check(mail.Count == 1, "invalid ticket cannot trigger resend or fall back to credentials"); }
+        catch (UnauthorizedAccessException) { Check(mail.Count == countBeforeTampered, "invalid ticket cannot trigger resend or fall back to credentials"); }
 
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword("changed-fixture-password", workFactor: 4);
         await db.SaveChangesAsync();
@@ -109,11 +155,11 @@ internal static class PilotActivationChecks
             await activation.ResendFirstLoginOtpAsync(request);
             throw new InvalidOperationException("FAIL: stale password ticket accepted");
         }
-        catch (UnauthorizedAccessException) { Check(mail.Count == 1, "password change invalidates an outstanding activation ticket"); }
+        catch (UnauthorizedAccessException) { Check(mail.Count == countBeforeTampered, "password change invalidates an outstanding activation ticket"); }
 
         cache.Remove($"PILOT_FIRST_LOGIN_RESEND_{email}");
         await activation.ResendFirstLoginOtpAsync(new PilotActivationRequest { Email = email, Password = "changed-fixture-password" });
-        Check(mail.Count == 2, "legacy direct API password resend remains valid");
+        Check(mail.Count == countBeforeTampered + 1, "legacy direct API password resend remains valid");
 
         user.IsActive = false;
         await db.SaveChangesAsync();
@@ -125,9 +171,11 @@ internal static class PilotActivationChecks
     private sealed class TestEmailService : IEmailService
     {
         public int Count { get; private set; }
+        public string LastHtml { get; private set; } = string.Empty;
         public Task SendEmailAsync(string toEmail, string subject, string htmlMessage)
         {
             Count++;
+            LastHtml = htmlMessage;
             return Task.CompletedTask;
         }
     }

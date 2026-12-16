@@ -206,7 +206,7 @@ internal static class LicenseWorkflowChecks
             var emails=await Task.WhenAll(ConcurrentEmailRequest(),ConcurrentEmailRequest());
             Check(emails.Count(x=>x)==1&&await db.EmailChangeChallenges.CountAsync(x=>x.AccountId==userId&&x.Status=="Pending")==1,
                 "concurrent resends create one pending challenge and enforce cooldown");
-            var nextCode=Regex.Match(mail.Html,@">([A-Z0-9]{6})</span>").Groups[1].Value;
+            var nextCode=Regex.Match(mail.Html,@">(\d{6})</span>").Groups[1].Value;
             var wrong=nextCode=="000000"?"111111":"000000";
             for(var attempt=0;attempt<5;attempt++)
             {
@@ -219,7 +219,7 @@ internal static class LicenseWorkflowChecks
             catch(Exception e) when(!e.Message.StartsWith("FAIL:")) { Check(true,"correct OTP cannot bypass a locked challenge"); }
             await db.EmailChangeChallenges.Where(x=>x.AccountId==userId).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.CreatedAt,DateTimeOffset.UtcNow.AddMinutes(-2)));
             await service.RequestChangeEmailAsync(userId,new ChangeEmailRequest {NewEmail=nextEmail,CurrentPassword="Test-only-123!"});
-            nextCode=Regex.Match(mail.Html,@">([A-Z0-9]{6})</span>").Groups[1].Value;
+            nextCode=Regex.Match(mail.Html,@">(\d{6})</span>").Groups[1].Value;
             await db.EmailChangeChallenges.Where(x=>x.AccountId==userId&&x.Status=="Pending").ExecuteUpdateAsync(s=>s.SetProperty(x=>x.ExpiresAt,DateTimeOffset.UtcNow.AddSeconds(-1)));
             try { await service.ConfirmChangeEmailAsync(userId,new VerifyChangeEmailRequest {NewEmail=nextEmail,Otp=nextCode}); throw new Exception("FAIL: expired OTP accepted"); }
             catch(Exception e) when(!e.Message.StartsWith("FAIL:")) { Check(await db.EmailChangeChallenges.AnyAsync(x=>x.AccountId==userId&&x.Status=="Expired"),"expired OTP leaves the current email unchanged"); }

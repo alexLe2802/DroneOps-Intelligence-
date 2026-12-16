@@ -48,7 +48,7 @@ public class AuthController : ControllerBase
             requiresFirstLogin = true,
             activationToken = result.ActivationToken,
             activationExpiresAt = result.ExpiresAt,
-            message = "Enter the 6-character OTP from your approval email to activate your account."
+            message = "A 6-digit verification code (OTP) has been sent to your email. Enter it to activate your account."
         });
         return Ok(result);
     }
@@ -84,7 +84,7 @@ public class AuthController : ControllerBase
                 {
                     code = "first_login_required",
                     requiresFirstLogin = true,
-                    message = "Enter the OTP from your approval email to activate your account."
+                    message = "Complete your first sign-in with email, password, and the 6-digit OTP sent to your email before using Google sign-in."
                 });
             }
 

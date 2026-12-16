@@ -90,8 +90,8 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
       let otp: unknown;
       if (verifyOtp) {
         try { otp = JSON.parse(body?.toString() ?? "{}")?.otp; } catch { /* Invalid JSON has no valid OTP. */ }
-        if (typeof otp !== "string" || !/^[A-Za-z0-9]{6}$/.test(otp))
-          return NextResponse.json({ message: "Enter the 6-character OTP." }, { status: 400 });
+        if (typeof otp !== "string" || !/^\d{6}$/.test(otp))
+          return NextResponse.json({ message: "Enter the 6-digit OTP." }, { status: 400 });
       }
       body = Buffer.from(JSON.stringify({ activationToken, otp }));
       headers.set("Content-Type", "application/json");
@@ -112,7 +112,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
     if (upstream.ok && request.method === "POST" && ["auth/login", "auth/google-login", "pilot-registrations/first-time-login"].includes(path)) {
       const result = await upstream.json();
       if (result.code === "first_login_required" && result.requiresFirstLogin === true) {
-        if (path === "auth/google-login") return NextResponse.json({ message: "Complete your first sign-in with email, password and approval OTP before using Google sign-in." }, { status: 409 });
+        if (path === "auth/google-login") return NextResponse.json({ message: "Complete your first sign-in with email, password and first-login OTP before using Google sign-in." }, { status: 409 });
         const activationToken = readActivationToken(result.activationToken);
         const expires = typeof result.activationExpiresAt === "string" ? new Date(result.activationExpiresAt) : null;
         if (!activationToken || !expires || !(expires.getTime() > Date.now()))
