@@ -21,6 +21,7 @@ import MissionEvidencePanel from "../mission-evidence-panel";
 import MissionValidationEvidence from "../mission-validation-evidence";
 import HighRiskConfirmation from "../new/high-risk-confirmation";
 import MissionPlannerTools from "../mission-planner-tools";
+import MissionSimulationModal from "../mission-simulation-modal";
 
 const formatDate = (value: string | null) => value ? formatVietnamDateTime(value) : "Not scheduled";
 const formatStatus = (value: string) => value === "TakeOff" ? "Takeoff" : value === "Return" ? "Return/RTL" : value.replace(/([A-Z])/g, " $1").trim();
@@ -47,6 +48,7 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
   const [planHistory, setPlanHistory] = useState<MissionUpdateSummary[]>([]);
   const [waypointVersion, setWaypointVersion] = useState("");
   const [evidenceVersion, setEvidenceVersion] = useState(0);
+  const [simOpen, setSimOpen] = useState(false);
   const actions = mission ? missionActions(mission, role, actorId) : null;
 
   const refreshDetail = useCallback(async () => {
@@ -251,6 +253,11 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
         <Link className="module-secondary module-link" href={isManager ? "/portal/mission-planning" : "/portal/missions"}>&lt; {isManager ? "MISSION PLANNING" : "MY MISSIONS"}</Link>
         <Link className="module-secondary module-link" href={"/portal/ai-assessment?" + new URLSearchParams({ missionId: mission.id, ...(mission.pendingUpdate ? { updateRequestId: mission.pendingUpdate.id } : {}) })}>{isManager ? "Inspect risk assessment" : "Assess mission risks"}</Link>
         {canEdit && <Link className="module-primary module-link" href={`/portal/missions/${mission.id}/edit`}>EDIT PLAN</Link>}
+        {(currentStatus === "approved" || currentStatus === "ready") && (
+          <button type="button" className="module-primary" onClick={() => setSimOpen(true)}>
+            RUN SIMULATION
+          </button>
+        )}
         {actions?.review && <Link className="module-primary module-link" href={`/portal/mission-approvals?missionId=${encodeURIComponent(mission.id)}`}>REVIEW REQUEST</Link>}
         {currentStatus === "cancelled" && <Link className="module-secondary module-link" href={archiveHref(new URLSearchParams({ missionId: mission.id }))}>VIEW IN FLIGHT HISTORY</Link>}
       </div>
@@ -390,5 +397,13 @@ export default function MissionDetailClient({ id, role, actorId }: { id: string;
         </footer>
       </section>
     </div>}
+    {simOpen && (
+      <MissionSimulationModal
+        missionId={mission.id}
+        missionName={mission.name}
+        open={simOpen}
+        onClose={() => setSimOpen(false)}
+      />
+    )}
   </>;
 }

@@ -4,10 +4,11 @@ import { formatVietnamDateTime } from "@/lib/portal/vietnam-time";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Play, Trash2 } from "lucide-react";
 import { deleteMission, getPilotMissions } from "@/lib/portal/client";
 import type { PilotMission } from "@/lib/portal/types";
 import { ModuleError, ModuleLoading } from "../module-state";
+import MissionSimulationModal from "./mission-simulation-modal";
 
 type MissionBucket = "all" | "draft" | "pending" | "approved" | "active" | "rejected" | "completed" | "cancelled";
 type SortOrder = "newest" | "oldest" | "schedule" | "name";
@@ -54,6 +55,7 @@ export default function MissionsClient() {
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteFeedback, setDeleteFeedback] = useState<{ failed: boolean; message: string } | null>(null);
+  const [simMission, setSimMission] = useState<{ id: string; name: string } | null>(null);
 
   async function removeMission(mission: PilotMission) {
     if (deletingId || !canDelete(mission.status)) return;
@@ -162,8 +164,21 @@ export default function MissionsClient() {
               <td><b>{formatDate(mission.startTime)}</b><small>{mission.endTime ? `Ends ${formatDate(mission.endTime)}` : "No end time"}</small></td>
               <td><span className={`status status-${missionState}`}>{formatStatus(mission.status)}</span><small>{mission.status === "Awaiting Permit" ? "Permit correction required" : mission.status === "Permit Review" ? "Permit submitted" : missionState === "draft" ? "Validation required" : missionState === "pending" ? "Manager review" : missionState === "active" ? "Flight active" : missionState === "rejected" ? "Revision required" : "Lifecycle recorded"}</small></td>
               <td><b>Current plan</b><small>{normalizedStatus(mission.status) === "pendingreview" ? "Pending" : mission.status}</small></td>
-              <td><div className="pilot-mission-actions"><Link href={`/portal/missions/${mission.id}`}>OPEN</Link>{editable && <Link className="edit" href={`/portal/missions/${mission.id}/edit`}>EDIT</Link>}
+              <td><div className="pilot-mission-actions">
+                <Link href={`/portal/missions/${mission.id}`}>OPEN</Link>{editable && <Link className="edit" href={`/portal/missions/${mission.id}/edit`}>EDIT</Link>}
                 {canDelete(mission.status) && <button type="button" className="mission-delete-button" aria-label={`Delete ${mission.name}`} title="Delete mission" disabled={deletingId !== null} onClick={() => void removeMission(mission)}><Trash2 size={17} aria-hidden="true" /></button>}
+                {missionState === "approved" && (
+                  <button
+                    type="button"
+                    className="mission-simulate-button"
+                    title="Run Simulation"
+                    aria-label={`RUN SIMULATION for ${mission.name}`}
+                    onClick={() => setSimMission({ id: mission.id, name: mission.name })}
+                  >
+                    <Play size={11} aria-hidden="true" />
+                    SIM
+                  </button>
+                )}
               </div></td>
             </tr>;
           }) : <tr><td className="pilot-mission-empty" colSpan={6}><strong>{missions.length ? "No missions match these filters" : "No missions in your registry"}</strong><span>{missions.length ? "Adjust the current status, date or search filters." : "Create a draft mission to begin planning a flight route."}</span>{hasFilters && <button type="button" onClick={clearFilters}>CLEAR FILTERS</button>}</td></tr>}</tbody>
@@ -171,5 +186,13 @@ export default function MissionsClient() {
       </div>
       <footer><span>{filtered.length ? `SHOWING ${startIndex + 1}-${Math.min(startIndex + pageSize, filtered.length)} OF ${filtered.length}` : "SHOWING 0 RECORDS"}</span><div><button type="button" aria-label="Previous page" title="Previous page" disabled={safePage === 1} onClick={() => setPage(current => Math.max(1, current - 1))}>&lt;</button><b>{safePage}</b><span>/ {totalPages}</span><button type="button" aria-label="Next page" title="Next page" disabled={safePage === totalPages} onClick={() => setPage(current => Math.min(totalPages, current + 1))}>&gt;</button></div></footer>
     </section>
+    {simMission && (
+      <MissionSimulationModal
+        missionId={simMission.id}
+        missionName={simMission.name}
+        open={true}
+        onClose={() => setSimMission(null)}
+      />
+    )}
   </div>;
 }

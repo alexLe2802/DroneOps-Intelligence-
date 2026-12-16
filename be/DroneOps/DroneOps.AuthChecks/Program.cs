@@ -61,6 +61,12 @@ if (args.Length == 1 && args[0] == "--mission-schedule")
     return;
 }
 
+if (args.Length == 1 && args[0] == "--mission-simulation")
+{
+    await MissionSimulationChecks.RunAsync();
+    return;
+}
+
 if (args.Length == 1 && args[0] == "--recovery-energy")
 {
     RecoveryEnergyChecks.Run();

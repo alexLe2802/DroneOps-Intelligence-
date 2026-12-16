@@ -17,6 +17,7 @@ import MissionPlanComparison from "../missions/mission-plan-comparison";
 import MissionEvidencePanel from "../missions/mission-evidence-panel";
 import MissionReviewAdvice from "./mission-review-advice";
 import ApprovalContextPanel from "./approval-context-panel";
+import MissionApprovalSimulation from "./mission-approval-simulation";
 
 type Decision = "approve" | "reject";
 
@@ -225,6 +226,7 @@ export default function MissionApprovalsClient({ account }: { account: Account }
           <div className="approval-request-context"><span>SELECTED REVIEW</span><strong>{selected.updateRequestId ? (selected.isInitial ? "Initial submission" : "Proposed update") : "Review details unavailable"}</strong><p>{selected.updateRequestId ? "Review the pilot's track record, aircraft specifications, proposed route, and validation evidence before recording your decision." : "Refresh to retrieve the review details. Decisions remain disabled until the plans are available."}</p></div>
           <Link className="module-secondary module-link" href={"/portal/ai-assessment?" + new URLSearchParams({ missionId: selected.missionId, ...(selected.updateRequestId ? { updateRequestId: selected.updateRequestId } : {}) })}>Inspect risk assessment</Link>
           <MissionReviewAdvice key={aiReviewCacheKey} missionId={selected.missionId} cacheKey={aiReviewCacheKey} weatherExpiresAt={selected.validation?.weather?.expiresAt ?? null} />
+          <MissionApprovalSimulation key={`sim-${selected.missionId}-${selected.updateRequestId ?? "base"}`} missionId={selected.missionId} missionName={selected.missionName} updateRequestId={selected.updateRequestId} />
           <ApprovalContextPanel key={`context-${selected.missionId}-${selected.updateRequestId}`} selected={selected} />
           <MissionPlanComparison key={selected.updateRequestId} missionId={selected.missionId} isInitial={selected.isInitial} current={selected.currentPlan} proposed={selected.proposedPlan} baseUavName={selected.uavName ?? selected.uavCode} proposedUavName={selected.uavName ?? selected.uavCode} validation={selected.validation} />
           <MissionEvidencePanel key={`evidence-${selected.updateRequestId}`} id={selected.missionId} requestId={selected.updateRequestId} />

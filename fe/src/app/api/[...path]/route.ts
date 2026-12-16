@@ -24,9 +24,10 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
   const uavImageReviewPath = request.method === "POST" && /^admin\/uavs\/[0-9a-f-]{36}\/image\/reject$/.test(path);
   const validationRunPath = /^missions\/[0-9a-f-]{36}\/validation\/runs\/[0-9a-f-]{36}$/;
   const automationPath = /^missions\/[0-9a-f-]{36}\/automation(?:\/(?:presence|confirm|cancel|plan|execution|start|manual-start|upload|arm|disarm|end))?$/.test(path);
+  const simulationPath = /^missions\/[0-9a-f-]{36}\/simulation\/(?:presets|run)$/.test(path);
   const gatewayForgetPath = /^drone-connections\/aircraft\/[0-9a-f-]{36}\/gateway$/.test(path);
   const automationDuePath = path === "missions/automation/due";
-  if (!allowed.test(path) && !documentPath && !uavReviewPath && !uavImageReviewPath && !validationRunPath.test(path) && !automationPath && !gatewayForgetPath && !automationDuePath) return NextResponse.json({ message: "Not found." }, { status: 404 });
+  if (!allowed.test(path) && !documentPath && !uavReviewPath && !uavImageReviewPath && !validationRunPath.test(path) && !automationPath && !simulationPath && !gatewayForgetPath && !automationDuePath) return NextResponse.json({ message: "Not found." }, { status: 404 });
   const token = unsealAccessToken(request.cookies.get(accessCookie)?.value);
   if (!["GET", "HEAD"].includes(request.method)) {
     // Next.js may construct nextUrl with localhost while the browser uses
@@ -59,7 +60,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
   const verifyOtp = path === "pilot-registrations/first-time-login";
   const activationRequest = request.method === "POST" && (verifyOtp || path === "pilot-registrations/first-time-login/resend-otp");
   const missionWorkflow = path.startsWith("missions") && ["POST", "PUT"].includes(request.method);
-  const timeoutMs = missionWorkflow ? 60000 : mediaUpload ? 180000 : (path.startsWith("ai/mission-review/") || path === "ai/assessments" || path === "mission-suggestions" || path === "mission-suggestions/analyze") && request.method === "POST" ? 60000 : 20000;
+  const timeoutMs = simulationPath && request.method === "POST" ? 120000 : missionWorkflow ? 60000 : mediaUpload ? 180000 : (path.startsWith("ai/mission-review/") || path === "ai/assessments" || path === "mission-suggestions" || path === "mission-suggestions/analyze") && request.method === "POST" ? 60000 : 20000;
   const headers = new Headers();
   for (const name of ["content-type", "origin", "user-agent"]) {
     const value = request.headers.get(name);

@@ -8,9 +8,11 @@ import { formatVietnamTime } from "@/lib/portal/vietnam-time";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Play } from "lucide-react";
 import { getGeofences, getManagerMissions } from "@/lib/portal/client";
 import type { Geofence, ManagerMission } from "@/lib/portal/types";
 import { ModuleError, ModuleLoading } from "../module-state";
+import MissionSimulationModal from "../missions/mission-simulation-modal";
 
 type MissionBucket = "all" | "draft" | "pending" | "approved" | "active" | "completed" | "cancelled";
 
@@ -76,6 +78,7 @@ export default function MissionPlanningClient() {
   const [page, setPage] = useState(1);
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [simMission, setSimMission] = useState<{ id: string; name: string } | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -210,7 +213,22 @@ export default function MissionPlanningClient() {
             <td><b>{formatDate(item.startTime)}</b><small>{item.endTime ? `End ${formatDate(item.endTime)}` : "End not scheduled"}</small></td>
             <td><b>{item.waypoints.length} waypoint{item.waypoints.length === 1 ? "" : "s"}</b></td>
             <td><span className={`registry-state ${itemBucket}`}>{formatStatus(item.status)}</span><small>{validationLabel(item)}</small></td>
-            <td><Link href={pendingReview ? `/portal/mission-approvals?missionId=${encodeURIComponent(item.id)}` : `/portal/missions/${encodeURIComponent(item.id)}`}>{pendingReview ? "Review" : "Open"} <span aria-hidden="true">→</span></Link></td>
+            <td>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px" }}>
+                <Link href={pendingReview ? `/portal/mission-approvals?missionId=${encodeURIComponent(item.id)}` : `/portal/missions/${encodeURIComponent(item.id)}`}>{pendingReview ? "Review" : "Open"} <span aria-hidden="true">→</span></Link>
+                {itemBucket === "approved" && (
+                  <button
+                    type="button"
+                    className="module-primary"
+                    style={{ display: "inline-flex", alignItems: "center", gap: "5px", padding: "4px 9px", fontSize: "11px", whiteSpace: "nowrap" }}
+                    onClick={() => setSimMission({ id: item.id, name: item.name })}
+                  >
+                    <Play size={11} aria-hidden="true" />
+                    Run Simulation
+                  </button>
+                )}
+              </div>
+            </td>
           </tr>;
         })}
           {visible.length === 0 && <tr><td className="mission-registry-empty" colSpan={8}>No mission records match the selected filters.</td></tr>}</tbody>
@@ -223,5 +241,13 @@ export default function MissionPlanningClient() {
       <article><header><div><i aria-hidden="true">FA</i><h2>Fleet Assignment</h2></div><b>{assignedCount}/{missions.length}</b></header><p>{assignedCount} registered mission plan{assignedCount === 1 ? " has" : "s have"} an aircraft assignment in the current registry.</p><div className="registry-progress"><i style={{ width: `${missions.length ? Math.round(assignedCount / missions.length * 100) : 0}%` }} /></div><footer><span>ASSIGNED COVERAGE</span><b>{missions.length ? Math.round(assignedCount / missions.length * 100) : 0}%</b></footer></article>
       <article><header><div><i aria-hidden="true">GC</i><h2>Geofence Compliance</h2></div><b className={validationAttentionCount ? "alert" : ""}>{validationAttentionCount ? `${validationAttentionCount} ATTENTION` : "CLEAR"}</b></header><p>{zones.length} configured airspace zone{zones.length === 1 ? " is" : "s are"} available. {validationAttentionCount} mission plan{validationAttentionCount === 1 ? " requires" : "s require"} validation review.</p><footer><span>AIRSPACE REGISTRY</span><Link href="/portal/geofences">Open →</Link></footer></article>
     </section>
+    {simMission && (
+      <MissionSimulationModal
+        missionId={simMission.id}
+        missionName={simMission.name}
+        open={true}
+        onClose={() => setSimMission(null)}
+      />
+    )}
   </div>;
 }

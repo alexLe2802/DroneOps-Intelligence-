@@ -583,3 +583,75 @@ export async function downloadPlannedMission(input: MissionPlannerExportInput): 
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export async function downloadSimulationPack(
+  input: MissionPlannerExportInput,
+  scenarioKey: string,
+  scenarioLabel: string,
+  sitlParamText: string,
+): Promise<void> {
+  const { strToU8, zipSync } = await import("fflate");
+  const baseName = buildExportBaseName(input.name, input.id);
+  const wpFile = buildWaypointsFilename(input.name, input.id);
+  const planFile = buildPlanFilename(input.name, input.id);
+  const paramFile = `weather-${scenarioKey}.param`;
+  const home = resolveMissionHome(input.waypoints);
+  const homeText = formatMissionPlannerHome(home) ?? "N/A";
+
+  const launchCmd = [
+    "@echo off",
+    "setlocal",
+    `echo =======================================================`,
+    `echo DroneOps Mission Planner SITL Pack - ${scenarioLabel}`,
+    `echo Home GPS (WP1): ${homeText}`,
+    `echo Waypoints file: ${wpFile}`,
+    `echo Weather params: ${paramFile}`,
+    `echo =======================================================`,
+    `set "MP_EXE=%ProgramFiles(x86)%\\Mission Planner\\MissionPlanner.exe"`,
+    `if not exist "%MP_EXE%" set "MP_EXE=%ProgramFiles%\\Mission Planner\\MissionPlanner.exe"`,
+    `if exist "%MP_EXE%" (`,
+    `  echo Launching Mission Planner...`,
+    `  start "" "%MP_EXE%"`,
+    `) else (`,
+    `  echo MissionPlanner.exe not found in Program Files. Open Mission Planner manually.`,
+    `)`,
+    `echo.`,
+    `echo Next steps in Mission Planner:`,
+    `echo  1. Plan tab -> Set Home Here -> paste ${homeText}`,
+    `echo  2. Simulation tab -> Multirotor (ArduCopter SITL)`,
+    `echo  3. Config -> Full Parameter List -> Load from file -> ${paramFile} -> Write Params`,
+    `echo  4. Plan tab -> Load File -> ${wpFile} -> Write`,
+    `pause`,
+  ].join("\r\n");
+
+  const readme = [
+    `DroneOps Simulation Bundle`,
+    `Mission: ${input.name ?? "Mission"}`,
+    `Scenario: ${scenarioLabel}`,
+    `Home GPS (WP1): ${homeText}`,
+    ``,
+    `Files included:`,
+    `- ${wpFile} : QGC WPL 110 waypoints for Mission Planner (Plan -> Load File -> Write)`,
+    `- ${planFile} : QGroundControl v1 JSON mission plan`,
+    `- ${paramFile} : ArduPilot SITL weather parameters (Config -> Full Parameter List -> Load from file -> Write Params)`,
+    `- launch-mission-planner.cmd : Windows 1-click helper to launch Mission Planner`,
+  ].join("\n");
+
+  const archive = zipSync({
+    [wpFile]: strToU8(buildQgcWaypoints(input)),
+    [planFile]: strToU8(serializeQgcPlan(input)),
+    [paramFile]: strToU8(sitlParamText),
+    "launch-mission-planner.cmd": strToU8(launchCmd),
+    "README-SIMULATION.txt": strToU8(readme),
+  });
+  const blob = new Blob([new Uint8Array(archive)], { type: "application/zip" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${baseName}-sim-${scenarioKey}.zip`;
+  link.rel = "noopener";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

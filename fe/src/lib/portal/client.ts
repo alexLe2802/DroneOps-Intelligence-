@@ -537,3 +537,15 @@ export function getGeofenceRevisions(id: string): Promise<Array<{ id: string; re
 }
 
 export function getUavReviews(id: string) { return api<import("./types").UavReviewState>(`/uavs/${encodeURIComponent(id)}/reviews`); }
+
+export function getMissionSimulationPresets(id: string, updateRequestId?: string | null) {
+  const query = updateRequestId ? `?updateRequestId=${encodeURIComponent(updateRequestId)}` : "";
+  return api<import("./types").MissionSimulationResponse>(`/missions/${encodeURIComponent(id)}/simulation/presets${query}`);
+}
+
+export function runMissionSimulation(id: string, request: import("./types").MissionSimulationRequest) {
+  return api<import("./types").MissionSimulationResponse>(`/missions/${encodeURIComponent(id)}/simulation/run`, {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
+}

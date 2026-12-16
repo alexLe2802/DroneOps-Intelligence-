@@ -573,3 +573,127 @@ export type PilotProfile = {
   flightExperienceDescription: string | null;
   droneType: string | null; droneModel: string | null;
 };
+
+export type SimulationWeatherOverrides = {
+  windSpeedMps?: number;
+  windDirectionDeg?: number;
+  windGustMps?: number;
+  baroNoiseLevel?: "none" | "light" | "heavy";
+  gpsNoiseLevel?: "none" | "light" | "heavy";
+  initialBatteryPercent?: number;
+  speedup?: number;
+};
+
+export type MissionSimulationRequest = {
+  updateRequestId?: string | null;
+  scenarioMode: "dual" | "forecast" | "counterfactual";
+  customWeather?: SimulationWeatherOverrides | null;
+};
+
+export type SimulationUavSnapshot = {
+  uavId: string | null;
+  code: string;
+  name: string;
+  weightKg: number;
+  maxWindSpeedMps: number;
+  batteryCapacityMah: number;
+  maxFlightTimeMinutes: number;
+  cruiseSpeedMps: number;
+  maxSpeedMps: number;
+};
+
+export type SimulationWeatherPreset = {
+  scenarioKey: "forecast" | "counterfactual" | string;
+  label: string;
+  conditionSummary: "Favorable" | "Adverse" | string;
+  weatherProvider: string;
+  forecastFetchedAt: string | null;
+  forecastAvailable: boolean;
+  windSpeedMps: number;
+  windDirectionDeg: number;
+  windGustMps: number;
+  turbulenceIndex: number;
+  rainMmPerHour: number | null;
+  thunderstormForecast: boolean;
+  baroNoiseLevel: "none" | "light" | "heavy" | string;
+  gpsNoiseLevel: "none" | "light" | "heavy" | string;
+  initialBatteryPercent: number;
+  speedup: number;
+  sitlParameters: Record<string, number>;
+  sitlParamText: string;
+};
+
+export type SimulationIncident = {
+  timeSeconds: number;
+  segmentLabel: string;
+  type: string;
+  severity: "Critical" | "Warning" | string;
+  message: string;
+  measuredValue: number | null;
+  thresholdValue: number | null;
+  unit: string | null;
+  latitude: number;
+  longitude: number;
+  altitudeMeters: number;
+};
+
+export type SimulationTrackPoint = {
+  timeSeconds: number;
+  latitude: number;
+  longitude: number;
+  altitudeMeters: number;
+  batteryPercent: number;
+  groundSpeedMps: number;
+  tiltDegrees: number;
+  deviationMeters: number;
+  mode: string;
+};
+
+export type SimulationScenarioResult = {
+  scenarioKey: "forecast" | "counterfactual" | string;
+  label: string;
+  outcome: string;
+  appliedWeather: SimulationWeatherPreset;
+  remainingBatteryPercent: number;
+  minBatteryPercent: number;
+  simulatedDurationSeconds: number;
+  plannedWindowSeconds: number | null;
+  scheduleOverrun: boolean;
+  plannedDistanceMeters: number;
+  simulatedDistanceMeters: number;
+  maxPathDeviationMeters: number;
+  minGeofenceClearanceMeters: number | null;
+  peakWindMps: number;
+  maxTiltDegrees: number;
+  minGroundSpeedMps: number;
+  criticalIncidentCount: number;
+  warningIncidentCount: number;
+  incidents: SimulationIncident[];
+  track: SimulationTrackPoint[];
+};
+
+export type SimulationPlannedWaypoint = {
+  sequenceOrder: number;
+  latitude: number;
+  longitude: number;
+  altitudeMeters: number;
+  actionType: string;
+};
+
+export type MissionSimulationResponse = {
+  missionId: string;
+  updateRequestId: string | null;
+  missionName: string;
+  missionStatus: string;
+  planHash: string;
+  engine: string;
+  engineNote: string;
+  simulatedAt: string;
+  recommendation: "Go" | "ConditionalGo" | "NoGo" | "Pending" | string;
+  recommendationSummary: string;
+  uav: SimulationUavSnapshot;
+  forecastPreset: SimulationWeatherPreset;
+  counterfactualPreset: SimulationWeatherPreset;
+  scenarios: SimulationScenarioResult[];
+  plannedWaypoints: SimulationPlannedWaypoint[];
+};
