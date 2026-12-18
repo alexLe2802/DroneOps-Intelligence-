@@ -126,12 +126,6 @@
   color: #003D7E;
 }
 
-.modeTabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-}
-
 .modeTab {
   padding: 8px 6px;
   border-radius: 8px;

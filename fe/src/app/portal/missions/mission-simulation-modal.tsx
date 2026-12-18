@@ -26,8 +26,6 @@ type MissionSimulationModalProps = {
   onClose: () => void;
 };
 
-type ScenarioMode = "dual" | "forecast" | "counterfactual";
-
 function formatDuration(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
   const m = Math.floor(s / 60);
@@ -50,7 +48,6 @@ export default function MissionSimulationModal({
   const [error, setError] = useState<string | null>(null);
   const loadingPresets = open && data === null && error === null;
 
-  const [scenarioMode, setScenarioMode] = useState<ScenarioMode>("dual");
   const [windSpeed, setWindSpeed] = useState(3.5);
   const [windDir, setWindDir] = useState(90);
   const [windGust, setWindGust] = useState(5.0);
@@ -101,7 +98,7 @@ export default function MissionSimulationModal({
         setFocusedIncident(null);
         setPlaying(false);
         setScrubIndex(0);
-        applyPresetToControls(res.forecastPreset);
+        applyPresetToControls(res.counterfactualPreset);
         setActiveScenarioKey("forecast");
       })
       .catch(err => {
@@ -139,16 +136,6 @@ export default function MissionSimulationModal({
     return () => window.clearInterval(timer);
   }, [playing, trackLength]);
 
-  function handleModeChange(nextMode: ScenarioMode) {
-    setScenarioMode(nextMode);
-    if (!data) return;
-    if (nextMode === "counterfactual") {
-      applyPresetToControls(data.counterfactualPreset);
-    } else {
-      applyPresetToControls(data.forecastPreset);
-    }
-  }
-
   async function handleRun() {
     if (!missionId || running) return;
     setRunning(true);
@@ -160,7 +147,7 @@ export default function MissionSimulationModal({
     try {
       const result = await runMissionSimulation(missionId, {
         updateRequestId: updateRequestId ?? undefined,
-        scenarioMode,
+        scenarioMode: "dual",
         customWeather: customized
           ? {
               windSpeedMps: windSpeed,
@@ -184,9 +171,7 @@ export default function MissionSimulationModal({
 
   async function handleDownloadMissionPlannerPack() {
     if (!data) return;
-    const chosenPreset =
-      activeScenario?.appliedWeather ??
-      (scenarioMode === "counterfactual" ? data.counterfactualPreset : data.forecastPreset);
+    const chosenPreset = activeScenario?.appliedWeather ?? data.forecastPreset;
 
     try {
       await downloadSimulationPack(
@@ -267,33 +252,7 @@ export default function MissionSimulationModal({
             <div className={styles.grid}>
               {/* Left Panel: Weather Scenario & Overrides */}
               <section className={styles.panel} aria-label="Weather simulation parameters">
-                <h2 className={styles.panelTitle}>Weather Scenario</h2>
-                <div className={styles.modeTabs} role="group" aria-label="Simulation scenario mode">
-                  <button
-                    type="button"
-                    className={`${styles.modeTab} ${scenarioMode === "dual" ? styles.modeTabActive : ""}`}
-                    aria-pressed={scenarioMode === "dual"}
-                    onClick={() => handleModeChange("dual")}
-                  >
-                    Compare Both
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.modeTab} ${scenarioMode === "forecast" ? styles.modeTabActive : ""}`}
-                    aria-pressed={scenarioMode === "forecast"}
-                    onClick={() => handleModeChange("forecast")}
-                  >
-                    Actual Forecast
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.modeTab} ${scenarioMode === "counterfactual" ? styles.modeTabActive : ""}`}
-                    aria-pressed={scenarioMode === "counterfactual"}
-                    onClick={() => handleModeChange("counterfactual")}
-                  >
-                    {data.counterfactualPreset.conditionSummary === "Adverse" ? "Adverse Stress" : "Calm Baseline"}
-                  </button>
-                </div>
+                <h2 className={styles.panelTitle}>Weather Scenarios</h2>
 
                 <div className={styles.presetSummary}>
                   <strong>Forecast ({data.forecastPreset.conditionSummary}):</strong>{" "}
@@ -303,6 +262,8 @@ export default function MissionSimulationModal({
                   <strong>Counterfactual ({data.counterfactualPreset.conditionSummary}):</strong>{" "}
                   {data.counterfactualPreset.windSpeedMps} m/s (gust {data.counterfactualPreset.windGustMps} m/s)
                 </div>
+
+                <h3 className={styles.panelTitle}>Counterfactual Settings</h3>
 
                 <div className={styles.controlGroup}>
                   <label className={styles.controlLabel}>
@@ -441,14 +402,14 @@ export default function MissionSimulationModal({
                     autoFocus
                   >
                     <Play size={14} aria-hidden="true" />
-                    {running ? "Running Simulation…" : "Run Simulation"}
+                    {running ? "Running Comparison…" : "Run Comparison"}
                   </button>
                   <button
                     type="button"
                     className={styles.secondaryBtn}
                     disabled={running}
-                    onClick={() => applyPresetToControls(scenarioMode === "counterfactual" ? data.counterfactualPreset : data.forecastPreset)}
-                    title="Reset weather controls to default preset"
+                    onClick={() => applyPresetToControls(data.counterfactualPreset)}
+                    title="Reset counterfactual settings to the default preset"
                   >
                     <RotateCcw size={14} aria-hidden="true" />
                     Reset
