@@ -23,6 +23,7 @@ import {
   setGeofences, setRoute, setFindings, setMissionFences as setMissionFenceLayers,
   setDraftFence, add3DBuildings, removeAllLayers, GEOFENCE_FILL_LAYER,
 } from "@/lib/maps/map-layers";
+import { circleEdgeCoordinate, fenceDistance } from "@/lib/maps/mission-fences";
 import type { MapView, MapViewRef } from "./mission-map";
 import MapToolbar from "@/lib/maps/map-toolbar";
 import CompassControl from "@/lib/maps/compass-control";
@@ -389,18 +390,71 @@ export default function MissionMap3D({
       if (!readOnly) {
         for (const fence of missionFences) {
           if (fence.shape === "Circle" && fence.center && Number.isFinite(fence.center.latitude) && Number.isFinite(fence.center.longitude)) {
-            const handleEl = document.createElement("span");
-            handleEl.className = "fence-handle";
-            handleEl.title = "Drag fence center";
-            const handle = new Marker({ element: handleEl, draggable: true })
-              .setLngLat([fence.center.longitude, fence.center.latitude])
+            let currentCenter: GeofenceCoordinate = fence.center;
+            let currentRadius = Number.isFinite(fence.radiusMeters) && fence.radiusMeters! > 0 ? fence.radiusMeters! : 0;
+
+            const updateCirclePreview = (center: GeofenceCoordinate, radiusMeters: number) => {
+              setMissionFenceLayers(
+                castMap,
+                missionFences.map(item =>
+                  item.id === fence.id ? { ...item, center, radiusMeters } : item
+                ),
+              );
+            };
+
+            const centerEl = document.createElement("span");
+            centerEl.className = "fence-handle";
+            centerEl.title = "Drag fence center";
+            centerEl.setAttribute("aria-label", "Drag fence center");
+            const centerHandle = new Marker({ element: centerEl, draggable: true })
+              .setLngLat([currentCenter.longitude, currentCenter.latitude])
               .addTo(map);
-            handle.on("dragend", () => {
+
+            let radiusHandle: MaplibreMarker | null = null;
+            if (currentRadius > 0) {
+              const edge = circleEdgeCoordinate(currentCenter, currentRadius);
+              const radiusEl = document.createElement("span");
+              radiusEl.className = "fence-handle";
+              radiusEl.title = "Drag circle edge to resize";
+              radiusEl.setAttribute("aria-label", "Drag circle edge to resize");
+              radiusHandle = new Marker({ element: radiusEl, draggable: true })
+                .setLngLat([edge.longitude, edge.latitude])
+                .addTo(map);
+              radiusHandle.on("drag", () => {
+                if (readOnlyRef.current) return;
+                const p = radiusHandle!.getLngLat();
+                currentRadius = Math.max(1, Math.min(100000, Math.round(fenceDistance(currentCenter, { latitude: p.lat, longitude: p.lng }))));
+                radiusEl.title = `Drag circle edge to resize · ${currentRadius} m`;
+                updateCirclePreview(currentCenter, currentRadius);
+              });
+              radiusHandle.on("dragend", () => {
+                if (readOnlyRef.current) return;
+                const p = radiusHandle!.getLngLat();
+                currentRadius = Math.max(1, Math.min(100000, Math.round(fenceDistance(currentCenter, { latitude: p.lat, longitude: p.lng }))));
+                fenceUpdateRef.current?.({ ...fence, center: currentCenter, radiusMeters: currentRadius });
+              });
+              fenceHandlesRef.current.push(radiusHandle);
+            }
+
+            centerHandle.on("drag", () => {
               if (readOnlyRef.current) return;
-              const p = handle.getLngLat();
-              fenceUpdateRef.current?.({ ...fence, center: { latitude: p.lat, longitude: p.lng } });
+              const p = centerHandle.getLngLat();
+              currentCenter = { latitude: p.lat, longitude: p.lng };
+              if (radiusHandle && currentRadius > 0) {
+                const nextEdge = circleEdgeCoordinate(currentCenter, currentRadius);
+                radiusHandle.setLngLat([nextEdge.longitude, nextEdge.latitude]);
+              }
+              if (currentRadius > 0) {
+                updateCirclePreview(currentCenter, currentRadius);
+              }
             });
-            fenceHandlesRef.current.push(handle);
+            centerHandle.on("dragend", () => {
+              if (readOnlyRef.current) return;
+              const p = centerHandle.getLngLat();
+              currentCenter = { latitude: p.lat, longitude: p.lng };
+              fenceUpdateRef.current?.({ ...fence, center: currentCenter });
+            });
+            fenceHandlesRef.current.push(centerHandle);
           } else if (fence.shape === "Polygon" && fence.vertices?.length) {
             fence.vertices.forEach((v, vi) => {
               const handleEl = document.createElement("span");

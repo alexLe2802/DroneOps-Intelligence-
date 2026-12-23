@@ -5,6 +5,14 @@ export const fenceDistance = (a: GeofenceCoordinate, b: GeofenceCoordinate) => {
   const h = Math.sin((b.latitude-a.latitude)*r/2)**2 + Math.cos(a.latitude*r)*Math.cos(b.latitude*r)*Math.sin((b.longitude-a.longitude)*r/2)**2;
   return 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0,h))));
 };
+export const circleEdgeCoordinate = (center: GeofenceCoordinate, radiusMeters: number): GeofenceCoordinate => {
+  const angle = radiusMeters / 6371000;
+  const latitude = center.latitude * Math.PI / 180;
+  return {
+    latitude: Math.asin(Math.sin(latitude) * Math.cos(angle)) * 180 / Math.PI,
+    longitude: center.longitude + Math.atan2(Math.sin(angle) * Math.cos(latitude), Math.cos(angle) - Math.sin(latitude) ** 2) * 180 / Math.PI,
+  };
+};
 export function missionFencesError(fences: MissionFence[]): string | null {
   const coord = (p?: GeofenceCoordinate | null) => p && Number.isFinite(p.latitude) && Math.abs(p.latitude)<=90 && Number.isFinite(p.longitude) && Math.abs(p.longitude)<=180;
   if (fences.length>20 || new Set(fences.map(f=>f.id)).size!==fences.length) return "Use up to 20 uniquely identified mission fences.";
