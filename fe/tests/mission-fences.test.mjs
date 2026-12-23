@@ -10,7 +10,7 @@ import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const source=await readFile(new URL('../src/lib/maps/mission-fences.ts',import.meta.url),'utf8');
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
-const {withMissionFences,missionFencesError,fenceDistance}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {withMissionFences,missionFencesError,fenceDistance,circleEdgeCoordinate}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 
 const basemapSource = await readFile(new URL('../src/lib/maps/basemap.ts', import.meta.url), 'utf8');
 const basemapCode = ts.transpileModule(basemapSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -31,6 +31,7 @@ const { default: MissionFenceFields } = await import('data:text/javascript;base6
 const formSource = await readFile(new URL('../src/app/portal/missions/new/mission-form.tsx', import.meta.url), 'utf8');
 const editSource = await readFile(new URL('../src/app/portal/missions/[id]/edit/mission-edit-client.tsx', import.meta.url), 'utf8');
 const mapSource = await readFile(new URL('../src/app/portal/missions/mission-map-2d.tsx', import.meta.url), 'utf8');
+const map3dSource = await readFile(new URL('../src/app/portal/missions/mission-map-3d.tsx', import.meta.url), 'utf8');
 const locationSource = await readFile(new URL('../src/app/portal/missions/mission-location.tsx', import.meta.url), 'utf8');
 const fenceCssSource = await readFile(new URL('../src/app/portal/missions/planned-home-fields.module.css', import.meta.url), 'utf8');
 const suggestionSource = await readFile(new URL('../src/app/portal/missions/new/mission-suggestion-panel.tsx', import.meta.url), 'utf8');
@@ -154,4 +155,14 @@ test('basemap supports custom control position and live/history maps keep Return
  assert.match(liveMapSource, /if \(validWaypoints\.at\(-1\)\?\.actionType === "Return"\) positions\.push\(\[validWaypoints\[0\]\.latitude, validWaypoints\[0\]\.longitude\]\);/);
  assert.match(liveMapSource, /addBasemap\([^\n]*,\s*"topright"\)/);
  assert.match(flightPathMapSource, /addBasemap\([^\n]*,\s*"bottomright"\)/);
+});
+test('3D mission map provides a circle edge handle to resize geofence radius consistently with spherical distance', () => {
+ const edge = circleEdgeCoordinate(circle.center, circle.radiusMeters);
+ assert.ok(Math.abs(fenceDistance(circle.center, edge) - circle.radiusMeters) < 0.01);
+ assert.match(map3dSource, /circleEdgeCoordinate\(currentCenter, currentRadius\)/);
+ assert.match(map3dSource, /Drag circle edge to resize/);
+ assert.match(map3dSource, /Drag fence center/);
+ assert.match(map3dSource, /radiusHandle\.on\("drag"/);
+ assert.match(map3dSource, /radiusHandle\.on\("dragend"/);
+ assert.match(map3dSource, /centerHandle\.on\("drag"/);
 });

@@ -405,7 +405,7 @@ public class AuthService : IAuthService
     }
 
     // =========================================================================
-    // 5. CHỨC NĂNG MỚI: QUÊN MẬT KHẨU (GỬI MÃ OTP VỀ EMAIL DÙNG CHUNG CHO TẤT CẢ USER/PILOT/ADMIN)
+    // 5. QUÊN MẬT KHẨU (GỬI MÃ OTP VỀ EMAIL DÙNG CHUNG CHO TẤT CẢ USER/PILOT/ADMIN)
     // =========================================================================
     public async Task<bool> ForgotPasswordAsync(
         ForgotPasswordRequest request,
@@ -479,7 +479,7 @@ public class AuthService : IAuthService
     }
 
     // =========================================================================
-    // 6. CHỨC NĂNG MỚI: XÁC THỰC MÃ OTP VÀ THIẾT LẬP MẬT KHẨU MỚI
+    // 6. XÁC THỰC MÃ OTP VÀ THIẾT LẬP MẬT KHẨU MỚI
     // =========================================================================
     public async Task<bool> ResetPasswordAsync(
         ResetPasswordRequest request,
