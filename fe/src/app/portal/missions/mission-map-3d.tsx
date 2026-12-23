@@ -25,6 +25,7 @@ import {
 } from "@/lib/maps/map-layers";
 import { circleEdgeCoordinate, fenceDistance } from "@/lib/maps/mission-fences";
 import type { MapView, MapViewRef } from "./mission-map";
+import { MissionLocation3D } from "./mission-location";
 import MapToolbar from "@/lib/maps/map-toolbar";
 import CompassControl from "@/lib/maps/compass-control";
 import ElevationProfile from "@/lib/maps/elevation-profile";
@@ -49,6 +50,7 @@ export default function MissionMap3D({
   onAdd,
   onUpdate,
   onClearWaypoints,
+  showUserLocation = false,
   readOnly = false,
   findings,
   altitudeReference = "",
@@ -99,6 +101,7 @@ export default function MissionMap3D({
   const [bearing, setBearing] = useState(0);
   const [pitch, setPitch] = useState(60);
   const [mapReady, setMapReady] = useState(false);
+  const [mapInstance, setMapInstance] = useState<MaplibreMap | null>(null);
   const [error, setError] = useState("");
   const [terrainSamples, setTerrainSamples] = useState<TerrainSample[]>([]);
 
@@ -190,6 +193,7 @@ export default function MissionMap3D({
           );
         }
         setMapReady(true);
+        setMapInstance(map);
         setError("");
       });
 
@@ -197,7 +201,7 @@ export default function MissionMap3D({
         if (readOnlyRef.current) return;
         // Avoid firing when clicking a marker or fence handle
         const target = event.originalEvent.target as HTMLElement;
-        if (target.closest(".waypoint-marker-shell") || target.closest(".fence-handle")) return;
+        if (target.closest(".waypoint-marker-shell") || target.closest(".fence-handle") || target.closest(".user-location-marker")) return;
         const nextPoint = { longitude: event.lngLat.lng, latitude: event.lngLat.lat };
         const currentWaypoints = waypointsRef.current;
         const prev = currentWaypoints.at(-1);
@@ -255,6 +259,7 @@ export default function MissionMap3D({
       }
       mapRef.current = null;
       setMapReady(false);
+      setMapInstance(null);
     };
   }, [viewRef]);
 
@@ -572,6 +577,10 @@ export default function MissionMap3D({
     <div className="mission-map-wrap" ref={wrapRef}>
       <div className="mission-map-canvas-wrap">
       <div ref={containerRef} className="mission-map" />
+
+      {showUserLocation && mapInstance && (
+        <MissionLocation3D map={mapInstance} hasWaypoints={waypoints.length > 0} />
+      )}
 
       <MapToolbar
         mode={mode}

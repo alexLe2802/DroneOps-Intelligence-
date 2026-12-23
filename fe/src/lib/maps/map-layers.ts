@@ -23,6 +23,9 @@ export const FENCE_LINE_LAYER = "droneops-fence-line";
 export const DRAFT_SOURCE = "droneops-draft-fence";
 export const DRAFT_LINE_LAYER = "droneops-draft-fence-line";
 export const DRAFT_POINTS_LAYER = "droneops-draft-fence-points";
+export const USER_LOCATION_SOURCE = "droneops-user-location";
+export const USER_LOCATION_FILL_LAYER = "droneops-user-location-fill";
+export const USER_LOCATION_LINE_LAYER = "droneops-user-location-line";
 export const BUILDINGS_LAYER = "droneops-3d-buildings";
 
 // ---- Internal helpers ----
@@ -190,6 +193,31 @@ export function setDraftFence(map: AnyMap, draftFence: GeofenceCoordinate[]): vo
   });
 }
 
+/** Render or clear the local user geolocation accuracy circle (visual aid only). */
+export function setUserLocation(map: AnyMap, point: GeofenceCoordinate | null, accuracyMeters = 0): void {
+  const valid = point && Number.isFinite(point.latitude) && Number.isFinite(point.longitude) && Number.isFinite(accuracyMeters) && accuracyMeters > 0;
+  const features: GeoJSON.Feature[] = valid
+    ? [{
+      type: "Feature",
+      properties: {},
+      geometry: { type: "Polygon", coordinates: [circleToPolygon(point, accuracyMeters)] },
+    }]
+    : [];
+  setGeoJsonSource(map, USER_LOCATION_SOURCE, { type: "FeatureCollection", features });
+  ensureLayer(map, {
+    id: USER_LOCATION_FILL_LAYER,
+    type: "fill",
+    source: USER_LOCATION_SOURCE,
+    paint: { "fill-color": "#1977bf", "fill-opacity": 0.12 },
+  });
+  ensureLayer(map, {
+    id: USER_LOCATION_LINE_LAYER,
+    type: "line",
+    source: USER_LOCATION_SOURCE,
+    paint: { "line-color": "#1977bf", "line-width": 1, "line-opacity": 0.9 },
+  });
+}
+
 /** Add 3D building extrusions from the vector tile building layer. */
 export function add3DBuildings(map: AnyMap): void {
   if (map.getLayer(BUILDINGS_LAYER)) return;
@@ -220,8 +248,8 @@ export function remove3DBuildings(map: AnyMap): void {
 
 /** Remove all DroneOps layers and sources from the map. */
 export function removeAllLayers(map: AnyMap): void {
-  const layerIds = [ROUTE_LAYER, GEOFENCE_FILL_LAYER, GEOFENCE_LINE_LAYER, FINDINGS_LAYER, FENCE_FILL_LAYER, FENCE_LINE_LAYER, DRAFT_LINE_LAYER, DRAFT_POINTS_LAYER, BUILDINGS_LAYER];
-  const sourceIds = [ROUTE_SOURCE, GEOFENCE_SOURCE, FINDINGS_SOURCE, FENCE_SOURCE, DRAFT_SOURCE, DRAFT_SOURCE + "-pts"];
+  const layerIds = [ROUTE_LAYER, GEOFENCE_FILL_LAYER, GEOFENCE_LINE_LAYER, FINDINGS_LAYER, FENCE_FILL_LAYER, FENCE_LINE_LAYER, DRAFT_LINE_LAYER, DRAFT_POINTS_LAYER, USER_LOCATION_FILL_LAYER, USER_LOCATION_LINE_LAYER, BUILDINGS_LAYER];
+  const sourceIds = [ROUTE_SOURCE, GEOFENCE_SOURCE, FINDINGS_SOURCE, FENCE_SOURCE, DRAFT_SOURCE, DRAFT_SOURCE + "-pts", USER_LOCATION_SOURCE];
   for (const id of layerIds) { try { if (map.getLayer(id)) map.removeLayer(id); } catch { /* ok */ } }
   for (const id of sourceIds) { try { if (map.getSource(id)) map.removeSource(id); } catch { /* ok */ } }
 }

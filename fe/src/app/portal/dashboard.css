@@ -6619,6 +6619,45 @@
   max-width: calc(100% - 200px)
 }
 
+.mission-map-canvas-wrap>.mission-location {
+  z-index: 1050;
+  bottom: 12px;
+  left: 52px;
+  right: auto;
+  max-width: calc(100% - 210px);
+}
+
+.user-location-marker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+.user-location-dot {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #1977bf;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 6px rgba(13, 28, 46, .4);
+}
+
+.user-location-tooltip {
+  position: absolute;
+  bottom: 20px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #fff;
+  color: #101a27;
+  border: 1px solid rgba(13, 28, 46, .18);
+  box-shadow: 0 1px 4px rgba(13, 28, 46, .2);
+  font: 600 12px/1.2 var(--font-body);
+  white-space: nowrap;
+}
+
 /* --- MapLibre overrides for mission map --- */
 .mission-map .maplibregl-canvas-container {
   cursor: crosshair
