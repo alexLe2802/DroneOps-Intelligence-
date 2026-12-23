@@ -71,6 +71,40 @@ class EnvelopeVerifierTests(unittest.TestCase):
         self.verifier.begin('mission-a', self.policy, dict(self.current, RTL_ALT_M=15), self.link)
         self.assertEqual(self.verifier.targets['RTL_ALT_M'], 15)
 
+    def test_stale_param_value_during_ack_does_not_abort_valid_update(self):
+        self.verifier.begin('mission-a', self.policy, self.current, self.link)
+        first = self.verifier.pending[0]
+        stale_value = self.verifier.targets[first] + 5
+        self.verifier.accept(self.packet(first, stale_value), self.link)
+        self.assertIsNone(self.verifier.error)
+        self.assertEqual(self.verifier.phase, 'ack')
+        self.complete()
+        self.assertEqual(self.verifier.verified_hash, 'mission-a')
+
+    def test_persistent_mismatch_during_ack_fails_after_timeout_with_values(self):
+        self.verifier.begin('mission-a', self.policy, self.current, self.link)
+        first = self.verifier.pending[0]
+        target = self.verifier.targets[first]
+        actual = target + 5
+        self.verifier.accept(self.packet(first, actual), self.link)
+        self.now += 4
+        self.verifier.tick()
+        self.assertIsNone(self.verifier.verified_hash)
+        self.assertEqual(self.verifier.failed_hash, 'mission-a')
+        self.assertEqual(self.verifier.error, f'FC rejected parameter: {first} (expected {target:g}, got {actual:g})')
+
+    def test_mismatch_during_readback_fails_immediately_with_values(self):
+        self.verifier.begin('mission-a', self.policy, self.current, self.link)
+        first = self.verifier.pending[0]
+        target = self.verifier.targets[first]
+        actual = target + 5
+        self.verifier.accept(self.packet(first, target), self.link)
+        self.assertEqual(self.verifier.phase, 'read')
+        self.verifier.accept(self.packet(first, actual), self.link)
+        self.assertIsNone(self.verifier.verified_hash)
+        self.assertEqual(self.verifier.failed_hash, 'mission-a')
+        self.assertEqual(self.verifier.error, f'FC rejected parameter: {first} (expected {target:g}, got {actual:g})')
+
 
 if __name__ == '__main__':
     unittest.main()

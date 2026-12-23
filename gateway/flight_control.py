@@ -203,6 +203,8 @@ class FlightControl:
 
     def request_parameters(self, link):
         now = self.clock()
+        if self.envelope.phase:
+            return
         if now - self.parameters_requested < 5:
             return
         heartbeat = self.fresh('HEARTBEAT')
