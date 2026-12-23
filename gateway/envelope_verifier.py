@@ -23,6 +23,7 @@ class EnvelopeVerifier:
         self.failed_hash = None
         self.observed = {}
         self.guards = {}
+        self.ack_mismatch = None
 
     def begin(self, plan_hash, envelope, current, link, firmware_version=None):
         if plan_hash == self.failed_hash:
@@ -50,6 +51,7 @@ class EnvelopeVerifier:
             return
         self.name = self.pending[0]
         self.phase = 'ack'
+        self.ack_mismatch = None
         self.sent = self.clock()
         link.mav.param_set_send(self.system, self.component, self.name.encode(), float(self.targets[self.name]), 9)
 
@@ -57,6 +59,7 @@ class EnvelopeVerifier:
         self.verified_hash = None
         self.pending = []
         self.phase = None
+        self.ack_mismatch = None
         self.error = reason
         self.failed_hash = self.plan_hash
 
@@ -80,8 +83,13 @@ class EnvelopeVerifier:
         if not self.phase or name != self.name:
             return
         if not matches:
-            self.fail(f'FC rejected parameter: {name}')
+            if self.phase == 'ack':
+                # Ignore stale in-flight PARAM_VALUE replies until the ACK timeout expires.
+                self.ack_mismatch = message.param_value
+                return
+            self.fail(f'FC rejected parameter: {name} (expected {self.targets[name]:g}, got {message.param_value:g})')
         elif self.phase == 'ack':
+            self.ack_mismatch = None
             self.phase = 'read'
             self.sent = self.clock()
             link.mav.param_request_read_send(self.system, self.component, name.encode(), -1)
@@ -92,6 +100,10 @@ class EnvelopeVerifier:
 
     def tick(self):
         if self.phase and (self.clock() - self.sent > 3 or self.clock() - self.started > 90):
-            self.fail('FC parameter ACK/readback timed out.')
+            if self.phase == 'ack' and self.ack_mismatch is not None:
+                expected, actual = self.targets[self.name], self.ack_mismatch
+                self.fail(f'FC rejected parameter: {self.name} (expected {expected:g}, got {actual:g})')
+            else:
+                self.fail('FC parameter ACK/readback timed out.')
         if self.verified_hash and any(self.clock() - seen > 60 for seen in self.observed.values()):
             self.fail('FC envelope readback expired.')
