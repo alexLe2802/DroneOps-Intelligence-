@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import {
   downloadPlannedMission,
-  formatMissionPlannerHome,
+  formatMissionPlannerHomeCommand,
   resolveMissionHome,
 } from "@/lib/portal/mission-planner-export";
 import type { MissionWaypoint } from "@/lib/portal/types";
@@ -36,7 +36,7 @@ export default function MissionPlannerTools({
   compact = false,
 }: MissionPlannerToolsProps) {
   const home = useMemo(() => resolveMissionHome(waypoints), [waypoints]);
-  const homeText = useMemo(() => formatMissionPlannerHome(home), [home]);
+  const homeCommand = useMemo(() => formatMissionPlannerHomeCommand(home), [home]);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [statusMessage, setStatusMessage] = useState("");
   const [statusError, setStatusError] = useState(false);
@@ -66,12 +66,12 @@ export default function MissionPlannerTools({
   }
 
   async function handleCopyHome() {
-    if (!homeText) return;
+    if (!homeCommand) return;
     try {
       if (!navigator.clipboard?.writeText) {
         throw new Error("Clipboard unavailable");
       }
-      await navigator.clipboard.writeText(homeText);
+      await navigator.clipboard.writeText(homeCommand);
       showStatus("Copied", false, "copied");
     } catch {
       showStatus("Copy failed", true, "failed");
@@ -96,8 +96,11 @@ export default function MissionPlannerTools({
   return (
     <div className={compact ? styles.compact : styles.bar}>
       {!compact && (
-        <span className={styles.homeReadout} title="Waypoint 1 coordinates are exported as Home (Seq 0) in .waypoints">
-          Home GPS (WP1) <code>{homeText}</code>
+        <span
+          className={styles.homeReadout}
+          title="Ready to paste into Mission Planner Simulation Extra command line (Waypoint 1 is exported as Home Seq 0 in .waypoints)"
+        >
+          Home GPS (WP1) <code>{homeCommand}</code>
         </span>
       )}
       <button
@@ -116,7 +119,7 @@ export default function MissionPlannerTools({
           data-copied={copyState === "copied" ? "" : undefined}
           data-failed={copyState === "failed" ? "" : undefined}
           onClick={() => void handleCopyHome()}
-          title={`Copy ${homeText} for Mission Planner Simulation Home`}
+          title={`Copy ${homeCommand} for Mission Planner Extra command line`}
         >
           {copyState === "copied" ? (
             <Check size={14} aria-hidden="true" />

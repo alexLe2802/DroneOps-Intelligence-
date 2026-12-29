@@ -8,6 +8,7 @@ const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.Modu
 const {
   resolveMissionHome,
   formatMissionPlannerHome,
+  formatMissionPlannerHomeCommand,
   buildQgcWaypoints,
   buildQgcPlan,
   serializeQgcPlan,
@@ -44,7 +45,8 @@ test('resolveMissionHome always uses waypoint 1 coordinates as Home and preserve
   assert.equal(resolved.latitude, 10.84);
   assert.equal(resolved.longitude, 106.74);
   assert.equal(resolved.altitudeMslMeters, null);
-  assert.equal(formatMissionPlannerHome(resolved), '10.8400000, 106.7400000');
+  assert.equal(formatMissionPlannerHome(resolved), '10.8400000,106.7400000');
+  assert.equal(formatMissionPlannerHomeCommand(resolved), '--home=10.8400000,106.7400000,0,0');
 
   const withMatchingPlanned = [
     {
@@ -59,7 +61,12 @@ test('resolveMissionHome always uses waypoint 1 coordinates as Home and preserve
   const matching = resolveMissionHome(withMatchingPlanned);
   assert.equal(matching.source, 'firstWaypoint');
   assert.equal(matching.altitudeMslMeters, 15);
-  assert.equal(formatMissionPlannerHome(matching), '10.8400000, 106.7400000');
+  assert.equal(formatMissionPlannerHome(matching), '10.8400000,106.7400000');
+  assert.equal(formatMissionPlannerHomeCommand(matching), '--home=10.8400000,106.7400000,0,0');
+  assert.equal(formatMissionPlannerHome(null), '');
+  assert.equal(formatMissionPlannerHomeCommand(null), '');
+  assert.doesNotMatch(formatMissionPlannerHome(matching), /\s/);
+  assert.doesNotMatch(formatMissionPlannerHomeCommand(matching), /\s/);
 });
 
 test('buildQgcWaypoints exports TakeOff, speed, Hover, FlyThrough, and Return (RTL) in sequence', () => {

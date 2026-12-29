@@ -14,10 +14,12 @@
 
 .homeReadout {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  max-inline-size: 100%;
   min-block-size: 34px;
-  padding: 0 10px;
+  padding: 4px 10px;
   border: 1px solid var(--outline-variant, #e2e8f0);
   border-radius: 8px;
   background: var(--surface-low, #f8fafc);
@@ -28,6 +30,7 @@
 .homeReadout code {
   color: var(--color-ink, #0d1c2e);
   font: 600 12px var(--font-mono);
+  overflow-wrap: anywhere;
 }
 
 .button {
