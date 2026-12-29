@@ -81,7 +81,12 @@ export function resolveMissionHome(waypoints: MissionWaypoint[]): ResolvedMissio
 
 export function formatMissionPlannerHome(home: ResolvedMissionHome | null): string {
   if (!home) return "";
-  return `${home.latitude.toFixed(7)}, ${home.longitude.toFixed(7)}`;
+  return `${home.latitude.toFixed(7)},${home.longitude.toFixed(7)}`;
+}
+
+export function formatMissionPlannerHomeCommand(home: ResolvedMissionHome | null): string {
+  if (!home) return "";
+  return `--home=${home.latitude.toFixed(7)},${home.longitude.toFixed(7)},0,0`;
 }
 
 function formatNumber(value: number, decimals: number): string {
@@ -596,7 +601,8 @@ export async function downloadSimulationPack(
   const planFile = buildPlanFilename(input.name, input.id);
   const paramFile = `weather-${scenarioKey}.param`;
   const home = resolveMissionHome(input.waypoints);
-  const homeText = formatMissionPlannerHome(home) ?? "N/A";
+  const homeText = formatMissionPlannerHome(home) || "N/A";
+  const homeCommand = formatMissionPlannerHomeCommand(home) || "N/A";
 
   const launchCmd = [
     "@echo off",
@@ -604,6 +610,7 @@ export async function downloadSimulationPack(
     `echo =======================================================`,
     `echo DroneOps Mission Planner SITL Pack - ${scenarioLabel}`,
     `echo Home GPS (WP1): ${homeText}`,
+    `echo SITL Extra command line: ${homeCommand}`,
     `echo Waypoints file: ${wpFile}`,
     `echo Weather params: ${paramFile}`,
     `echo =======================================================`,
@@ -617,7 +624,7 @@ export async function downloadSimulationPack(
     `)`,
     `echo.`,
     `echo Next steps in Mission Planner:`,
-    `echo  1. Plan tab -> Set Home Here -> paste ${homeText}`,
+    `echo  1. Simulation tab -> Extra command line -> paste ${homeCommand}`,
     `echo  2. Simulation tab -> Multirotor (ArduCopter SITL)`,
     `echo  3. Config -> Full Parameter List -> Load from file -> ${paramFile} -> Write Params`,
     `echo  4. Plan tab -> Load File -> ${wpFile} -> Write`,
@@ -629,6 +636,7 @@ export async function downloadSimulationPack(
     `Mission: ${input.name ?? "Mission"}`,
     `Scenario: ${scenarioLabel}`,
     `Home GPS (WP1): ${homeText}`,
+    `SITL Extra command line: ${homeCommand}`,
     ``,
     `Files included:`,
     `- ${wpFile} : QGC WPL 110 waypoints for Mission Planner (Plan -> Load File -> Write)`,
